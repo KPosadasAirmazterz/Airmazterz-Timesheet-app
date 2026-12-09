@@ -1,0 +1,233 @@
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
+import { BCRYPT_COST, normalizeUsername } from "./accounts.js";
+
+export const SESSION_HOURS = 16;
+export const LOCKOUT_MS = 15 * 60 * 1000;
+export const MAX_FAILURES = 5;
+
+const dummyHashReady = bcrypt.hash("not-a-real-pin", BCRYPT_COST);
+
+export function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+export function clientKeyFromRequest(req) {
+  const trustProxy = Boolean(req.app?.get("trust proxy"));
+  if (trustProxy) {
+    const forwarded = req.get("x-forwarded-for");
+    if (forwarded) {
+      const first = forwarded.split(",")[0].trim();
+      if (first) return first.replace(/^::ffff:/, "");
+    }
+  }
+  const raw = req.socket?.remoteAddress || req.ip || "unknown";
+  return String(raw).replace(/^::ffff:/, "");
+}
+
+export function bearerToken(req) {
+  const header = req.get("authorization") || "";
+  const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
+  return match ? match[1] : null;
+}
+
+function lockoutRow(db, type, key) {
+  return db
+    .prepare("SELECT locked_until FROM lockouts WHERE subject_type = ? AND subject_key = ?")
+    .get(type, key);
+}
+
+export function activeLockout(db, username, clientKey, now = new Date()) {
+  const rows = [lockoutRow(db, "account", username), lockoutRow(db, "client", clientKey)].filter(Boolean);
+  let until = null;
+  for (const row of rows) {
+    const time = new Date(row.locked_until).getTime();
+    if (time > now.getTime() && (until == null || time > until)) until = time;
+  }
+  return until == null ? null : new Date(until).toISOString();
+}
+
+export function lockoutMessage(untilIso, now = new Date()) {
+  const minutes = Math.max(1, Math.ceil((new Date(untilIso).getTime() - now.getTime()) / 60_000));
+  return `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
+function failureCount(db, columnSql, lockType, value, nowIso) {
+  const windowStart = new Date(Date.parse(nowIso) - LOCKOUT_MS).toISOString();
+  const lock = lockoutRow(db, lockType, value);
+  const lastSuccess = db
+    .prepare(`SELECT MAX(created_at) AS t FROM login_attempts WHERE ${columnSql} AND success = 1`)
+    .get(value)?.t;
+  const cutoff = [windowStart, lock?.locked_until, lastSuccess].filter(Boolean).sort().at(-1);
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM login_attempts
+       WHERE ${columnSql} AND success = 0 AND created_at > ?`,
+    )
+    .get(value, cutoff).n;
+}
+
+function setLock(db, type, key, untilIso) {
+  db.prepare(
+    `INSERT INTO lockouts (subject_type, subject_key, locked_until)
+     VALUES (?, ?, ?)
+     ON CONFLICT (subject_type, subject_key) DO UPDATE SET locked_until = excluded.locked_until`,
+  ).run(type, key, untilIso);
+}
+
+function recordAttempt(db, { username, employeeId, clientKey, userAgent, success, now }) {
+  const nowIso = now.toISOString();
+  db.prepare(
+    `INSERT INTO login_attempts (username, employee_id, client_key, success, user_agent, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(username, employeeId, clientKey, success ? 1 : 0, userAgent, nowIso);
+
+  if (success) return null;
+
+  const until = new Date(now.getTime() + LOCKOUT_MS).toISOString();
+  let lockedUntil = null;
+
+  const accountRow = lockoutRow(db, "account", username);
+  const accountLocked = accountRow && new Date(accountRow.locked_until) > now;
+  if (!accountLocked && failureCount(db, "username = ?", "account", username, nowIso) >= MAX_FAILURES) {
+    setLock(db, "account", username, until);
+    lockedUntil = until;
+  }
+
+  const clientRow = lockoutRow(db, "client", clientKey);
+  const clientLocked = clientRow && new Date(clientRow.locked_until) > now;
+  if (!clientLocked && failureCount(db, "client_key = ?", "client", clientKey, nowIso) >= MAX_FAILURES) {
+    setLock(db, "client", clientKey, until);
+    lockedUntil = until;
+  }
+
+  return lockedUntil || activeLockout(db, username, clientKey, now);
+}
+
+function userAgentOf(req) {
+  const ua = req.get("user-agent");
+  return ua ? ua.slice(0, 200) : null;
+}
+
+export async function login(db, req, body, now = new Date()) {
+  const username = normalizeUsername(body?.username);
+  const pin = body?.pin;
+  if (!username || typeof pin !== "string" || pin.length === 0) {
+    return { status: 400, body: { error: "Enter a username and PIN." } };
+  }
+  if (username.length > 40 || pin.length > 200) {
+    return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+
+  const clientKey = clientKeyFromRequest(req);
+  const already = activeLockout(db, username, clientKey, now);
+  if (already) {
+    recordAttempt(db, {
+      username,
+      employeeId: null,
+      clientKey,
+      userAgent: userAgentOf(req),
+      success: false,
+      now,
+    });
+    const until = activeLockout(db, username, clientKey, now) || already;
+    return {
+      status: 429,
+      retryAfter: Math.max(1, Math.ceil((new Date(until).getTime() - now.getTime()) / 1000)),
+      body: { error: lockoutMessage(until, now) },
+    };
+  }
+
+  const employee = db.prepare("SELECT * FROM employees WHERE username = ?").get(username);
+  const hash = employee?.password_hash || (await dummyHashReady);
+  let match = false;
+  if (pin.length <= 72) {
+    match = await bcrypt.compare(pin, hash);
+  }
+  const ok = Boolean(employee && employee.active === 1 && match);
+
+  if (!ok) {
+    const lockedUntil = recordAttempt(db, {
+      username,
+      employeeId: employee?.id ?? null,
+      clientKey,
+      userAgent: userAgentOf(req),
+      success: false,
+      now,
+    });
+    if (lockedUntil) {
+      return {
+        status: 429,
+        retryAfter: Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - now.getTime()) / 1000)),
+        body: { error: lockoutMessage(lockedUntil, now) },
+      };
+    }
+    return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+
+  recordAttempt(db, {
+    username,
+    employeeId: employee.id,
+    clientKey,
+    userAgent: userAgentOf(req),
+    success: true,
+    now,
+  });
+
+  const token = crypto.randomBytes(32).toString("base64url");
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
+  db.prepare(
+    `INSERT INTO sessions (id, token_hash, employee_id, created_at, expires_at, revoked_at)
+     VALUES (?, ?, ?, ?, ?, NULL)`,
+  ).run(crypto.randomUUID(), hashToken(token), employee.id, createdAt, expiresAt);
+
+  return {
+    status: 200,
+    body: {
+      token,
+      expiresAt,
+      employee: {
+        id: employee.id,
+        username: employee.username,
+        name: employee.display_name,
+        role: employee.role,
+      },
+    },
+  };
+}
+
+export function readSession(db, token, now = new Date()) {
+  if (typeof token !== "string" || token.length < 20 || token.length > 200) {
+    return { error: "Login required." };
+  }
+  const row = db
+    .prepare(
+      `SELECT s.id, s.expires_at, s.revoked_at,
+              e.id AS employee_id, e.username, e.display_name, e.role, e.active
+       FROM sessions s
+       JOIN employees e ON e.id = s.employee_id
+       WHERE s.token_hash = ?`,
+    )
+    .get(hashToken(token));
+  if (!row || row.revoked_at || row.active !== 1) return { error: "Login required." };
+  if (new Date(row.expires_at).getTime() <= now.getTime()) {
+    return { error: "Session expired. Log in again." };
+  }
+  return {
+    sessionId: row.id,
+    employee: {
+      id: row.employee_id,
+      username: row.username,
+      name: row.display_name,
+      role: row.role,
+    },
+  };
+}
+
+export function revokeSession(db, sessionId, now = new Date()) {
+  db.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(
+    now.toISOString(),
+    sessionId,
+  );
+}
