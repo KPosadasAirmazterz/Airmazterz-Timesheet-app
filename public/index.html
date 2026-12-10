@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f3ef">
+    <title>Airmazterz Weekly Timesheet</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div id="login-view" class="login-screen">
+      <main class="login-card">
+        <p class="brand">Airmazterz LLC</p>
+        <h1>Weekly Timesheet</h1>
+        <p class="tagline">Anything is possible when you have the right talent.</p>
+        <form id="login-form">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+          <label for="login-pin">PIN</label>
+          <input id="login-pin" name="pin" type="password" autocomplete="current-password" inputmode="numeric" required>
+          <p id="login-error" class="form-error" hidden></p>
+          <button id="login-submit" type="submit">Log in</button>
+        </form>
+        <p class="fine-print">Your PIN is stored only as a hash. Location is saved with clock in and clock out.</p>
+      </main>
+    </div>
+
+    <div id="app-view" class="app-shell" hidden>
+      <header class="topbar">
+        <div class="topbar-copy">
+          <p class="brand">Airmazterz LLC</p>
+          <h1>Weekly Timesheet</h1>
+          <p id="session-name" class="session-name">Signed in</p>
+        </div>
+        <button id="logout" type="button" class="ghost">Log out</button>
+      </header>
+
+      <form id="timesheet-form" class="stack" novalidate>
+        <section class="card" aria-labelledby="job-heading">
+          <h2 id="job-heading">This job</h2>
+          <div class="fields">
+            <div class="field">
+              <label for="week-ending">Week ending</label>
+              <input id="week-ending" name="weekEnding" type="date">
+              <p id="week-help" class="hint">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
+            </div>
+            <div class="field">
+              <label for="project">Project</label>
+              <select id="project" name="projectId">
+                <option value="">Select a project</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="foreman">Foreman</label>
+              <input id="foreman" name="foreman" type="text" maxlength="80" autocomplete="off">
+            </div>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="clock-heading">
+          <div class="clock-head">
+            <h2 id="clock-heading">Time clock</h2>
+            <div>
+              <p id="live-clock" class="live-clock">--:--:--</p>
+              <p id="live-date" class="hint">Central Time</p>
+            </div>
+          </div>
+          <p id="clock-status">You are clocked out.</p>
+          <p id="open-note" class="hint" hidden></p>
+          <p id="location-status" class="location">Location is captured on clock in and clock out. If GPS fails, the punch still saves.</p>
+          <div class="button-row">
+            <button id="clock-in" type="button" class="primary-dark">Clock in</button>
+            <button id="clock-out" type="button" class="primary-red" disabled>Clock out</button>
+          </div>
+          <button id="retry-gps" type="button" class="text-button">Retry GPS</button>
+          <h3>Punches this week</h3>
+          <ul id="punch-log" class="punch-log" aria-live="polite"></ul>
+        </section>
+
+        <section class="card" aria-labelledby="hours-heading">
+          <h2 id="hours-heading">Hours this week</h2>
+          <ul id="day-list" class="days"></ul>
+          <div class="metrics">
+            <div>
+              <span>Regular</span>
+              <strong id="regular-total">0</strong>
+            </div>
+            <div>
+              <span>Overtime</span>
+              <strong id="overtime-total">0</strong>
+            </div>
+            <div>
+              <span>Total</span>
+              <strong id="grand-total">0</strong>
+            </div>
+          </div>
+          <p class="hint">Overtime is time after 40 hours across all of your projects this week. It stays on the job you were on when you passed 40. Hours come from real punches and land on the clock-in day.</p>
+        </section>
+
+        <section class="card" aria-labelledby="notes-heading">
+          <h2 id="notes-heading">Notes</h2>
+          <label class="sr-only" for="notes">Notes, optional</label>
+          <textarea id="notes" name="notes" maxlength="2000" placeholder="Optional notes about the week"></textarea>
+        </section>
+
+        <section class="card" aria-labelledby="sign-heading">
+          <h2 id="sign-heading">Foreman signature</h2>
+          <div class="fields">
+            <div class="field">
+              <label for="signature">Typed signature</label>
+              <input id="signature" name="signature" class="signature-input" type="text" maxlength="80" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="signature-date">Signature date</label>
+              <input id="signature-date" name="signatureDate" type="date">
+            </div>
+          </div>
+          <p class="hint">The submission date is today, Central Time, and is set by the server.</p>
+        </section>
+
+        <div id="form-banner" class="banner" hidden></div>
+        <button id="submit-timesheet" type="submit" class="primary-red submit">Submit timesheet</button>
+      </form>
+    </div>
+
+    <div id="admin-view" class="app-shell" hidden>
+      <header class="topbar">
+        <div class="topbar-copy">
+          <p class="brand">Airmazterz LLC</p>
+          <h1>Week review</h1>
+          <p id="admin-session" class="session-name">Signed in</p>
+        </div>
+        <button id="admin-logout" type="button" class="ghost">Log out</button>
+      </header>
+      <section class="card">
+        <label for="admin-week">Week ending</label>
+        <input id="admin-week" type="date">
+        <p id="admin-week-help" class="hint">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
+      </section>
+      <p id="admin-error" class="form-error" hidden></p>
+      <div id="admin-rows" class="stack"></div>
+      <p id="admin-empty" class="hint" hidden>No punches for this week.</p>
+    </div>
+
+    <noscript>
+      <p class="noscript">Turn on JavaScript to use the timesheet.</p>
+    </noscript>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
