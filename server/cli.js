@@ -10,6 +10,7 @@ import {
   listLoginAttempts,
   listProjects,
 } from "./accounts.js";
+import { createAgentToken, listAgentAudit, listAgentTokens, revokeAgentToken } from "./agent.js";
 import { defaultDbPath, openDatabase } from "./db.js";
 
 function parseArgs(argv) {
@@ -40,6 +41,10 @@ Usage:
   node server/cli.js deactivate-employee --username <username>
   node server/cli.js delete-employee --username <username>
   node server/cli.js delete-project --name <project name>
+  node server/cli.js create-agent-token --label <name>
+  node server/cli.js revoke-agent-token --id <id>
+  node server/cli.js list-agent-tokens
+  node server/cli.js agent-audit [--limit 50]
 
 Employee PINs are 6 to 8 digits. Admin passwords are at least 10 characters and must include a letter.
 An admin signs in on the same screen and sees the read-only week review. Crew accounts cannot open it.
@@ -145,6 +150,40 @@ async function main() {
     if (command === "delete-project") {
       const result = deleteProject(db, opts.name);
       console.log(`Deleted project ${result.name}: ${result.punches} punches, ${result.timesheets} timesheets.`);
+      return;
+    }
+    if (command === "create-agent-token") {
+      const created = createAgentToken(db, opts.label);
+      console.log(`Agent token (shown once)\nid: ${created.id}\nlabel: ${created.label}\ntoken: ${created.token}`);
+      return;
+    }
+    if (command === "revoke-agent-token") {
+      const revoked = revokeAgentToken(db, opts.id);
+      console.log(
+        revoked.already
+          ? `Already revoked ${revoked.label} (${revoked.id}).`
+          : `Revoked ${revoked.label} (${revoked.id}).`,
+      );
+      return;
+    }
+    if (command === "list-agent-tokens") {
+      const rows = listAgentTokens(db);
+      if (rows.length === 0) console.log("No agent tokens.");
+      for (const row of rows) {
+        console.log(
+          `${row.id}\t${row.label}\tcreated ${row.created_at}\tlast ${row.last_used_at || "never"}\trevoked ${row.revoked_at || "no"}`,
+        );
+      }
+      return;
+    }
+    if (command === "agent-audit") {
+      const rows = listAgentAudit(db, opts.limit);
+      if (rows.length === 0) console.log("No agent audit entries.");
+      for (const row of rows) {
+        console.log(
+          `${row.created_at}\t${row.central_time}\t${row.token_label || "-"}\t${row.command || "-"}\t${row.result}\t${row.message || "-"}\t${row.args_json || "-"}`,
+        );
+      }
       return;
     }
     throw new Error(`Unknown command ${command}. Run with --help.`);

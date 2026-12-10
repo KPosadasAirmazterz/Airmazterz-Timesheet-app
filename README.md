@@ -71,6 +71,40 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
 
+## Agent API
+
+An outside agent, such as Grok Bot, calls one endpoint with its own token. The token is not a crew or admin session. It works only on `POST /api/agent/commands`. A session token is rejected there, and an agent token is rejected on every other route.
+
+```bash
+node server/cli.js create-agent-token --label "Grok Bot"
+node server/cli.js list-agent-tokens
+node server/cli.js revoke-agent-token --id <id>
+node server/cli.js agent-audit --limit 50
+```
+
+`create-agent-token` prints the token once. The database stores only its hash. The audit log records each call with the label, the command, and the arguments, with any PIN replaced by `[redacted]`.
+
+Server-to-server calls omit the Origin header and are allowed. A browser page on another site is rejected. The endpoint allows 60 calls per minute per token.
+
+```bash
+curl -s -X POST http://localhost:3000/api/agent/commands \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"employee.create","args":{"username":"jordan.lee","name":"Jordan Lee","pin":"246810"}}'
+
+curl -s -X POST http://localhost:3000/api/agent/commands \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"employee.set_pay_rate","args":{"employee":"jordan.lee","hourlyRate":22.5,"effectiveDate":"2026-12-14"}}'
+
+curl -s -X POST http://localhost:3000/api/agent/commands \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"punch.correct","args":{"punchId":"<punch id>","clockOutAt":"2026-12-09T22:00:00.000Z","reason":"Clock-out was late"}}'
+```
+
+Commands are `employee.create`, `employee.update`, `employee.set_pay_rate`, and `punch.correct`. Any other command or extra field is rejected. `punch.correct` keeps the original clock times, leaves GPS as it was, and recalculates hours and weekly overtime. Pay rates are added as history, not overwritten. Do not reuse the example PIN for a real crew.
+
 ## Tests
 
 ```bash

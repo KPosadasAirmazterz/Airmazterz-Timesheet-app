@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { adminWeek } from "./admin.js";
+import { handleAgentCommand } from "./agent.js";
 import { bearerToken, login, readSession, revokeSession } from "./auth.js";
 import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
 
@@ -150,6 +151,15 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post(
+    "/api/agent/commands",
+    asyncRoute(async (req, res) => {
+      const result = await handleAgentCommand(db, req);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
 
   app.get("/api/admin/week", requireAdmin, (req, res, next) => {
     try {

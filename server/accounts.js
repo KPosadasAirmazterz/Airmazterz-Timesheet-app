@@ -108,6 +108,7 @@ export function deleteEmployee(db, username) {
   if (!employee) throw new Error(`No employee with username ${normalized}.`);
   const removed = db.transaction(() => {
     const punches = db.prepare("DELETE FROM punches WHERE employee_id = ?").run(employee.id).changes;
+    db.prepare("DELETE FROM pay_rates WHERE employee_id = ?").run(employee.id);
     const timesheets = db.prepare("DELETE FROM timesheets WHERE employee_id = ?").run(employee.id).changes;
     const sessions = db.prepare("DELETE FROM sessions WHERE employee_id = ?").run(employee.id).changes;
     const attempts = db

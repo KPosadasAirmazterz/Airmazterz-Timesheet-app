@@ -87,7 +87,11 @@ function migrate(db) {
       out_lat REAL,
       out_lng REAL,
       out_accuracy REAL,
-      out_captured_at TEXT
+      out_captured_at TEXT,
+      original_clock_in_at TEXT,
+      original_clock_out_at TEXT,
+      correction_reason TEXT,
+      corrected_at TEXT
     );
 
     CREATE INDEX IF NOT EXISTS punches_employee ON punches (employee_id, clock_in_at);
@@ -109,5 +113,45 @@ function migrate(db) {
       submitted_at TEXT NOT NULL,
       UNIQUE (employee_id, project_id, week_ending)
     );
+
+    CREATE TABLE IF NOT EXISTS pay_rates (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      hourly_rate REAL NOT NULL,
+      effective_date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_tokens (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      revoked_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      central_time TEXT NOT NULL,
+      token_id TEXT,
+      token_label TEXT,
+      command TEXT,
+      args_json TEXT,
+      result TEXT NOT NULL CHECK (result IN ('ok', 'error')),
+      message TEXT
+    );
   `);
+  ensureColumn(db, "punches", "original_clock_in_at", "TEXT");
+  ensureColumn(db, "punches", "original_clock_out_at", "TEXT");
+  ensureColumn(db, "punches", "correction_reason", "TEXT");
+  ensureColumn(db, "punches", "corrected_at", "TEXT");
+}
+
+function ensureColumn(db, table, name, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((column) => column.name === name)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+  }
 }
