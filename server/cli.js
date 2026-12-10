@@ -31,7 +31,8 @@ function printHelp() {
   console.log(`Airmazterz timesheet — local setup
 
 Usage:
-  node server/cli.js create-employee --username <username> --name <display name> --pin <pin> [--role employee|admin]
+  node server/cli.js create-employee --username <username> --name <display name> --pin <pin>
+  node server/cli.js create-admin --username <username> --name <display name> --password <password>
   node server/cli.js create-project --name <project name>
   node server/cli.js list-employees
   node server/cli.js list-projects
@@ -41,7 +42,7 @@ Usage:
   node server/cli.js delete-project --name <project name>
 
 Employee PINs are 6 to 8 digits. Admin passwords are at least 10 characters and must include a letter.
-There is no admin screen in this phase. Admin accounts can still sign in to their own timesheet.
+An admin signs in on the same screen and sees the read-only week review. Crew accounts cannot open it.
 
 Pass the PIN as the AIRMAZTERZ_PIN environment variable instead of --pin to keep it out of shell history.
 The database file is DB_PATH, or data/airmazterz.sqlite when DB_PATH is unset.
@@ -96,9 +97,20 @@ async function main() {
         username: opts.username,
         name: opts.name,
         pin,
-        role: opts.role || "employee",
+        role: "employee",
       });
       console.log(`Created ${employee.role} ${employee.username} (${employee.name}) ${employee.id}`);
+      return;
+    }
+    if (command === "create-admin") {
+      const password = opts.password || opts.pin || process.env.AIRMAZTERZ_PIN;
+      const employee = await createEmployee(db, {
+        username: opts.username,
+        name: opts.name,
+        pin: password,
+        role: "admin",
+      });
+      console.log(`Created admin ${employee.username} (${employee.name}) ${employee.id}`);
       return;
     }
     if (command === "create-project") {

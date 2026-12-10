@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
+import { adminWeek } from "./admin.js";
 import { bearerToken, login, readSession, revokeSession } from "./auth.js";
 import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
 
@@ -80,6 +81,15 @@ export function createApp(db, options = {}) {
     next();
   }
 
+  function requireAdmin(req, res, next) {
+    requireSession(req, res, () => {
+      if (req.employee.role !== "admin") {
+        return res.status(403).json({ error: "Administrator login required." });
+      }
+      next();
+    });
+  }
+
   app.post(
     "/api/login",
     asyncRoute(async (req, res) => {
@@ -136,6 +146,15 @@ export function createApp(db, options = {}) {
   app.post("/api/timesheets", requireSession, (req, res, next) => {
     try {
       res.status(201).json(submitTimesheet(db, req.employee, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/week", requireAdmin, (req, res, next) => {
+    try {
+      const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
+      res.json(adminWeek(db, weekEnding));
     } catch (error) {
       next(error);
     }

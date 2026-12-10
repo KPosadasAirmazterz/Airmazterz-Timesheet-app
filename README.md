@@ -37,10 +37,10 @@ node server/cli.js login-attempts
 
 Employee PINs are 6 to 8 digits. They are stored with bcrypt (cost 12). The command does not print the PIN back.
 
-An optional admin account uses a longer password (at least 10 characters, including a letter). There is no admin screen yet; that account can only open its own timesheet:
+An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen.
 
 ```bash
-node server/cli.js create-employee --username office.admin --name "Office Admin" --role admin --pin "correct-horse"
+node server/cli.js create-admin --username office.admin --name "Office Admin" --password "correct-horse"
 ```
 
 Other commands: `deactivate-employee`, `delete-employee`, `delete-project`, and `--help`. Deactivate cancels that person's sessions. Delete removes their punches, timesheets, sessions, and login history. Delete project also removes punches and timesheets for that project. Use delete for mistakes and test data, not for someone who has already worked.
@@ -66,7 +66,7 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. There is no public employee registry.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week` requires an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
 - Five wrong attempts lock that username and that client address for 15 minutes. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
@@ -81,12 +81,12 @@ The tests use temporary databases and delete them afterward.
 
 ## Out of scope for this phase
 
-Admin screens, editing hours, crew-wide totals, payroll export, geofencing, offline punch queue, app-store packaging, and deployment.
+Editing hours, payroll export, geofencing, offline punch queue, app-store packaging, and deployment. The week review is read-only.
 
 ## Decisions to confirm
 
 - The week is Monday–Sunday in `America/Chicago`, and the week-ending date is that Sunday.
-- Overtime is calculated per timesheet (one employee, one project, one week), not blended across projects.
+- Overtime is one 40-hour line per person per week, then split onto projects in clock-in order.
 - A client lockout is the IP address. On a shared crew phone, five bad PINs lock that phone for every account for 15 minutes.
 - The session is a bearer token in `sessionStorage`, not a cookie, so a later Capacitor wrapper can move it into secure storage. It lasts 16 hours.
 - Login itself does not capture GPS. Clock in and clock out do.

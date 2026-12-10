@@ -123,6 +123,25 @@
       </form>
     </div>
 
+    <div id="admin-view" class="app-shell" hidden>
+      <header class="topbar">
+        <div class="topbar-copy">
+          <p class="brand">Airmazterz LLC</p>
+          <h1>Week review</h1>
+          <p id="admin-session" class="session-name">Signed in</p>
+        </div>
+        <button id="admin-logout" type="button" class="ghost">Log out</button>
+      </header>
+      <section class="card">
+        <label for="admin-week">Week ending</label>
+        <input id="admin-week" type="date">
+        <p id="admin-week-help" class="hint">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
+      </section>
+      <p id="admin-error" class="form-error" hidden></p>
+      <div id="admin-rows" class="stack"></div>
+      <p id="admin-empty" class="hint" hidden>No punches for this week.</p>
+    </div>
+
     <noscript>
       <p class="noscript">Turn on JavaScript to use the timesheet.</p>
     </noscript>

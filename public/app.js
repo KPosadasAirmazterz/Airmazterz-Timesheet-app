@@ -1,3 +1,4 @@
+import { renderAdminBoard } from "./admin.js";
 import { snapToSunday, isValidISODate } from "./shared/dates.js";
 import { captureLocation, GPS_OPTIONS } from "./location.js";
 
@@ -6,6 +7,14 @@ const OLD_CLOCK_KEY = "airmazterz-timesheet-clock";
 
 const loginView = document.querySelector("#login-view");
 const appView = document.querySelector("#app-view");
+const adminView = document.querySelector("#admin-view");
+const adminSession = document.querySelector("#admin-session");
+const adminWeekInput = document.querySelector("#admin-week");
+const adminWeekHelp = document.querySelector("#admin-week-help");
+const adminRows = document.querySelector("#admin-rows");
+const adminEmpty = document.querySelector("#admin-empty");
+const adminError = document.querySelector("#admin-error");
+const adminLogoutButton = document.querySelector("#admin-logout");
 const loginForm = document.querySelector("#login-form");
 const loginUsername = document.querySelector("#login-username");
 const loginPin = document.querySelector("#login-pin");
@@ -120,6 +129,7 @@ function showLogin(message) {
   state.me = null;
   state.week = null;
   appView.hidden = true;
+  adminView.hidden = true;
   loginView.hidden = false;
   loginError.hidden = !message;
   loginError.textContent = message || "";
@@ -129,6 +139,13 @@ function showLogin(message) {
 
 function showApp() {
   loginView.hidden = true;
+  if (state.me.role === "admin") {
+    appView.hidden = true;
+    adminView.hidden = false;
+    adminSession.textContent = `Signed in as ${state.me.name}`;
+    return;
+  }
+  adminView.hidden = true;
   appView.hidden = false;
   sessionName.textContent = `Signed in as ${state.me.name}`;
   if (!signatureDateInput.value) signatureDateInput.value = chicagoToday();
@@ -400,10 +417,40 @@ function stopClock() {
   clockTimer = null;
 }
 
+async function loadAdminWeek() {
+  adminError.hidden = true;
+  const params = new URLSearchParams();
+  if (adminWeekInput.value && isValidISODate(adminWeekInput.value)) params.set("weekEnding", adminWeekInput.value);
+  const query = params.toString();
+  const payload = await api(query ? `/api/admin/week?${query}` : "/api/admin/week");
+  if (adminWeekInput.value !== payload.weekEnding) adminWeekInput.value = payload.weekEnding;
+  adminWeekHelp.textContent = `Monday ${formatCalendar(payload.weekStart)} through Sunday ${formatCalendar(payload.weekEnding)}, Central Time.`;
+  renderAdminBoard(adminRows, adminEmpty, payload);
+}
+
+async function onAdminWeekChange() {
+  if (adminWeekInput.value && isValidISODate(adminWeekInput.value)) {
+    const snapped = snapToSunday(adminWeekInput.value);
+    if (snapped && snapped !== adminWeekInput.value) adminWeekInput.value = snapped;
+  }
+  try {
+    await loadAdminWeek();
+  } catch (error) {
+    if (error.status === 401) return;
+    adminError.hidden = false;
+    adminError.textContent = error.message;
+  }
+}
+
 async function loadWorkspace() {
-  const [me, projectPayload] = await Promise.all([api("/api/me"), api("/api/projects")]);
+  const me = await api("/api/me");
   state.me = me;
   showApp();
+  if (me.role === "admin") {
+    await loadAdminWeek();
+    return;
+  }
+  const projectPayload = await api("/api/projects");
   fillProjects(projectPayload.projects || []);
   await refreshWeek();
 }
@@ -594,6 +641,8 @@ async function onWeekChange() {
 
 loginForm.addEventListener("submit", onLogin);
 logoutButton.addEventListener("click", onLogout);
+adminLogoutButton.addEventListener("click", onLogout);
+adminWeekInput.addEventListener("change", onAdminWeekChange);
 weekInput.addEventListener("change", onWeekChange);
 projectSelect.addEventListener("change", onWeekChange);
 clockInButton.addEventListener("click", () => onClock("in"));

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,7 +12,8 @@ import { weekEndingForInstant } from "../server/time.js";
 
 async function start(options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-"));
-  const db = openDatabase(path.join(dir, "app.sqlite"));
+  const dbPath = path.join(dir, "app.sqlite");
+  const db = openDatabase(dbPath);
   const app = createApp(db, options);
   const server = await new Promise((resolve) => {
     const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
@@ -19,6 +21,7 @@ async function start(options = {}) {
   const { port } = server.address();
   return {
     db,
+    dbPath,
     base: `http://127.0.0.1:${port}`,
     async close() {
       await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
@@ -528,6 +531,83 @@ test("overtime on two projects follows clock-in order", async () => {
   }
 });
 
+test("admin week is real punches and is closed to the crew", async () => {
+  const harness = await start();
+  const { db, dbPath, base } = harness;
+  try {
+    const worker = await createEmployee(db, { username: "crew.one", name: "Crew One", pin: "246810" });
+    const projectA = createProject(db, { name: "Project A" });
+    const projectB = createProject(db, { name: "Project B" });
+    insertClosedPunch(db, {
+      employeeId: worker.id,
+      projectId: projectA.id,
+      clockIn: "2026-11-23T14:00:00.000Z",
+      clockOut: "2026-11-24T20:00:00.000Z",
+      hours: 30,
+    });
+    insertClosedPunch(db, {
+      employeeId: worker.id,
+      projectId: projectB.id,
+      clockIn: "2026-11-24T15:00:00.000Z",
+      clockOut: "2026-11-25T11:00:00.000Z",
+      hours: 20,
+    });
+    db.prepare(
+      `INSERT INTO timesheets (
+         id, employee_id, project_id, week_ending, foreman, notes, signature,
+         signature_date, date_submitted, regular_hours, overtime_hours, total_hours,
+         days_json, submitted_at
+       ) VALUES (?, ?, ?, '2026-11-29', 'Alex Foreman', '', 'Alex Foreman', '2026-11-29', '2026-11-29', 10, 10, 20, '{}', ?)`,
+    ).run(crypto.randomUUID(), worker.id, projectB.id, new Date().toISOString());
+
+    execFileSync(
+      process.execPath,
+      ["server/cli.js", "create-admin", "--username", "office.admin", "--name", "Office Admin", "--password", "correct-horse"],
+      { cwd: path.resolve("."), env: { ...process.env, DB_PATH: dbPath }, encoding: "utf8" },
+    );
+
+    const anon = await request(base, "/api/admin/week?weekEnding=2026-11-29");
+    assert.equal(anon.response.status, 401);
+    assert.equal(anon.data.error, "Login required.");
+
+    const crewLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "crew.one", pin: "246810" },
+    });
+    const crew = await request(base, "/api/admin/week?weekEnding=2026-11-29", { token: crewLogin.data.token });
+    assert.equal(crew.response.status, 403);
+    assert.equal(crew.data.error, "Administrator login required.");
+    assert.equal(JSON.stringify(crew.data).includes("Project A"), false);
+
+    const adminLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "office.admin", pin: "correct-horse" },
+    });
+    assert.equal(adminLogin.data.employee.role, "admin");
+    const review = await request(base, "/api/admin/week?weekEnding=2026-11-29", { token: adminLogin.data.token });
+    assert.equal(review.response.status, 200);
+    assert.equal(review.data.employees.length, 1);
+    const person = review.data.employees[0];
+    assert.equal(person.name, "Crew One");
+    assert.equal(person.regular, 40);
+    assert.equal(person.overtime, 10);
+    assert.equal(person.total, 50);
+    const first = person.projects.find((project) => project.projectName === "Project A");
+    const second = person.projects.find((project) => project.projectName === "Project B");
+    assert.equal(first.regular, 30);
+    assert.equal(first.overtime, 0);
+    assert.equal(first.foreman, null);
+    assert.equal(first.punches[0].clockInLocation.latitude, 32.7);
+    assert.equal(second.regular, 10);
+    assert.equal(second.overtime, 10);
+    assert.equal(second.foreman, "Alex Foreman");
+    assert.equal(second.punches[0].clockOutLocation.longitude, -96.81);
+    assert.equal(JSON.stringify(review.data).includes("password"), false);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("data endpoints reject anonymous calls and foreign origins", async () => {
   const harness = await start();
   const { base } = harness;
@@ -538,6 +618,7 @@ test("data endpoints reject anonymous calls and foreign origins", async () => {
       ["/api/week", "GET"],
       ["/api/clock", "POST"],
       ["/api/timesheets", "POST"],
+      ["/api/admin/week", "GET"],
     ];
     for (const [urlPath, method] of paths) {
       const result = await request(base, urlPath, { method, body: method === "POST" ? {} : undefined });

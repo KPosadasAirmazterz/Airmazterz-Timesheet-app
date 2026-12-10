@@ -406,6 +406,41 @@ button:disabled {
   text-align: center;
 }
 
+.admin-project { margin-top: 16px; }
+
+.admin-project h3 { margin-bottom: 4px; }
+
+.week-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+
+.week-table th,
+.week-table td {
+  text-align: center;
+  padding: 8px 2px;
+}
+
+.week-table th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.week-table td {
+  font-size: 16px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-split {
+  margin: 8px 0 0;
+  font-weight: 700;
+}
+
 @media (max-width: 359px) {
   .days { grid-template-columns: 1fr; }
   .day {
