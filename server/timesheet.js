@@ -114,16 +114,17 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
     .prepare(
       `${PUNCH_SELECT}
        WHERE p.employee_id = ?
-         AND p.project_id = ?
          AND p.clock_out_at IS NOT NULL
          AND p.clock_in_at >= ?
          AND p.clock_in_at < ?
        ORDER BY p.clock_in_at DESC`,
     )
-    .all(employeeId, project.id, rangeStart, rangeEnd);
+    .all(employeeId, rangeStart, rangeEnd);
 
-  const summary = summarizePunches(rows, ending);
-  const visible = rows.filter((row) => inThisWeek(row, weekStart, ending)).map(mapPunch);
+  const summary = summarizePunches(rows, ending, project.id);
+  const visible = rows
+    .filter((row) => row.project_id === project.id && inThisWeek(row, weekStart, ending))
+    .map(mapPunch);
   const submission = db
     .prepare(
       `SELECT id, submitted_at, foreman, signature, regular_hours, overtime_hours, total_hours
@@ -256,11 +257,11 @@ export function submitTimesheet(db, employee, body) {
     const rows = db
       .prepare(
         `SELECT * FROM punches
-         WHERE employee_id = ? AND project_id = ? AND clock_out_at IS NOT NULL
+         WHERE employee_id = ? AND clock_out_at IS NOT NULL
            AND clock_in_at >= ? AND clock_in_at < ?`,
       )
-      .all(employee.id, project.id, rangeStart, rangeEnd);
-    const summary = summarizePunches(rows, weekEnding);
+      .all(employee.id, rangeStart, rangeEnd);
+    const summary = summarizePunches(rows, weekEnding, project.id);
     if (summary.total <= 0) {
       throw httpError(400, "This week has no hours for that project. Clock in and out before submitting.");
     }

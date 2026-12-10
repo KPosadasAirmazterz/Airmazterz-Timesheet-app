@@ -473,6 +473,61 @@ test("five wrong attempts lock the account and the client for 15 minutes", async
   }
 });
 
+test("overtime on two projects follows clock-in order", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const worker = await createEmployee(db, { username: "crew.one", name: "Crew One", pin: "246810" });
+    const projectA = createProject(db, { name: "Project A" });
+    const projectB = createProject(db, { name: "Project B" });
+    insertClosedPunch(db, {
+      employeeId: worker.id,
+      projectId: projectA.id,
+      clockIn: "2026-11-23T14:00:00.000Z",
+      clockOut: "2026-11-24T20:00:00.000Z",
+      hours: 30,
+    });
+    insertClosedPunch(db, {
+      employeeId: worker.id,
+      projectId: projectB.id,
+      clockIn: "2026-11-24T15:00:00.000Z",
+      clockOut: "2026-11-25T11:00:00.000Z",
+      hours: 20,
+    });
+    const loggedIn = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "crew.one", pin: "246810" },
+    });
+    const token = loggedIn.data.token;
+    const weekA = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${projectA.id}`, { token });
+    const weekB = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${projectB.id}`, { token });
+    assert.deepEqual(
+      { total: weekA.data.total, regular: weekA.data.regular, overtime: weekA.data.overtime },
+      { total: 30, regular: 30, overtime: 0 },
+    );
+    assert.deepEqual(
+      { total: weekB.data.total, regular: weekB.data.regular, overtime: weekB.data.overtime },
+      { total: 20, regular: 10, overtime: 10 },
+    );
+    const submittedB = await request(base, "/api/timesheets", {
+      method: "POST",
+      token,
+      body: {
+        weekEnding: "2026-11-29",
+        projectId: projectB.id,
+        foreman: "Alex Foreman",
+        signature: "Alex Foreman",
+      },
+    });
+    assert.equal(submittedB.response.status, 201);
+    assert.equal(submittedB.data.regular, 10);
+    assert.equal(submittedB.data.overtime, 10);
+    assert.equal(submittedB.data.total, 20);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("data endpoints reject anonymous calls and foreign origins", async () => {
   const harness = await start();
   const { base } = harness;

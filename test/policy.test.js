@@ -38,6 +38,58 @@ test("weekly overtime starts after 40 hours and overnight stays on the clock-in 
   assert.equal(overnight.days.find((day) => day.date === "2026-12-06").hours, 0);
   assert.equal(overnight.total, 8);
   assert.equal(overnight.overtime, 0);
+
+  const oneProject = summarizePunches(
+    [
+      {
+        id: "long",
+        project_id: "only",
+        clock_in_at: "2026-11-23T14:00:00.000Z",
+        clock_out_at: "2026-11-25T14:00:00.000Z",
+        hours: 48,
+      },
+    ],
+    "2026-11-29",
+    "only",
+  );
+  assert.equal(oneProject.regular, 40);
+  assert.equal(oneProject.overtime, 8);
+  assert.equal(oneProject.total, 48);
+});
+
+test("overtime is allocated across projects in clock-in order", () => {
+  const punches = [
+    {
+      id: "later",
+      project_id: "project-b",
+      clock_in_at: "2026-11-24T15:00:00.000Z",
+      clock_out_at: "2026-11-25T11:00:00.000Z",
+      hours: 20,
+    },
+    {
+      id: "earlier",
+      project_id: "project-a",
+      clock_in_at: "2026-11-23T14:00:00.000Z",
+      clock_out_at: "2026-11-24T20:00:00.000Z",
+      hours: 30,
+    },
+  ];
+  const projectA = summarizePunches(punches, "2026-11-29", "project-a");
+  const projectB = summarizePunches(punches, "2026-11-29", "project-b");
+  const combined = summarizePunches(punches, "2026-11-29");
+  assert.deepEqual(
+    { total: projectA.total, regular: projectA.regular, overtime: projectA.overtime },
+    { total: 30, regular: 30, overtime: 0 },
+  );
+  assert.deepEqual(
+    { total: projectB.total, regular: projectB.regular, overtime: projectB.overtime },
+    { total: 20, regular: 10, overtime: 10 },
+  );
+  assert.equal(combined.regular, 40);
+  assert.equal(combined.overtime, 10);
+  assert.equal(combined.total, 50);
+  assert.equal(projectA.days.find((day) => day.date === "2026-11-23").hours, 30);
+  assert.equal(projectB.days.find((day) => day.date === "2026-11-24").hours, 20);
 });
 
 test("GPS tries twice, reuses a fix under two minutes, and keeps latitude 0", async () => {

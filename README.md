@@ -55,7 +55,7 @@ Do not reuse example PINs for a real crew.
 4. Review Monday–Sunday hours, regular time, overtime, and the total. Those numbers are calculated on the server from closed punches.
 5. Add optional notes, type the foreman's signature, and submit.
 
-Hours land on the Central Time day of the clock-in, including when a shift crosses midnight. Overtime is the part of that project’s week over 40 hours. An open punch is not included until clock-out. Submitting the same employee, week, and project twice is rejected.
+Hours land on the Central Time day of the clock-in, including when a shift crosses midnight. Overtime is the time after 40 hours for that person across every project in the Monday–Sunday week. Punches are counted in clock-in order, so hours after the 40th hour are overtime on whichever project those punches belong to. A punch that crosses 40 hours is split. Each timesheet still shows only that project's hours, with that project's share of the weekly regular and overtime. An open punch is not included until clock-out. Submitting the same employee, week, and project twice is rejected.
 
 ## When GPS fails
 
