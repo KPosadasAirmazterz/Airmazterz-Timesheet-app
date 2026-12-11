@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f3ef">
+    <title>Airmazterz Applicants</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/dashboard.css">
+  </head>
+  <body>
+    <p id="gate" class="dash-gate">Checking login…</p>
+    <div id="screen" class="dash" hidden>
+      <header class="dash-top">
+        <div class="topbar-copy">
+          <p class="brand">Airmazterz LLC</p>
+          <h1>Applicants</h1>
+          <p id="who" class="session-name">Signed in</p>
+        </div>
+        <div class="dash-top-actions">
+          <a class="ghost" href="/admin">Admin</a>
+          <button id="logout" type="button" class="ghost">Log out</button>
+        </div>
+      </header>
+      <p id="error" class="form-error" role="alert" hidden></p>
+      <p id="list-note" class="hint">Newest first.</p>
+      <div id="list" class="stack"></div>
+      <div id="detail" hidden></div>
+    </div>
+    <noscript>
+      <p class="noscript">Turn on JavaScript to review applications.</p>
+    </noscript>
+    <script type="module" src="/applicants.js"></script>
+  </body>
+</html>

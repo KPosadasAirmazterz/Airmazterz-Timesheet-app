@@ -16,6 +16,7 @@ import {
   updateCompanyFromBody,
 } from "./dashboard.js";
 import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
+import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -256,8 +257,48 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post("/api/apply", (req, res, next) => {
+    try {
+      const result = receiveApplication(db, req, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/applicants", requireAdmin, (req, res, next) => {
+    try {
+      res.json(listApplicants(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/applicants/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(getApplicant(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
+  });
+
+  // Public introduction for people who are not crew yet. The page stores an
+  // application only. It does not create a login.
+  app.get("/apply", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "apply.html"));
+  });
+
+  // Same idea as /admin: the shell has no applicant data. The page script
+  // sends anyone who is not an admin back to /, and the APIs require an admin.
+  app.get("/admin/applicants", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "applicants.html"));
   });
 
   // The session token lives in sessionStorage, so a normal navigation cannot

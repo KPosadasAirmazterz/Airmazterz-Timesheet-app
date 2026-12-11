@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f3ef">
+    <title>Apply to Airmazterz</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar-copy">
+          <p class="brand">Airmazterz LLC</p>
+          <h1>Apply</h1>
+          <p id="step-label" class="hint">Step 1 of 4</p>
+        </div>
+        <a class="button-link" href="/">Sign in</a>
+      </header>
+
+      <p id="form-error" class="form-error" role="alert" hidden></p>
+
+      <form id="apply-form" class="stack" novalidate>
+        <section id="step-welcome" class="card" data-step="welcome">
+          <div class="apply-copy">
+            <p>Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.</p>
+            <p>If you want the office to consider you for that kind of work, start here. Tell us the trade you do, a little about your experience, and how to reach you.</p>
+            <p>Sending this form does not create a timesheet login. It is not a job offer, and it does not set your pay or your hours.</p>
+          </div>
+          <div class="step-actions">
+            <button type="button" class="primary-dark full" data-next>Continue</button>
+          </div>
+        </section>
+
+        <section id="step-position" class="card" data-step="position" hidden>
+          <h2>Which work are you applying for?</h2>
+          <label class="sr-only" for="position">Position</label>
+          <select id="position" name="position">
+            <option value="">Select a position</option>
+            <option>Commercial HVAC</option>
+            <option>Sheet Metal</option>
+            <option>Pipefitting</option>
+            <option>Plumbing</option>
+            <option>Electrical</option>
+            <option>Welding</option>
+            <option>Concrete</option>
+            <option>Carpentry</option>
+            <option>Drywall</option>
+            <option>Masonry</option>
+            <option>Class A CDL Driver</option>
+            <option>Heavy Equipment Operator</option>
+            <option>General Labor</option>
+            <option>Other</option>
+          </select>
+          <div id="other-wrap" hidden>
+            <label for="position-other">What work?</label>
+            <input id="position-other" name="positionOther" type="text" maxlength="80" autocomplete="off">
+          </div>
+          <div class="step-actions">
+            <button type="button" class="ghost" data-back>Back</button>
+            <button type="button" class="primary-dark" data-next>Continue</button>
+          </div>
+        </section>
+
+        <section id="step-questions" class="card" data-step="questions" hidden>
+          <h2>A few questions</h2>
+          <label for="years">Years of experience in that trade</label>
+          <input id="years" name="yearsExperience" type="number" inputmode="numeric" min="0" max="60" step="1">
+          <fieldset class="choice-list">
+            <legend>Do you have your own tools?</legend>
+            <label><input type="radio" name="ownTools" value="yes"> Yes</label>
+            <label><input type="radio" name="ownTools" value="partial"> Some</label>
+            <label><input type="radio" name="ownTools" value="no"> No</label>
+          </fieldset>
+          <fieldset class="choice-list">
+            <legend>Do you have a valid driver's license and reliable transportation?</legend>
+            <label><input type="radio" name="driversLicense" value="yes"> Yes</label>
+            <label><input type="radio" name="driversLicense" value="no"> No</label>
+          </fieldset>
+          <label for="certifications">Trade licenses or certifications</label>
+          <textarea id="certifications" name="certifications" maxlength="500" placeholder="Optional. Leave blank if none."></textarea>
+          <fieldset class="choice-list">
+            <legend>Are you willing to travel for work?</legend>
+            <label><input type="radio" name="willingToTravel" value="yes"> Yes</label>
+            <label><input type="radio" name="willingToTravel" value="no"> No</label>
+          </fieldset>
+          <fieldset class="choice-list">
+            <legend>Which language do you prefer?</legend>
+            <label><input type="radio" name="preferredLanguage" value="english"> English</label>
+            <label><input type="radio" name="preferredLanguage" value="spanish"> Spanish</label>
+          </fieldset>
+          <div class="step-actions">
+            <button type="button" class="ghost" data-back>Back</button>
+            <button type="button" class="primary-dark" data-next>Continue</button>
+          </div>
+        </section>
+
+        <section id="step-application" class="card" data-step="application" hidden>
+          <h2>Your application</h2>
+          <p class="hint">How can we reach you, and who have you worked with? We do not ask for a Social Security number, a date of birth, an ID number, or bank information.</p>
+          <label for="full-name">Full name</label>
+          <input id="full-name" name="fullName" type="text" maxlength="80" autocomplete="name">
+          <label for="phone">Phone</label>
+          <input id="phone" name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="214-555-0100">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" maxlength="120" autocomplete="email" autocapitalize="none">
+          <label for="city">City</label>
+          <input id="city" name="city" type="text" maxlength="60" autocomplete="address-level2">
+          <label for="state">State</label>
+          <select id="state" name="state">
+            <option value="">Select a state</option>
+          </select>
+          <label for="availability">Availability start date</label>
+          <input id="availability" name="availabilityStart" type="date">
+
+          <h3>Recent work</h3>
+          <p class="hint">Optional. Add up to three recent employers.</p>
+          <div id="employers"></div>
+          <button id="add-employer" type="button" class="ghost">Add an employer</button>
+
+          <h3>References</h3>
+          <p class="hint">Two people who know your work. A third is optional.</p>
+          <div id="references"></div>
+          <button id="add-reference" type="button" class="ghost">Add a reference</button>
+
+          <label class="check-row">
+            <input id="consent" name="consent" type="checkbox">
+            <span>I confirm this information is accurate.</span>
+          </label>
+          <div class="step-actions submit-row">
+            <button type="button" class="ghost" data-back>Back</button>
+            <button id="submit-application" type="submit" class="primary-red">Submit application</button>
+          </div>
+        </section>
+      </form>
+
+      <section id="step-thanks" class="card" hidden>
+        <h2>Application received</h2>
+        <p id="thanks-copy"></p>
+        <a class="button-link" href="/">Back to sign in</a>
+      </section>
+    </div>
+
+    <template id="employer-template">
+      <div class="repeat-card">
+        <div class="repeat-head">
+          <h3>Employer</h3>
+          <button type="button" class="text-button" data-remove>Remove</button>
+        </div>
+        <label>Company <input name="company" type="text" maxlength="80" autocomplete="organization"></label>
+        <label>Role <input name="role" type="text" maxlength="80"></label>
+        <label>Dates <input name="dates" type="text" maxlength="40" placeholder="2022–2024"></label>
+        <label>Duties <textarea name="duties" maxlength="400"></textarea></label>
+      </div>
+    </template>
+
+    <template id="reference-template">
+      <div class="repeat-card">
+        <div class="repeat-head">
+          <h3>Reference</h3>
+          <button type="button" class="text-button" data-remove>Remove</button>
+        </div>
+        <label>Name <input name="name" type="text" maxlength="80" autocomplete="name"></label>
+        <label>Phone <input name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel"></label>
+        <label>Relationship <input name="relationship" type="text" maxlength="40" placeholder="Foreman"></label>
+        <label>Company <input name="company" type="text" maxlength="80" autocomplete="organization"></label>
+      </div>
+    </template>
+
+    <noscript>
+      <p class="noscript">Turn on JavaScript to send an application.</p>
+    </noscript>
+    <script type="module" src="/apply.js"></script>
+  </body>
+</html>
