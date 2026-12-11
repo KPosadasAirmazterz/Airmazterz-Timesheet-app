@@ -181,6 +181,29 @@ function migrate(db) {
     BEGIN
       SELECT RAISE(ABORT, 'admin_audit is append-only');
     END;
+
+    CREATE TABLE IF NOT EXISTS worker_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      author TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS worker_notes_employee ON worker_notes (employee_id);
+
+    CREATE TRIGGER IF NOT EXISTS worker_notes_no_update
+    BEFORE UPDATE ON worker_notes
+    BEGIN
+      SELECT RAISE(ABORT, 'worker_notes is append-only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS worker_notes_no_delete
+    BEFORE DELETE ON worker_notes
+    BEGIN
+      SELECT RAISE(ABORT, 'worker_notes is append-only');
+    END;
   `);
   ensureColumn(db, "punches", "original_clock_in_at", "TEXT");
   ensureColumn(db, "punches", "original_clock_out_at", "TEXT");
@@ -188,9 +211,11 @@ function migrate(db) {
   ensureColumn(db, "punches", "corrected_at", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "employees", "company_id", "TEXT REFERENCES companies(id)");
   db.exec(`
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
+    CREATE INDEX IF NOT EXISTS employees_company ON employees (company_id);
   `);
 }
 

@@ -7,6 +7,7 @@ const ACTION_LABELS = {
   "project.move": "Moved job site",
   "project.set_owner": "Changed owner",
   "employee.create": "Added worker",
+  "employee.note": "Added note",
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",
   "employee.delete": "Deleted worker",
@@ -26,6 +27,9 @@ const FIELD_LABELS = {
   ownerId: "Owner",
   role: "Role",
   active: "Active",
+  hourlyRate: "Pay rate",
+  effectiveDate: "Effective date",
+  note: "Note",
 };
 
 const FIELD_ORDER = [
@@ -39,6 +43,9 @@ const FIELD_ORDER = [
   "ownerId",
   "role",
   "active",
+  "hourlyRate",
+  "effectiveDate",
+  "note",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);
@@ -110,6 +117,12 @@ function displayValue(key, value, names) {
   if (key === "active") {
     if (value == null || value === "") return "No";
     return value === true || value === 1 || value === "yes" ? "Yes" : "No";
+  }
+  if (key === "hourlyRate") {
+    if (value == null || value === "") return "—";
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    return `$${number.toFixed(2)}`;
   }
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -184,6 +197,7 @@ export function activitySummary(entry, names) {
   return {
     label,
     title,
+    name,
     meta,
     lines: activityChanges(entry, names),
   };
