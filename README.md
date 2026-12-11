@@ -40,7 +40,7 @@ node server/cli.js login-attempts
 
 Employee PINs are 6 to 8 digits. They are stored with bcrypt (cost 12). The command does not print the PIN back.
 
-An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen or `/admin`.
+An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen or `/admin`. An admin changes that password on the Password tab of `/admin`.
 
 Other commands: `deactivate-employee`, `delete-employee`, `delete-project`, `update-company`, `assign-project`, `set-company-owner`, `set-project-owner`, `admin-audit`, and `--help`. Deactivate cancels that person's sessions. `delete-employee` and `delete-project` do the same kind of retirement: the person or job site becomes inactive, and every punch and signed timesheet stays. An inactive job site leaves the crew project list and remains in the admin history.
 
@@ -59,11 +59,12 @@ Company names are unique ignoring case. `Unassigned` is reserved. Deactivating s
 
 ## Admin dashboard
 
-A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has three tabs:
+A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has four tabs:
 
 - **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
 - **Companies** — create and edit companies, move job sites, and reassign the owning admin.
 - **Activity** — the append-only log, newest first.
+- **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
 
 Mine is the default and shows companies and job sites owned by the signed-in admin. All shows every company. Ownership is for organizing that list. It does not hide data from other admins, and every admin can change any company or job site.
 
@@ -88,8 +89,8 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week` and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
-- Five wrong attempts lock that username and that client address for 15 minutes. Failures are stored and can be listed with `login-attempts`.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
+- Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
 

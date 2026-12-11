@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { BCRYPT_COST, normalizeUsername } from "./accounts.js";
+import { assertCredential, BCRYPT_COST, normalizeUsername } from "./accounts.js";
+import { adminActor, recordAdminAudit } from "./audit.js";
 
 export const SESSION_HOURS = 16;
 export const LOCKOUT_MS = 15 * 60 * 1000;
@@ -230,4 +231,111 @@ export function revokeSession(db, sessionId, now = new Date()) {
     now.toISOString(),
     sessionId,
   );
+}
+
+function lockoutResult(untilIso, now) {
+  return {
+    status: 429,
+    retryAfter: Math.max(1, Math.ceil((new Date(untilIso).getTime() - now.getTime()) / 1000)),
+    body: { error: lockoutMessage(untilIso, now) },
+  };
+}
+
+/**
+ * Change the signed-in admin's password.
+ * A wrong current password is a failed login attempt and can lock the account.
+ * The current session stays valid. Every other session for this admin is revoked.
+ * The audit row records who changed it and never stores the password.
+ */
+export async function changeAdminPassword(db, req, body, now = new Date()) {
+  const sessionEmployee = req.employee;
+  const row = db
+    .prepare("SELECT id, username, display_name, password_hash, role, active FROM employees WHERE id = ?")
+    .get(sessionEmployee?.id);
+  if (!row || row.role !== "admin" || row.active !== 1) {
+    return { status: 403, body: { error: "Administrator login required." } };
+  }
+
+  const clientKey = clientKeyFromRequest(req);
+  const username = row.username;
+  const already = activeLockout(db, username, clientKey, now);
+  if (already) {
+    recordAttempt(db, {
+      username,
+      employeeId: row.id,
+      clientKey,
+      userAgent: userAgentOf(req),
+      success: false,
+      now,
+    });
+    return lockoutResult(activeLockout(db, username, clientKey, now) || already, now);
+  }
+
+  const current = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+  let match = false;
+  if (current.length > 0 && current.length <= 72) {
+    match = await bcrypt.compare(current, row.password_hash);
+  }
+  if (!match) {
+    const lockedUntil = recordAttempt(db, {
+      username,
+      employeeId: row.id,
+      clientKey,
+      userAgent: userAgentOf(req),
+      success: false,
+      now,
+    });
+    if (lockedUntil) return lockoutResult(lockedUntil, now);
+    return { status: 400, body: { error: "Current password is wrong." } };
+  }
+
+  const newPassword = body?.newPassword;
+  const confirmPassword = body?.confirmPassword;
+  if (typeof newPassword !== "string" || typeof confirmPassword !== "string" || newPassword !== confirmPassword) {
+    return { status: 400, body: { error: "New password and confirmation do not match." } };
+  }
+  try {
+    assertCredential("admin", newPassword);
+  } catch (error) {
+    return { status: 400, body: { error: error.message } };
+  }
+  if (newPassword === current) {
+    return { status: 400, body: { error: "Choose a new password that is different from the current one." } };
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
+  db.transaction(() => {
+    const changed = db
+      .prepare("UPDATE employees SET password_hash = ? WHERE id = ? AND role = 'admin' AND active = 1")
+      .run(passwordHash, row.id);
+    if (changed.changes !== 1) throw new Error("Could not change the password.");
+    db.prepare(
+      "UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND id != ? AND revoked_at IS NULL",
+    ).run(now.toISOString(), row.id, req.sessionId);
+    recordAdminAudit(db, {
+      actor: adminActor({ name: row.display_name, username: row.username }),
+      action: "admin.password",
+      targetType: "employee",
+      targetId: row.id,
+      before: { username: row.username, name: row.display_name },
+      after: { username: row.username, name: row.display_name },
+      now,
+    });
+    recordAttempt(db, {
+      username,
+      employeeId: row.id,
+      clientKey,
+      userAgent: userAgentOf(req),
+      success: true,
+      now,
+    });
+  })();
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      message: "Password changed. This browser stays signed in. Other sessions were signed out.",
+    },
+  };
 }

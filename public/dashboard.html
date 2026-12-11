@@ -28,6 +28,7 @@
           <button id="tab-out" type="button" role="tab" aria-controls="panel-out" aria-selected="true">Out now</button>
           <button id="tab-companies" type="button" role="tab" aria-controls="panel-companies" aria-selected="false">Companies</button>
           <button id="tab-activity" type="button" role="tab" aria-controls="panel-activity" aria-selected="false">Activity</button>
+          <button id="tab-password" type="button" role="tab" aria-controls="panel-password" aria-selected="false">Password</button>
         </div>
         <div id="scope-switch" class="dash-scope" role="group" aria-label="Which records">
           <button id="scope-mine" type="button" aria-pressed="true">Mine</button>
@@ -41,6 +42,21 @@
       <section id="panel-out" role="tabpanel" aria-labelledby="tab-out"></section>
       <section id="panel-companies" role="tabpanel" aria-labelledby="tab-companies" hidden></section>
       <section id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden></section>
+      <section id="panel-password" role="tabpanel" aria-labelledby="tab-password" hidden>
+        <form id="password-form" class="card">
+          <h2>Change password</h2>
+          <p class="hint">At least 10 characters, including a letter, and different from the current password. This browser stays signed in. Other sessions are signed out.</p>
+          <label for="current-password">Current password</label>
+          <input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required>
+          <label for="new-password">New password</label>
+          <input id="new-password" name="newPassword" type="password" autocomplete="new-password" required>
+          <label for="confirm-password">Confirm new password</label>
+          <input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" required>
+          <p id="password-error" class="form-error" role="alert" hidden></p>
+          <div id="password-success" class="banner success" role="status" hidden></div>
+          <button id="password-submit" type="submit" class="primary-dark">Change password</button>
+        </form>
+      </section>
     </div>
     <noscript>
       <p class="noscript">Turn on JavaScript to use the admin dashboard.</p>

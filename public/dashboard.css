@@ -78,7 +78,7 @@ body {
 }
 
 .dash-tabs {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .dash-scope {
@@ -267,6 +267,14 @@ body {
   margin: 0;
 }
 
+#password-form button {
+  margin-top: 18px;
+}
+
+#password-success {
+  margin-top: 12px;
+}
+
 @media (min-width: 800px) {
   .dash-toolbar {
     flex-direction: row;
@@ -275,6 +283,7 @@ body {
 
   .dash-tabs {
     flex: 1 1 auto;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .dash-scope {
