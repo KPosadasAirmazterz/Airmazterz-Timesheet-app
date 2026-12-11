@@ -1,4 +1,6 @@
 import { isValidISODate, snapToSunday } from "./shared/dates.js";
+import { formatMoney, invoiceFigures } from "./shared/invoice-table.js";
+import { PAYMENT_TERMS } from "./shared/payment-terms.js";
 
 const TOKEN_KEY = "airmazterz.portal";
 
@@ -17,6 +19,9 @@ const weekHelp = document.querySelector("#week-help");
 const projectList = document.querySelector("#project-list");
 const portalEmpty = document.querySelector("#portal-empty");
 const portalError = document.querySelector("#portal-error");
+const invoiceList = document.querySelector("#invoice-list");
+const invoiceEmpty = document.querySelector("#invoice-empty");
+const invoiceError = document.querySelector("#invoice-error");
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -56,12 +61,17 @@ function showApp() {
   companyName.textContent = state.client.company.name;
 }
 
-async function api(path) {
+async function api(path, { method = "GET", body } = {}) {
   const headers = {};
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   let response;
   try {
-    response = await fetch(path, { headers });
+    response = await fetch(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
   } catch {
     const error = new Error("Could not reach the server.");
     error.status = 0;
@@ -152,6 +162,102 @@ function renderWeek(payload) {
   }
 }
 
+function field(labelText, control) {
+  const label = document.createElement("label");
+  label.append(labelText, control);
+  return label;
+}
+
+function renderInvoices(payload) {
+  invoiceError.hidden = true;
+  invoiceList.replaceChildren();
+  const invoices = payload.invoices || [];
+  invoiceEmpty.hidden = invoices.length > 0;
+  for (const invoice of invoices) {
+    const section = document.createElement("section");
+    section.className = "card";
+    section.dataset.invoiceId = invoice.id;
+    section.dataset.status = invoice.status;
+    const heading = document.createElement("h3");
+    heading.textContent = `${invoice.number} · week ending ${invoice.weekEnding}`;
+    const status = document.createElement("p");
+    status.className = "hint";
+    status.textContent = invoice.statusLabel;
+    section.append(heading, status, invoiceFigures(invoice));
+    const terms = document.createElement("p");
+    terms.className = "payment-terms";
+    terms.textContent = PAYMENT_TERMS;
+    section.append(terms);
+    if (invoice.payment) {
+      const notice = document.createElement("p");
+      notice.className = "hint";
+      notice.textContent = `Payment notice recorded: ${invoice.payment.methodLabel} ${formatMoney(invoice.payment.amount)} · ${invoice.payment.reference} · ${invoice.payment.date}. Airmazterz confirms when it is received.`;
+      section.append(notice);
+    }
+    if (invoice.status === "sent") {
+      const form = document.createElement("form");
+      form.className = "pay-form";
+      form.dataset.payInvoice = invoice.id;
+      const method = document.createElement("select");
+      method.name = "payMethod";
+      for (const option of [
+        { value: "ach", label: "ACH" },
+        { value: "check", label: "Check" },
+        { value: "other", label: "Other" },
+      ]) {
+        const node = document.createElement("option");
+        node.value = option.value;
+        node.textContent = option.label;
+        method.append(node);
+      }
+      const amount = document.createElement("input");
+      amount.name = "amount";
+      amount.type = "text";
+      amount.inputMode = "decimal";
+      amount.required = true;
+      amount.autocomplete = "off";
+      amount.value = invoice.total == null ? "" : String(invoice.total);
+      const reference = document.createElement("input");
+      reference.name = "reference";
+      reference.type = "text";
+      reference.required = true;
+      reference.maxLength = 80;
+      reference.autocomplete = "off";
+      const date = document.createElement("input");
+      date.name = "date";
+      date.type = "date";
+      date.required = true;
+      const submit = document.createElement("button");
+      submit.type = "submit";
+      submit.className = "primary-dark";
+      submit.textContent = "Pay";
+      const note = document.createElement("p");
+      note.className = "hint";
+      note.textContent = "Pay records your payment notice. It does not charge a card or bank account.";
+      form.append(
+        field("Method", method),
+        field("Amount", amount),
+        field("Reference / confirmation number", reference),
+        field("Date", date),
+        note,
+        submit,
+      );
+      section.append(form);
+    }
+    const print = document.createElement("a");
+    print.className = "ghost";
+    print.href = `/portal/invoices/${invoice.id}`;
+    print.textContent = "Printable invoice";
+    section.append(print);
+    invoiceList.append(section);
+  }
+}
+
+async function loadInvoices() {
+  const payload = await api("/api/portal/invoices");
+  renderInvoices(payload);
+}
+
 async function loadWeek() {
   const params = new URLSearchParams();
   if (weekInput.value && isValidISODate(weekInput.value)) params.set("weekEnding", weekInput.value);
@@ -183,6 +289,7 @@ async function boot() {
     state.client = await api("/api/portal/me");
     showApp();
     await loadWeek();
+    await loadInvoices();
   } catch (error) {
     if (error.status !== 401) {
       showLogin(error.message || "Login required.");
@@ -218,6 +325,7 @@ loginForm.addEventListener("submit", async (event) => {
     state.client = data.client;
     showApp();
     await loadWeek();
+    await loadInvoices();
   } catch (error) {
     loginError.hidden = false;
     loginError.textContent = error.message || "Login failed.";
@@ -243,4 +351,32 @@ logoutButton.addEventListener("click", async () => {
 });
 
 weekInput.addEventListener("change", onWeekChange);
+
+invoiceList.addEventListener("submit", async (event) => {
+  const form = event.target;
+  if (!form.dataset.payInvoice) return;
+  event.preventDefault();
+  invoiceError.hidden = true;
+  const submit = form.querySelector("button");
+  submit.disabled = true;
+  try {
+    const data = new FormData(form);
+    await api(`/api/portal/invoices/${form.dataset.payInvoice}/pay`, {
+      method: "POST",
+      body: {
+        method: data.get("payMethod"),
+        amount: data.get("amount"),
+        reference: data.get("reference"),
+        date: data.get("date"),
+      },
+    });
+    await loadInvoices();
+  } catch (error) {
+    if (error.status === 401) return;
+    invoiceError.hidden = false;
+    invoiceError.textContent = error.message;
+    submit.disabled = false;
+  }
+});
+
 boot();

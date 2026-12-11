@@ -188,6 +188,8 @@ function migrate(db) {
   ensureColumn(db, "punches", "corrected_at", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "companies", "bill_rate", "REAL");
+  ensureColumn(db, "projects", "bill_rate", "REAL");
   db.exec(`
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
@@ -206,6 +208,52 @@ function migrate(db) {
     );
 
     CREATE INDEX IF NOT EXISTS client_accounts_company ON client_accounts (company_id);
+
+    CREATE TABLE IF NOT EXISTS invoices (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      invoice_number TEXT NOT NULL UNIQUE,
+      week_ending TEXT NOT NULL,
+      week_start TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'sent', 'payment_submitted', 'paid')),
+      total REAL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      ready_at TEXT,
+      sent_at TEXT,
+      paid_at TEXT,
+      UNIQUE (company_id, week_ending)
+    );
+
+    CREATE INDEX IF NOT EXISTS invoices_company ON invoices (company_id, week_ending);
+
+    CREATE TABLE IF NOT EXISTS invoice_lines (
+      id TEXT PRIMARY KEY,
+      invoice_id TEXT NOT NULL REFERENCES invoices(id),
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      employee_name TEXT NOT NULL,
+      project_name TEXT NOT NULL,
+      regular_hours REAL NOT NULL,
+      overtime_hours REAL NOT NULL,
+      bill_rate REAL,
+      line_total REAL,
+      UNIQUE (invoice_id, employee_id, project_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS invoice_lines_invoice ON invoice_lines (invoice_id);
+
+    CREATE TABLE IF NOT EXISTS invoice_payments (
+      id TEXT PRIMARY KEY,
+      invoice_id TEXT NOT NULL UNIQUE REFERENCES invoices(id),
+      method TEXT NOT NULL CHECK (method IN ('ach', 'check', 'other')),
+      amount REAL NOT NULL,
+      reference TEXT NOT NULL,
+      paid_on TEXT NOT NULL,
+      submitted_at TEXT NOT NULL,
+      confirmed_at TEXT,
+      confirmed_by TEXT
+    );
 
     CREATE TABLE IF NOT EXISTS client_sessions (
       id TEXT PRIMARY KEY,

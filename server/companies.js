@@ -50,6 +50,24 @@ export function adminIdByUsername(db, username) {
   return row.id;
 }
 
+export function parseBillRate(value) {
+  if (value == null || value === "") return null;
+  const text = typeof value === "number" ? String(value) : value;
+  if (typeof text !== "string") fail(400, "Bill rate must be a dollar amount.");
+  const cleaned = text.trim();
+  if (!cleaned) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+    fail(400, "Bill rate must be a dollar amount with at most two decimal places.");
+  }
+  const amount = Number(cleaned);
+  if (amount > 10000) fail(400, "Bill rate must be between 0 and 10000.");
+  return amount;
+}
+
+function rateOrNull(value) {
+  return value == null ? null : value;
+}
+
 function companySnapshot(row) {
   return {
     id: row.id,
@@ -60,6 +78,7 @@ function companySnapshot(row) {
     address: row.address,
     active: row.active === 1,
     ownerId: row.owner_id,
+    billRate: rateOrNull(row.bill_rate),
   };
 }
 
@@ -70,6 +89,7 @@ function projectSnapshot(row) {
     active: row.active === 1,
     companyId: row.company_id ?? null,
     ownerId: row.owner_id ?? null,
+    billRate: rateOrNull(row.bill_rate),
   };
 }
 
@@ -122,6 +142,7 @@ export function createCompany(db, input, actor) {
     address,
     active,
     ownerId: owner.id,
+    billRate: null,
   };
   db.transaction(() => {
     db.prepare(
@@ -151,6 +172,7 @@ export function updateCompany(db, id, patch, actor) {
     city: patch?.city == null ? current.city : cleanOptional(patch.city, "City", 80),
     address: patch?.address == null ? current.address : cleanOptional(patch.address, "Address", 200),
     active: patch?.active == null ? current.active === 1 : asBool(patch.active, "Active"),
+    billRate: patch?.billRate === undefined ? rateOrNull(current.bill_rate) : parseBillRate(patch.billRate),
   };
   reservedName(next.name);
   if (next.name.toLowerCase() !== current.name.toLowerCase()) {
@@ -164,9 +186,19 @@ export function updateCompany(db, id, patch, actor) {
   db.transaction(() => {
     db.prepare(
       `UPDATE companies
-       SET name = ?, contact_name = ?, phone = ?, city = ?, address = ?, active = ?, updated_at = ?
+       SET name = ?, contact_name = ?, phone = ?, city = ?, address = ?, active = ?, bill_rate = ?, updated_at = ?
        WHERE id = ?`,
-    ).run(next.name, next.contactName, next.phone, next.city, next.address, next.active ? 1 : 0, now, current.id);
+    ).run(
+      next.name,
+      next.contactName,
+      next.phone,
+      next.city,
+      next.address,
+      next.active ? 1 : 0,
+      next.billRate,
+      now,
+      current.id,
+    );
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "company.update",
@@ -203,7 +235,7 @@ export function setCompanyOwner(db, id, ownerId, actor) {
 
 function loadProject(db, id) {
   if (typeof id !== "string" || !id) return null;
-  return db.prepare("SELECT id, name, active, company_id, owner_id FROM projects WHERE id = ?").get(id) || null;
+  return db.prepare("SELECT id, name, active, company_id, owner_id, bill_rate FROM projects WHERE id = ?").get(id) || null;
 }
 
 export function assignProject(db, projectId, companyId, actor) {
@@ -242,6 +274,27 @@ export function setProjectOwner(db, projectId, ownerId, actor) {
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "project.set_owner",
+      targetType: "project",
+      targetId: project.id,
+      before,
+      after,
+    });
+  })();
+  return after;
+}
+
+export function setProjectBillRate(db, projectId, billRate, actor) {
+  const project = loadProject(db, projectId);
+  if (!project) fail(404, "Project not found.");
+  const rate = parseBillRate(billRate);
+  const before = projectSnapshot(project);
+  const after = { ...before, billRate: rate };
+  if (same(before, after)) return after;
+  db.transaction(() => {
+    db.prepare("UPDATE projects SET bill_rate = ? WHERE id = ?").run(rate, project.id);
+    recordAdminAudit(db, {
+      actor: actorOf(actor),
+      action: "project.set_bill_rate",
       targetType: "project",
       targetId: project.id,
       before,

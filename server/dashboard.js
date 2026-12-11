@@ -3,10 +3,12 @@ import {
   assignProject,
   createCompany,
   setCompanyOwner,
+  setProjectBillRate,
   setProjectOwner,
   updateCompany,
 } from "./companies.js";
 import { hoursBetween } from "./hours.js";
+import { billRateFlags, invoicesGroupedByCompany } from "./invoices.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -170,12 +172,14 @@ function ownerOf(row) {
   return { id: row.owner_id, name: row.owner_name, username: row.owner_username };
 }
 
-function siteOf(row) {
+function siteOf(row, rateFlags) {
   return {
     id: row.id,
     name: row.name,
     active: row.active === 1,
     owner: ownerOf(row),
+    billRate: row.bill_rate == null ? null : row.bill_rate,
+    needsBillRate: rateFlags.projects.has(row.id),
   };
 }
 
@@ -190,7 +194,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
   const companyRows = db
     .prepare(
-      `SELECT c.id, c.name, c.contact_name, c.phone, c.city, c.address, c.active, c.owner_id,
+      `SELECT c.id, c.name, c.contact_name, c.phone, c.city, c.address, c.active, c.owner_id, c.bill_rate,
               e.display_name AS owner_name, e.username AS owner_username
        FROM companies c
        JOIN employees e ON e.id = c.owner_id
@@ -199,7 +203,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
   const projectRows = db
     .prepare(
-      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id,
+      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id, p.bill_rate,
               e.display_name AS owner_name, e.username AS owner_username
        FROM projects p
        LEFT JOIN employees e ON e.id = p.owner_id
@@ -208,13 +212,15 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
 
   const mine = scope === "mine";
+  const rateFlags = billRateFlags(db);
+  const invoices = invoicesGroupedByCompany(db);
   const companies = [];
   for (const company of companyRows) {
     const ownsCompany = company.owner_id === viewerId;
     const sites = projectRows
       .filter((project) => project.company_id === company.id)
       .filter((project) => !mine || ownsCompany || project.owner_id === viewerId)
-      .map(siteOf);
+      .map((project) => siteOf(project, rateFlags));
     if (mine && !ownsCompany && sites.length === 0) continue;
     companies.push({
       id: company.id,
@@ -224,15 +230,18 @@ export function companiesPage(db, { scope, viewerId }) {
       city: company.city,
       address: company.address,
       active: company.active === 1,
+      billRate: company.bill_rate == null ? null : company.bill_rate,
+      needsBillRate: rateFlags.companies.has(company.id),
       owner: { id: company.owner_id, name: company.owner_name, username: company.owner_username },
       sites,
+      invoices: invoices.get(company.id) || [],
     });
   }
 
   const unassigned = projectRows
     .filter((project) => !project.company_id)
     .filter((project) => !mine || project.owner_id === viewerId)
-    .map(siteOf);
+    .map((project) => siteOf(project, rateFlags));
 
   return {
     scope,
@@ -275,7 +284,7 @@ export function createCompanyFromBody(db, employee, body) {
 }
 
 export function updateCompanyFromBody(db, employee, id, body) {
-  const patch = pick(body, ["name", "contactName", "phone", "city", "address", "active"]);
+  const patch = pick(body, ["name", "contactName", "phone", "city", "address", "active", "billRate"]);
   if (Object.keys(patch).length === 0) fail(400, "Nothing to change.");
   return updateCompany(db, id, patch, adminActor(employee));
 }
@@ -297,4 +306,10 @@ export function assignProjectFromBody(db, employee, projectId, body) {
 export function setProjectOwnerFromBody(db, employee, projectId, body) {
   const input = pick(body, ["ownerId"]);
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
+}
+
+export function setProjectBillRateFromBody(db, employee, projectId, body) {
+  const input = pick(body, ["billRate"]);
+  if (!Object.hasOwn(input, "billRate")) fail(400, "Bill rate is required.");
+  return setProjectBillRate(db, projectId, input.billRate, adminActor(employee));
 }
