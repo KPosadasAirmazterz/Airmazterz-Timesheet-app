@@ -19,11 +19,12 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 |---|---|
 | `PORT` | HTTP port. Default `3000`. |
 | `DB_PATH` | SQLite file. Default `data/airmazterz.sqlite` (not committed). |
+| `UPLOAD_DIR` | Company document files. Default is an `uploads` folder next to the SQLite file (`data/uploads` locally). A database at `/data/airmazterz.sqlite` keeps files in `/data/uploads` on that same disk. |
 | `APP_ORIGIN` | Comma-separated browser origins allowed to call the API. When unset, only the site serving the app is allowed. |
 | `TRUST_PROXY` | Set to `1` only behind a reverse proxy you control, so lockouts use the crew member's address instead of the proxy. |
 | `AIRMAZTERZ_PIN` | PIN for `create-employee` when you would rather not put it on the command line. |
 
-`data/` is gitignored. Do not commit the database: it holds password hashes, session records, and GPS coordinates.
+`data/` is gitignored. Do not commit the database or uploaded documents. The database holds password hashes, session records, and GPS coordinates.
 
 ## Create employees and projects
 
@@ -62,7 +63,7 @@ Company names are unique ignoring case. `Unassigned` is reserved. Deactivating s
 A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has four tabs:
 
 - **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
-- **Companies** — create and edit companies, move job sites, and reassign the owning admin.
+- **Companies** — create and edit companies, move job sites, reassign the owning admin, and upload signed documents. Each company lists the file name, the upload time in Central Time, and who uploaded it. Open and Download use the admin session. PDF, images, Word, and Excel are allowed, up to 15 MB. Files are stored under a server-generated name in `UPLOAD_DIR`. Deleting an attachment is not available.
 - **Activity Log** — the append-only log, newest first.
 - **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
 

@@ -1,7 +1,9 @@
+import { createReadStream } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { adminWeek } from "./admin.js";
+import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { handleAgentCommand } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
@@ -58,6 +60,8 @@ export function createApp(db, options = {}) {
   app.disable("x-powered-by");
   app.set("trust proxy", options.trustProxy ? 1 : false);
   const allowedOrigins = options.allowedOrigins || [];
+  const uploadDir = options.uploadDir;
+  const maxUploadBytes = uploadByteLimit(options.maxUploadBytes);
 
   app.use(securityHeaders);
   app.use(express.json({ limit: "32kb" }));
@@ -221,6 +225,48 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post(
+    "/api/admin/companies/:id/attachments",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const saved = await saveCompanyAttachment(db, {
+        uploadDir,
+        employee: req.employee,
+        companyId: req.params.id,
+        req,
+        maxBytes: maxUploadBytes,
+      });
+      res.status(201).json(saved);
+    }),
+  );
+
+  app.get(
+    "/api/admin/companies/:id/attachments/:attachmentId",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const file = await readCompanyAttachment(db, uploadDir, req.params.id, req.params.attachmentId);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Disposition", file.disposition);
+      res.setHeader("Content-Length", String(file.size));
+      const stream = createReadStream(file.path);
+      stream.on("error", () => {
+        if (!res.headersSent) res.status(404).json({ error: "File not found." });
+        else res.destroy();
+      });
+      stream.pipe(res);
+    }),
+  );
+
   app.post("/api/admin/projects/:id/company", requireAdmin, (req, res, next) => {
     try {
       res.json(assignProjectFromBody(db, req.employee, req.params.id, req.body));
@@ -284,7 +330,8 @@ export function createApp(db, options = {}) {
       return res.status(400).json({ error: "Invalid request." });
     }
     if (error?.status === 413) {
-      return res.status(413).json({ error: "Request is too large." });
+      const message = error.type === "entity.too.large" || !error.message ? "Request is too large." : error.message;
+      return res.status(413).json({ error: message });
     }
     if (error?.status && error.status >= 400 && error.status < 500) {
       return res.status(error.status).json({ error: error.message });

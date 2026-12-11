@@ -200,6 +200,20 @@ test("an existing database gains companies and an append-only audit log without 
     assert.throws(() => db.prepare("UPDATE admin_audit SET actor = 'tampered' WHERE action = 'company.create'").run(), /append-only/);
     assert.throws(() => db.prepare("DELETE FROM admin_audit").run(), /append-only/);
     assert.equal(db.prepare("SELECT actor FROM admin_audit").get().actor, "cli");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM company_attachments").get().n, 0);
+    db.prepare(
+      `INSERT INTO companies (
+         id, name, contact_name, phone, city, address, active, owner_id, created_at, updated_at
+       ) VALUES ('co-legacy', 'Legacy Co', '', '', '', '', 1, 'emp-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO company_attachments (
+         id, company_id, stored_name, original_name, content_type, size_bytes, uploaded_by, uploaded_at, central_time
+       ) VALUES (
+         'att-1', 'co-legacy', '11111111-1111-4111-8111-111111111111.pdf', 'legacy.pdf',
+         'application/pdf', 4, 'Keep Me (keep.me)', '2026-01-02T00:00:00.000Z', '2026-01-01 18:00:00 CT'
+       )`,
+    ).run();
   } finally {
     db.close();
   }
@@ -209,6 +223,10 @@ test("an existing database gains companies and an append-only audit log without 
     const triggers = again.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'admin_audit'").get();
     assert.equal(triggers.n, 2);
     assert.equal(again.prepare("SELECT name FROM projects WHERE id = 'proj-1'").get().name, "Legacy Yard");
+    assert.equal(again.prepare("SELECT display_name FROM employees WHERE id = 'emp-1'").get().display_name, "Keep Me");
+    assert.equal(again.prepare("SELECT name FROM companies WHERE id = 'co-legacy'").get().name, "Legacy Co");
+    assert.equal(again.prepare("SELECT original_name FROM company_attachments WHERE id = 'att-1'").get().original_name, "legacy.pdf");
+    assert.equal(again.prepare("SELECT hours FROM punches WHERE id = 'punch-1'").get().hours, 8);
   } finally {
     again.close();
     fs.rmSync(dir, { recursive: true, force: true });

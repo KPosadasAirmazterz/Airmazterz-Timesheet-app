@@ -1,6 +1,7 @@
 const ACTION_LABELS = {
   "company.create": "Created company",
   "company.update": "Edited company",
+  "company.attachment": "Uploaded file",
   "company.set_owner": "Changed owner",
   "project.create": "Added job site",
   "project.assign": "Moved job site",
@@ -26,6 +27,11 @@ const FIELD_LABELS = {
   ownerId: "Owner",
   role: "Role",
   active: "Active",
+  filename: "File",
+  contentType: "Type",
+  sizeBytes: "Size",
+  uploadedBy: "Uploaded by",
+  attachmentId: "Attachment",
 };
 
 const FIELD_ORDER = [
@@ -39,6 +45,11 @@ const FIELD_ORDER = [
   "ownerId",
   "role",
   "active",
+  "filename",
+  "contentType",
+  "sizeBytes",
+  "uploadedBy",
+  "attachmentId",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);

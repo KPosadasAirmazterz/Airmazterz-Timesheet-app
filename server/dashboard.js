@@ -1,3 +1,4 @@
+import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit } from "./audit.js";
 import {
   assignProject,
@@ -207,6 +208,7 @@ export function companiesPage(db, { scope, viewerId }) {
     )
     .all();
 
+  const files = attachmentsByCompany(db);
   const mine = scope === "mine";
   const companies = [];
   for (const company of companyRows) {
@@ -226,6 +228,7 @@ export function companiesPage(db, { scope, viewerId }) {
       active: company.active === 1,
       owner: { id: company.owner_id, name: company.owner_name, username: company.owner_username },
       sites,
+      attachments: files.get(company.id) || [],
     });
   }
 
