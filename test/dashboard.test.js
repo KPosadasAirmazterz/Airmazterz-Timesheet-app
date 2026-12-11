@@ -288,8 +288,13 @@ test("cli company commands write an append-only audit row and require an owner",
       assert.throws(() => db.prepare("DELETE FROM admin_audit WHERE id = ?").run(id), /append-only/);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM admin_audit").get().n, audit.length);
 
-      assert.throws(() => cli(dbPath, ["delete-employee", "--username", "test.owner"]), /Reassign/);
-      assert.equal(db.prepare("SELECT username FROM employees WHERE username = 'test.owner'").get().username, "test.owner");
+      const retired = cli(dbPath, ["delete-employee", "--username", "test.owner"]);
+      assert.match(retired, /Hours and timesheets were kept/);
+      assert.equal(db.prepare("SELECT active FROM employees WHERE username = 'test.owner'").get().active, 0);
+      assert.equal(
+        db.prepare("SELECT COUNT(*) AS n FROM companies WHERE name = 'TEST Co'").get().n,
+        1,
+      );
     } finally {
       db.close();
     }

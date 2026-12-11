@@ -187,83 +187,38 @@ export function deactivateEmployee(db, username, actor) {
   return { username: normalized, active: false };
 }
 
+/** Keeps every punch and timesheet. Cancels sessions and marks the account inactive. */
 export function deleteEmployee(db, username, actor) {
-  const normalized = normalizeUsername(username);
-  const employee = db
-    .prepare("SELECT id, username, display_name, role, active FROM employees WHERE username = ?")
-    .get(normalized);
-  if (!employee) throw new Error(`No employee with username ${normalized}.`);
-  const ownedCompanies = db.prepare("SELECT COUNT(*) AS n FROM companies WHERE owner_id = ?").get(employee.id).n;
-  if (ownedCompanies > 0) {
-    const label = ownedCompanies === 1 ? "company" : "companies";
-    throw new Error(
-      `Reassign ${ownedCompanies} ${label} owned by ${normalized} before deleting this account.`,
-    );
-  }
-  const before = employeeSnapshot(employee);
-  const removed = db.transaction(() => {
-    const ownedProjects = db
-      .prepare("SELECT id, name, owner_id FROM projects WHERE owner_id = ?")
-      .all(employee.id);
-    const punches = db.prepare("DELETE FROM punches WHERE employee_id = ?").run(employee.id).changes;
-    db.prepare("DELETE FROM pay_rates WHERE employee_id = ?").run(employee.id);
-    const timesheets = db.prepare("DELETE FROM timesheets WHERE employee_id = ?").run(employee.id).changes;
-    const sessions = db.prepare("DELETE FROM sessions WHERE employee_id = ?").run(employee.id).changes;
-    const attempts = db
-      .prepare("DELETE FROM login_attempts WHERE username = ? OR employee_id = ?")
-      .run(normalized, employee.id).changes;
-    db.prepare("DELETE FROM lockouts WHERE subject_type = 'account' AND subject_key = ?").run(normalized);
-    db.prepare("UPDATE projects SET owner_id = NULL WHERE owner_id = ?").run(employee.id);
-    db.prepare("DELETE FROM employees WHERE id = ?").run(employee.id);
-    if (actor) {
-      for (const project of ownedProjects) {
-        recordAdminAudit(db, {
-          actor,
-          action: "project.set_owner",
-          targetType: "project",
-          targetId: project.id,
-          before: { id: project.id, name: project.name, ownerId: project.owner_id },
-          after: { id: project.id, name: project.name, ownerId: null },
-        });
-      }
-      recordAdminAudit(db, {
-        actor,
-        action: "employee.delete",
-        targetType: "employee",
-        targetId: employee.id,
-        before,
-        after: null,
-      });
-    }
-    return { punches, timesheets, sessions, attempts };
-  })();
-  return { username: normalized, ...removed };
+  return deactivateEmployee(db, username, actor);
 }
 
-export function deleteProject(db, name, actor) {
+export function deactivateProject(db, name, actor) {
   const cleaned = cleanName(name, "Project name");
   const project = db
     .prepare("SELECT id, name, active, company_id, owner_id FROM projects WHERE name = ?")
     .get(cleaned);
   if (!project) throw new Error(`No project named "${cleaned}".`);
   const before = projectSnapshot(project);
-  const removed = db.transaction(() => {
-    const punches = db.prepare("DELETE FROM punches WHERE project_id = ?").run(project.id).changes;
-    const timesheets = db.prepare("DELETE FROM timesheets WHERE project_id = ?").run(project.id).changes;
-    db.prepare("DELETE FROM projects WHERE id = ?").run(project.id);
+  const after = { ...before, active: false };
+  db.transaction(() => {
+    db.prepare("UPDATE projects SET active = 0 WHERE id = ?").run(project.id);
     if (actor) {
       recordAdminAudit(db, {
         actor,
-        action: "project.delete",
+        action: "project.deactivate",
         targetType: "project",
         targetId: project.id,
         before,
-        after: null,
+        after,
       });
     }
-    return { punches, timesheets };
   })();
-  return { name: cleaned, ...removed };
+  return { name: cleaned, id: project.id, active: false };
+}
+
+/** Keeps every punch and timesheet. The job site leaves the crew picker and stays in history. */
+export function deleteProject(db, name, actor) {
+  return deactivateProject(db, name, actor);
 }
 
 export function listLoginAttempts(db, limit = 50) {

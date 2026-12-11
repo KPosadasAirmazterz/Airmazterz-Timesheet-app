@@ -69,6 +69,7 @@ Employee PINs are 6 to 8 digits. Admin passwords are at least 10 characters and 
 An admin signs in on the same screen and sees the read-only week review. Crew accounts cannot open it.
 New companies and new projects need an owning admin. Ownership organizes the dashboard; every admin can still see and change every company.
 Pass --company Unassigned to leave a project without a company. Existing projects stay unassigned until you assign them.
+delete-employee and delete-project deactivate that person or job site. Punches and timesheets are kept.
 
 Pass the PIN as the AIRMAZTERZ_PIN environment variable instead of --pin to keep it out of shell history.
 The database file is DB_PATH, or data/airmazterz.sqlite when DB_PATH is unset.
@@ -220,13 +221,13 @@ async function main() {
     if (command === "delete-employee") {
       const result = deleteEmployee(db, opts.username, "cli");
       console.log(
-        `Deleted ${result.username}: ${result.punches} punches, ${result.timesheets} timesheets, ${result.sessions} sessions, ${result.attempts} login attempts.`,
+        `Deactivated ${result.username}. Hours and timesheets were kept. Existing sessions were cancelled.`,
       );
       return;
     }
     if (command === "delete-project") {
       const result = deleteProject(db, opts.name, "cli");
-      console.log(`Deleted project ${result.name}: ${result.punches} punches, ${result.timesheets} timesheets.`);
+      console.log(`Deactivated project ${result.name}. Hours and timesheets were kept.`);
       return;
     }
     if (command === "create-company") {

@@ -10,6 +10,7 @@ const ACTION_LABELS = {
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",
   "employee.delete": "Deleted worker",
+  "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",
 };
 

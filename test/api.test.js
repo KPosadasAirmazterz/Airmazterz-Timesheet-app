@@ -91,7 +91,10 @@ test("accounts start empty and credentials are hashed", async () => {
     assert.equal(row.password_hash.includes("correct-horse"), false);
     const removed = deleteEmployee(harness.db, "boss.one");
     assert.equal(removed.username, "boss.one");
-    assert.equal(listEmployees(harness.db).length, 0);
+    assert.equal(removed.active, false);
+    const kept = listEmployees(harness.db);
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].active, 0);
   } finally {
     await harness.close();
   }

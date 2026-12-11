@@ -42,7 +42,7 @@ Employee PINs are 6 to 8 digits. They are stored with bcrypt (cost 12). The comm
 
 An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen or `/admin`.
 
-Other commands: `deactivate-employee`, `delete-employee`, `delete-project`, `update-company`, `assign-project`, `set-company-owner`, `set-project-owner`, `admin-audit`, and `--help`. Deactivate cancels that person's sessions. Delete removes their punches, timesheets, sessions, and login history. Delete project also removes punches and timesheets for that project. Use delete for mistakes and test data, not for someone who has already worked.
+Other commands: `deactivate-employee`, `delete-employee`, `delete-project`, `update-company`, `assign-project`, `set-company-owner`, `set-project-owner`, `admin-audit`, and `--help`. Deactivate cancels that person's sessions. `delete-employee` and `delete-project` do the same kind of retirement: the person or job site becomes inactive, and every punch and signed timesheet stays. An inactive job site leaves the crew project list and remains in the admin history.
 
 New projects need `--owner` (an admin username). `--company` is optional. Existing projects have no company until you assign one; the dashboard lists those under Unassigned.
 
@@ -55,7 +55,7 @@ node server/cli.js update-company --name "North Client" --city "Fort Worth" --ph
 node server/cli.js admin-audit --limit 50
 ```
 
-Company names are unique ignoring case. `Unassigned` is reserved. An admin who still owns a company cannot be deleted until that company is given to someone else. Deleting an admin clears project ownership. These writes, including the older employee and project commands, are recorded in an append-only admin activity log.
+Company names are unique ignoring case. `Unassigned` is reserved. Deactivating someone does not remove companies they own. These writes, including the older employee and project commands, are recorded in an append-only admin activity log.
 
 ## Admin dashboard
 
