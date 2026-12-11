@@ -90,6 +90,7 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
 - `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
+- `POST /api/apply` is public and limited to 8 tries per address every 15 minutes. `/api/admin/applicants` requires an admin session. An application does not create a login.
 - Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
@@ -135,6 +136,12 @@ npm test
 ```
 
 The tests use temporary databases and delete them afterward.
+
+## Applications
+
+Someone who is not on the crew yet can open **New to Airmazterz? Apply here** on the sign-in page. `/apply` is one short form: welcome, the trade they want, a few experience questions, then name, phone, email, city and state, a start date, up to three recent employers, and two or three references. It does not ask for a Social Security number, date of birth, ID number, or bank information.
+
+Submitting checks the answers, stores one row, and shows a thank-you message. The same address can submit 8 times in 15 minutes. A signed-in admin opens **Applicants** for a newest-first list and a read-only detail page. Crew accounts cannot open those APIs. Public submissions and admin views are not written to the activity log. That log records admin changes only.
 
 ## Out of scope for this phase
 

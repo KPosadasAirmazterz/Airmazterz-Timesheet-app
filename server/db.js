@@ -192,6 +192,35 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS applications (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      position TEXT NOT NULL CHECK (position IN (
+        'Commercial HVAC', 'Sheet Metal', 'Pipefitting', 'Plumbing', 'Electrical',
+        'Welding', 'Concrete', 'Carpentry', 'Drywall', 'Masonry', 'Class A CDL Driver',
+        'Heavy Equipment Operator', 'General Labor', 'Other'
+      )),
+      position_other TEXT NOT NULL DEFAULT '',
+      years_experience INTEGER NOT NULL CHECK (years_experience >= 0 AND years_experience <= 60),
+      own_tools TEXT NOT NULL CHECK (own_tools IN ('yes', 'partial', 'no')),
+      drivers_license TEXT NOT NULL CHECK (drivers_license IN ('yes', 'no')),
+      certifications TEXT NOT NULL DEFAULT '',
+      willing_to_travel TEXT NOT NULL CHECK (willing_to_travel IN ('yes', 'no')),
+      preferred_language TEXT NOT NULL CHECK (preferred_language IN ('english', 'spanish')),
+      full_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT NOT NULL,
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      availability_start TEXT NOT NULL,
+      work_history_json TEXT NOT NULL,
+      references_json TEXT NOT NULL,
+      consent INTEGER NOT NULL CHECK (consent = 1)
+    );
+
+    CREATE INDEX IF NOT EXISTS applications_created ON applications (created_at DESC);
+  `);
 }
 
 function ensureColumn(db, table, name, definition) {
