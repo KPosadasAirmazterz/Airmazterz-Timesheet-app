@@ -13,10 +13,11 @@ const panels = {
   out: document.querySelector("#panel-out"),
   companies: document.querySelector("#panel-companies"),
   activity: document.querySelector("#panel-activity"),
+  notes: document.querySelector("#panel-notes"),
   password: document.querySelector("#panel-password"),
 };
 
-const TABS = ["out", "companies", "activity", "password"];
+const TABS = ["out", "companies", "activity", "notes", "password"];
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -440,6 +441,39 @@ async function loadCompanies() {
   renderCompanies(payload);
 }
 
+function renderNotes(payload) {
+  panels.notes.replaceChildren();
+  const intro = el("p", "hint", "One note per worker. The crew cannot see or submit these.");
+  const stack = el("div", "dash-columns");
+  const workers = payload?.workers || [];
+  if (!workers.length) {
+    stack.append(el("p", "empty-copy", "No workers yet."));
+  }
+  for (const worker of workers) {
+    const form = el("form", "card worker-note");
+    form.dataset.workerId = worker.id;
+    const title = el("h2", null, worker.name);
+    const meta = el("p", "hint", worker.active ? worker.username : `${worker.username} · inactive`);
+    const label = el("label", null, "Note");
+    const area = document.createElement("textarea");
+    area.id = `worker-note-${worker.id}`;
+    area.name = "note";
+    area.maxLength = 2000;
+    area.value = worker.note || "";
+    label.htmlFor = area.id;
+    const button = el("button", "primary-dark", "Save note");
+    button.type = "submit";
+    form.append(title, meta, label, area, button);
+    stack.append(form);
+  }
+  panels.notes.append(intro, stack);
+}
+
+async function loadNotes() {
+  const payload = await api("/api/admin/workers");
+  renderNotes(payload);
+}
+
 async function loadActivity() {
   const payload = await api("/api/admin/activity?limit=100");
   let directory = { admins: [], companies: [], unassigned: [], allCompanies: [] };
@@ -467,11 +501,12 @@ async function showTab(tab) {
     document.querySelector(`#tab-${name}`).setAttribute("aria-selected", on ? "true" : "false");
     panels[name].hidden = !on;
   }
-  scopeSwitch.hidden = tab === "activity" || tab === "password";
+  scopeSwitch.hidden = tab === "activity" || tab === "notes" || tab === "password";
   armTimer();
   if (tab === "out") await loadOut();
   else if (tab === "companies") await loadCompanies();
   else if (tab === "activity") await loadActivity();
+  else if (tab === "notes") await loadNotes();
 }
 
 function setScope(scope) {
@@ -503,6 +538,31 @@ function bind() {
       });
     });
   }
+
+  panels.notes.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const workerId = form.dataset.workerId;
+    const submit = form.querySelector("button");
+    guard(async () => {
+      submit.disabled = true;
+      const label = submit.textContent;
+      submit.textContent = "Saving…";
+      try {
+        const saved = await api(`/api/admin/workers/${workerId}/note`, {
+          method: "POST",
+          body: { note: form.note.value },
+        });
+        await loadNotes();
+        setStatus(`Saved the note for ${saved.name}.`);
+      } finally {
+        if (submit.isConnected) {
+          submit.disabled = false;
+          submit.textContent = label;
+        }
+      }
+    });
+  });
 
   document.querySelector("#password-form").addEventListener("submit", (event) => {
     event.preventDefault();

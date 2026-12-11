@@ -267,7 +267,8 @@ body {
   margin: 0;
 }
 
-#password-form button {
+#password-form button,
+.worker-note button {
   margin-top: 18px;
 }
 
@@ -283,7 +284,7 @@ body {
 
   .dash-tabs {
     flex: 1 1 auto;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
   .dash-scope {

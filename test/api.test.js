@@ -330,7 +330,6 @@ test("clock locations, week math, submit, and session rules", async () => {
         weekEnding: "2026-11-29",
         projectId: project.id,
         foreman: "Alex Foreman",
-        notes: "Gate was locked Monday.",
         signature: "Alex Foreman",
         signatureDate: "2026-11-29",
         employeeId: other.id,
@@ -339,11 +338,13 @@ test("clock locations, week math, submit, and session rules", async () => {
       },
     });
     assert.equal(submitted.response.status, 201);
+    assert.equal(submitted.data.notes, undefined);
     assert.equal(submitted.data.total, 48);
     assert.equal(submitted.data.regular, 40);
     assert.equal(submitted.data.overtime, 8);
     assert.match(submitted.data.id, /^[0-9a-f-]{36}$/i);
     const sheet = db.prepare("SELECT * FROM timesheets WHERE id = ?").get(submitted.data.id);
+    assert.equal(sheet.notes, "");
     assert.equal(sheet.employee_id, worker.id);
     assert.equal(sheet.project_id, project.id);
     assert.equal(sheet.total_hours, 48);
@@ -622,6 +623,8 @@ test("data endpoints reject anonymous calls and foreign origins", async () => {
       ["/api/clock", "POST"],
       ["/api/timesheets", "POST"],
       ["/api/admin/week", "GET"],
+      ["/api/admin/workers", "GET"],
+      ["/api/admin/workers/00000000-0000-0000-0000-000000000000/note", "POST"],
     ];
     for (const [urlPath, method] of paths) {
       const result = await request(base, urlPath, { method, body: method === "POST" ? {} : undefined });
@@ -647,6 +650,8 @@ test("data endpoints reject anonymous calls and foreign origins", async () => {
     const html = await request(base, "/");
     assert.equal(html.response.status, 200);
     assert.doesNotMatch(html.text, /Administrator/);
+    assert.doesNotMatch(html.text, /id="notes"/);
+    assert.doesNotMatch(html.text, /Optional notes/);
     assert.doesNotMatch(html.text, /login-employee/);
     assert.match(html.text, /login-username/);
     assert.match(html.text, /viewport-fit=cover/);

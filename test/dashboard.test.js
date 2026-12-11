@@ -169,7 +169,7 @@ test("an existing database gains companies and an append-only audit log without 
        id, employee_id, project_id, week_ending, foreman, notes, signature, signature_date,
        date_submitted, regular_hours, overtime_hours, total_hours, days_json, submitted_at
      ) VALUES (
-       'sheet-1', 'emp-1', 'proj-1', '2026-12-06', 'Alex', '', 'Alex', '2026-12-06',
+       'sheet-1', 'emp-1', 'proj-1', '2026-12-06', 'Alex', 'Legacy gate note', 'Alex', '2026-12-06',
        '2026-12-06', 8, 0, 8, '[]', '2026-12-06T00:00:00.000Z'
      )`,
   ).run();
@@ -183,7 +183,11 @@ test("an existing database gains companies and an append-only audit log without 
     assert.equal(project.owner_id, null);
     assert.equal(db.prepare("SELECT hours FROM punches WHERE id = 'punch-1'").get().hours, 8);
     assert.equal(db.prepare("SELECT foreman FROM timesheets WHERE id = 'sheet-1'").get().foreman, "Alex");
+    assert.equal(db.prepare("SELECT notes FROM timesheets WHERE id = 'sheet-1'").get().notes, "Legacy gate note");
     assert.equal(db.prepare("SELECT display_name FROM employees WHERE id = 'emp-1'").get().display_name, "Keep Me");
+    const employeeColumns = db.prepare("PRAGMA table_info(employees)").all().map((column) => column.name);
+    assert.ok(employeeColumns.includes("note"));
+    assert.equal(db.prepare("SELECT note FROM employees WHERE id = 'emp-1'").get().note, "");
     const columns = db.prepare("PRAGMA table_info(projects)").all().map((column) => column.name);
     assert.ok(columns.includes("company_id"));
     assert.ok(columns.includes("owner_id"));

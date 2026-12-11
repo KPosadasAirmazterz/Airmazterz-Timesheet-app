@@ -13,6 +13,7 @@ const ACTION_LABELS = {
   "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",
   "admin.password": "Changed password",
+  "employee.note": "Edited worker note",
 };
 
 const FIELD_LABELS = {
