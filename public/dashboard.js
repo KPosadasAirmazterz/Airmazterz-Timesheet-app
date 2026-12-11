@@ -13,7 +13,10 @@ const panels = {
   out: document.querySelector("#panel-out"),
   companies: document.querySelector("#panel-companies"),
   activity: document.querySelector("#panel-activity"),
+  password: document.querySelector("#panel-password"),
 };
+
+const TABS = ["out", "companies", "activity", "password"];
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -448,18 +451,27 @@ async function loadActivity() {
   renderActivity(payload, directory);
 }
 
+function setPasswordFeedback(error, success) {
+  const errorEl = document.querySelector("#password-error");
+  const successEl = document.querySelector("#password-success");
+  errorEl.hidden = !error;
+  errorEl.textContent = error || "";
+  successEl.hidden = !success;
+  successEl.textContent = success || "";
+}
+
 async function showTab(tab) {
   state.tab = tab;
-  for (const name of ["out", "companies", "activity"]) {
+  for (const name of TABS) {
     const on = name === tab;
     document.querySelector(`#tab-${name}`).setAttribute("aria-selected", on ? "true" : "false");
     panels[name].hidden = !on;
   }
-  scopeSwitch.hidden = tab === "activity";
+  scopeSwitch.hidden = tab === "activity" || tab === "password";
   armTimer();
   if (tab === "out") await loadOut();
   else if (tab === "companies") await loadCompanies();
-  else await loadActivity();
+  else if (tab === "activity") await loadActivity();
 }
 
 function setScope(scope) {
@@ -483,7 +495,7 @@ function bind() {
     fetch("/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
   });
 
-  for (const name of ["out", "companies", "activity"]) {
+  for (const name of TABS) {
     document.querySelector(`#tab-${name}`).addEventListener("click", () => {
       guard(async () => {
         setStatus("");
@@ -491,6 +503,39 @@ function bind() {
       });
     });
   }
+
+  document.querySelector("#password-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const submit = form.querySelector("#password-submit");
+    guard(async () => {
+      setPasswordFeedback("", "");
+      submit.disabled = true;
+      const label = submit.textContent;
+      submit.textContent = "Changing…";
+      try {
+        const result = await api("/api/admin/password", {
+          method: "POST",
+          body: {
+            currentPassword: form.currentPassword.value,
+            newPassword: form.newPassword.value,
+            confirmPassword: form.confirmPassword.value,
+          },
+        });
+        form.reset();
+        setPasswordFeedback(
+          "",
+          result.message || "Password changed. This browser stays signed in. Other sessions were signed out.",
+        );
+      } catch (error) {
+        if (error?.redirect) throw error;
+        setPasswordFeedback(error.message || "Could not change the password.", "");
+      } finally {
+        submit.disabled = false;
+        submit.textContent = label;
+      }
+    });
+  });
 
   document.querySelector("#scope-mine").addEventListener("click", () => {
     guard(async () => {

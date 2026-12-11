@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { adminWeek } from "./admin.js";
 import { handleAgentCommand } from "./agent.js";
-import { bearerToken, login, readSession, revokeSession } from "./auth.js";
+import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
   activityFeed,
   assignProjectFromBody,
@@ -245,6 +245,16 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post(
+    "/api/admin/password",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      const result = await changeAdminPassword(db, req, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
