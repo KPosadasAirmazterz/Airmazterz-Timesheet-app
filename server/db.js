@@ -30,6 +30,7 @@ function migrate(db) {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL CHECK (role IN ('employee', 'admin')),
       active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -188,6 +189,7 @@ function migrate(db) {
   ensureColumn(db, "punches", "corrected_at", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "employees", "note", "TEXT NOT NULL DEFAULT ''");
   db.exec(`
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);

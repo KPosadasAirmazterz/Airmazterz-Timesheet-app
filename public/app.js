@@ -40,7 +40,6 @@ const regularTotal = document.querySelector("#regular-total");
 const overtimeTotal = document.querySelector("#overtime-total");
 const grandTotal = document.querySelector("#grand-total");
 const overtimeCard = overtimeTotal.closest("div");
-const notesInput = document.querySelector("#notes");
 const signatureInput = document.querySelector("#signature");
 const signatureDateInput = document.querySelector("#signature-date");
 const timesheetForm = document.querySelector("#timesheet-form");
@@ -589,12 +588,10 @@ async function onSubmit(event) {
         weekEnding: weekInput.value,
         projectId: projectSelect.value,
         foreman: foremanInput.value,
-        notes: notesInput.value,
         signature: signatureInput.value,
         signatureDate: signatureDateInput.value,
       },
     });
-    notesInput.value = "";
     signatureInput.value = "";
     state.holdBanner = true;
     setBanner(

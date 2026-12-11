@@ -13,7 +13,9 @@ import {
   readScope,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
+  setWorkerNoteFromBody,
   updateCompanyFromBody,
+  workerNotes,
 } from "./dashboard.js";
 import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
 
@@ -232,6 +234,22 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/projects/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setProjectOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
+    try {
+      res.json(workerNotes(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/workers/:id/note", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerNoteFromBody(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }

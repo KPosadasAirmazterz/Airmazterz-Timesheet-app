@@ -223,7 +223,15 @@ export function clock(db, employee, body) {
   return mapPunch(punchById(db, punchId));
 }
 
+function rejectCrewNotes(body) {
+  if (!body || typeof body !== "object" || !Object.hasOwn(body, "notes")) return;
+  const value = body.notes;
+  if (value == null || value === "") return;
+  throw httpError(400, "Notes are not accepted.");
+}
+
 export function submitTimesheet(db, employee, body) {
+  rejectCrewNotes(body);
   const weekEnding = body?.weekEnding;
   if (!isSunday(weekEnding)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
   const projectId = typeof body?.projectId === "string" ? body.projectId : "";
@@ -231,12 +239,6 @@ export function submitTimesheet(db, employee, body) {
   if (!project || project.active !== 1) throw httpError(400, "Choose a project.");
   const foreman = cleanRequired(body?.foreman, "Foreman", 80);
   const signature = cleanRequired(body?.signature, "Signature", 80);
-  let notes = "";
-  if (body?.notes != null && body.notes !== "") {
-    if (typeof body.notes !== "string") throw httpError(400, "Notes must be text.");
-    notes = body.notes.replace(/\s+/g, " ").trim();
-    if (notes.length > 2000) throw httpError(400, "Notes must be 2000 characters or fewer.");
-  }
   const dateSubmitted = todayChicago(new Date());
   let signatureDate = dateSubmitted;
   if (body?.signatureDate) {
@@ -281,7 +283,7 @@ export function submitTimesheet(db, employee, body) {
         project.id,
         weekEnding,
         foreman,
-        notes,
+        "",
         signature,
         signatureDate,
         dateSubmitted,
@@ -305,7 +307,6 @@ export function submitTimesheet(db, employee, body) {
       projectId: project.id,
       projectName: project.name,
       foreman,
-      notes,
       signature,
       signatureDate,
       dateSubmitted,
