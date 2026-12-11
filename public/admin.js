@@ -72,7 +72,11 @@ export function renderAdminBoard(root, empty, payload) {
     const section = document.createElement("section");
     section.className = "card";
     const heading = document.createElement("h2");
-    heading.textContent = employee.name;
+    const profile = document.createElement("a");
+    profile.className = "text-button";
+    profile.href = `/admin#worker=${encodeURIComponent(employee.id)}`;
+    profile.textContent = employee.name;
+    heading.append(profile);
     const person = document.createElement("p");
     person.className = "hint";
     person.textContent = `This person this week: regular ${formatHours(employee.regular)}, overtime ${formatHours(employee.overtime)}, total ${formatHours(employee.total)}.`;

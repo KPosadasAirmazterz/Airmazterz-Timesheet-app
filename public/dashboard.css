@@ -267,6 +267,65 @@ body {
   margin: 0;
 }
 
+.roster-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.roster-table {
+  width: 100%;
+  min-width: 34rem;
+  border-collapse: collapse;
+}
+
+.roster-table th,
+.roster-table td {
+  text-align: left;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.roster-table th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.roster-table .text-button {
+  min-height: 44px;
+  padding: 8px 0;
+  font-weight: 750;
+  text-align: left;
+}
+
+.roster-back {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.note-card p {
+  margin: 4px 0 0;
+}
+
+.job-history {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.job-history li {
+  margin: 6px 0;
+}
+
+.audit-action .text-button,
+.worker h3 .text-button {
+  min-height: 44px;
+  font: inherit;
+  font-weight: 750;
+}
+
 #password-form button {
   margin-top: 18px;
 }
@@ -283,7 +342,7 @@ body {
 
   .dash-tabs {
     flex: 1 1 auto;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
   .dash-scope {
@@ -340,5 +399,9 @@ body {
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 6px 16px;
+  }
+
+  .roster-back {
+    width: auto;
   }
 }
