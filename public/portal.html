@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f3ef">
+    <title>Airmazterz Client Portal</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div id="login-view" class="login-screen">
+      <main class="login-card">
+        <p class="brand">Airmazterz LLC</p>
+        <h1>Client portal</h1>
+        <p class="tagline">Hours for your company, one week at a time.</p>
+        <form id="login-form">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <p id="login-error" class="form-error" hidden></p>
+          <button id="login-submit" type="submit">Log in</button>
+        </form>
+        <p class="fine-print">This page shows your company's job sites and hours. It does not show other companies.</p>
+      </main>
+    </div>
+
+    <div id="app-view" class="app-shell" hidden>
+      <header class="topbar">
+        <div class="topbar-copy">
+          <p class="brand">Airmazterz LLC</p>
+          <h1>Client portal</h1>
+          <p id="session-name" class="session-name">Signed in</p>
+          <p id="company-name" class="session-name"></p>
+        </div>
+        <button id="logout" type="button" class="ghost">Log out</button>
+      </header>
+
+      <div class="stack">
+        <section class="card" aria-labelledby="week-heading">
+          <h2 id="week-heading">Week</h2>
+          <label for="week-ending">Week ending</label>
+          <input id="week-ending" name="weekEnding" type="date">
+          <p id="week-help" class="hint">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
+        </section>
+        <p id="portal-error" class="form-error" hidden></p>
+        <div id="project-list" class="stack"></div>
+        <p id="portal-empty" class="hint" hidden>No job sites for this company.</p>
+      </div>
+    </div>
+
+    <noscript>
+      <p class="noscript">Turn on JavaScript to use the client portal.</p>
+    </noscript>
+    <script type="module" src="/portal.js"></script>
+  </body>
+</html>

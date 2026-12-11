@@ -30,6 +30,7 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 ```bash
 node server/cli.js create-employee --username jordan.lee --name "Jordan Lee" --pin 246810
 node server/cli.js create-admin --username office.admin --name "Office Admin" --password "correct-horse"
+node server/cli.js create-client --company "North Client" --username north.office --password "correct-horse" --name "North Office"
 node server/cli.js create-company --name "North Client" --owner office.admin --contact "Pat Lee" --phone "214-555-0100" --city Dallas --address "100 Main St"
 node server/cli.js create-project --name "Warehouse" --owner office.admin --company "North Client"
 node server/cli.js list-employees
@@ -70,6 +71,21 @@ Mine is the default and shows companies and job sites owned by the signed-in adm
 
 Do not reuse example PINs for a real crew.
 
+## Client portal
+
+A client company signs in at `/portal`. The account is created from the command line. There is no self sign-up and no admin screen for it.
+
+```bash
+node server/cli.js create-client --company "North Client" --username north.office --password "correct-horse" --name "North Office"
+node server/cli.js list-clients
+```
+
+The password follows the admin rule: at least 10 characters, including a letter. `--name` is optional and defaults to the company name. You can pass the password as `AIRMAZTERZ_CLIENT_PASSWORD` instead of `--password`.
+
+The page is one week for that company: the same Monday–Sunday week, ending Sunday, Central Time, the company's job sites, and for the chosen week the regular, overtime, and total hours on each site plus the workers who were there and their hours. The company id comes from the account. The request cannot choose a company.
+
+Client accounts are not crew and not admins. They cannot open the timesheet, the week review, or `/admin`. The page does not include pay rates, bill rates, PINs, GPS, worker notes, or other companies.
+
 ## What the crew sees
 
 1. Log in with a username and PIN. The screen does not list names, and there is no Administrator choice.
@@ -89,8 +105,8 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
-- Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. Failures are stored and can be listed with `login-attempts`.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a crew or admin session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. `/api/portal/me` and `/api/portal/week` require a client session. A client token is rejected on crew and admin routes, and a crew or admin token is rejected on the portal. There is no public employee registry.
+- Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. The client portal uses the same lockout. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
 

@@ -4,6 +4,7 @@ import express from "express";
 import { adminWeek } from "./admin.js";
 import { handleAgentCommand } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
+import { loginClient, portalWeek, readClientSession, revokeClientSession } from "./portal.js";
 import {
   activityFeed,
   assignProjectFromBody,
@@ -100,6 +101,18 @@ export function createApp(db, options = {}) {
       }
       next();
     });
+  }
+
+  // Client tokens live in client_sessions. requireSession never sees them,
+  // so crew and admin routes reject a client the same way they reject a stranger.
+  function requireClient(req, res, next) {
+    const token = bearerToken(req);
+    if (!token) return res.status(401).json({ error: "Login required." });
+    const result = readClientSession(db, token);
+    if (result.error) return res.status(401).json({ error: result.error });
+    req.client = result.client;
+    req.sessionId = result.sessionId;
+    next();
   }
 
   app.post(
@@ -256,6 +269,40 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post(
+    "/api/portal/login",
+    asyncRoute(async (req, res) => {
+      const result = await loginClient(db, req, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post("/api/portal/logout", requireClient, (req, res) => {
+    revokeClientSession(db, req.sessionId);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/portal/me", requireClient, (req, res) => {
+    const client = req.client;
+    res.json({
+      id: client.id,
+      username: client.username,
+      name: client.name,
+      company: { id: client.companyId, name: client.companyName },
+    });
+  });
+
+  app.get("/api/portal/week", requireClient, (req, res, next) => {
+    try {
+      const weekEnding =
+        typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
+      res.json(portalWeek(db, req.client.companyId, weekEnding));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
   });
@@ -267,6 +314,13 @@ export function createApp(db, options = {}) {
   app.get("/admin", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "dashboard.html"));
+  });
+
+  // Same as /admin: the shell has no company data. The script loads the week
+  // with the client session, and the company id comes from that session.
+  app.get("/portal", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "portal.html"));
   });
 
   app.use(

@@ -192,6 +192,30 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
   `);
+  // Client company logins are not employees. Their sessions are a separate
+  // table so a client token cannot satisfy a crew or admin session lookup.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS client_accounts (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS client_accounts_company ON client_accounts (company_id);
+
+    CREATE TABLE IF NOT EXISTS client_sessions (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      client_account_id TEXT NOT NULL REFERENCES client_accounts(id),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
 }
 
 function ensureColumn(db, table, name, definition) {

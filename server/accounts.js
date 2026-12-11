@@ -20,9 +20,13 @@ export function assertUsername(username) {
 }
 
 export function assertCredential(role, secret) {
-  if (role === "admin") {
+  if (role === "admin" || role === "client") {
     if (typeof secret !== "string" || secret.length < 10 || !/[A-Za-z]/.test(secret)) {
-      throw new Error("Admin passwords must be at least 10 characters and include a letter.");
+      throw new Error(
+        role === "client"
+          ? "Client passwords must be at least 10 characters and include a letter."
+          : "Admin passwords must be at least 10 characters and include a letter.",
+      );
     }
     return;
   }
@@ -77,6 +81,8 @@ export async function createEmployee(db, { username, name, pin, role = "employee
   const displayName = cleanName(name, "Name");
   const existing = db.prepare("SELECT id FROM employees WHERE username = ?").get(normalized);
   if (existing) throw new Error(`Username ${normalized} already exists.`);
+  const clientClash = db.prepare("SELECT id FROM client_accounts WHERE username = ?").get(normalized);
+  if (clientClash) throw new Error(`Username ${normalized} already exists.`);
   const passwordHash = await bcrypt.hash(pin, BCRYPT_COST);
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();

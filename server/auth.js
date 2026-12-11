@@ -110,47 +110,62 @@ function userAgentOf(req) {
   return ua ? ua.slice(0, 200) : null;
 }
 
-export async function login(db, req, body, now = new Date()) {
-  const username = normalizeUsername(body?.username);
-  const pin = body?.pin;
-  if (!username || typeof pin !== "string" || pin.length === 0) {
-    return { status: 400, body: { error: "Enter a username and PIN." } };
+/**
+ * Shared username and secret check. Crew login and the client portal both use it,
+ * including the 5-failure / 15-minute account and address lockout.
+ * findAccount(username) returns a row with id, active, and password_hash, or null.
+ * On success, result.ok is true and result.account is that row.
+ */
+export async function checkLogin(db, req, {
+  username,
+  secret,
+  findAccount,
+  missingMessage,
+  invalidMessage,
+  recordAccountId = true,
+  now = new Date(),
+}) {
+  const normalized = normalizeUsername(username);
+  if (!normalized || typeof secret !== "string" || secret.length === 0) {
+    return { ok: false, status: 400, body: { error: missingMessage } };
   }
-  if (username.length > 40 || pin.length > 200) {
-    return { status: 401, body: { error: "Invalid username or PIN." } };
+  if (normalized.length > 40 || secret.length > 200) {
+    return { ok: false, status: 401, body: { error: invalidMessage } };
   }
 
   const clientKey = clientKeyFromRequest(req);
-  const already = activeLockout(db, username, clientKey, now);
+  const already = activeLockout(db, normalized, clientKey, now);
   if (already) {
     recordAttempt(db, {
-      username,
+      username: normalized,
       employeeId: null,
       clientKey,
       userAgent: userAgentOf(req),
       success: false,
       now,
     });
-    const until = activeLockout(db, username, clientKey, now) || already;
+    const until = activeLockout(db, normalized, clientKey, now) || already;
     return {
+      ok: false,
       status: 429,
       retryAfter: Math.max(1, Math.ceil((new Date(until).getTime() - now.getTime()) / 1000)),
       body: { error: lockoutMessage(until, now) },
     };
   }
 
-  const employee = db.prepare("SELECT * FROM employees WHERE username = ?").get(username);
-  const hash = employee?.password_hash || (await dummyHashReady);
+  const account = findAccount(normalized);
+  const hash = account?.password_hash || (await dummyHashReady);
   let match = false;
-  if (pin.length <= 72) {
-    match = await bcrypt.compare(pin, hash);
+  if (secret.length <= 72) {
+    match = await bcrypt.compare(secret, hash);
   }
-  const ok = Boolean(employee && employee.active === 1 && match);
+  const ok = Boolean(account && account.active === 1 && match);
+  const attemptId = recordAccountId ? account?.id ?? null : null;
 
   if (!ok) {
     const lockedUntil = recordAttempt(db, {
-      username,
-      employeeId: employee?.id ?? null,
+      username: normalized,
+      employeeId: attemptId,
       clientKey,
       userAgent: userAgentOf(req),
       success: false,
@@ -158,23 +173,41 @@ export async function login(db, req, body, now = new Date()) {
     });
     if (lockedUntil) {
       return {
+        ok: false,
         status: 429,
         retryAfter: Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - now.getTime()) / 1000)),
         body: { error: lockoutMessage(lockedUntil, now) },
       };
     }
-    return { status: 401, body: { error: "Invalid username or PIN." } };
+    return { ok: false, status: 401, body: { error: invalidMessage } };
   }
 
   recordAttempt(db, {
-    username,
-    employeeId: employee.id,
+    username: normalized,
+    employeeId: attemptId,
     clientKey,
     userAgent: userAgentOf(req),
     success: true,
     now,
   });
 
+  return { ok: true, status: 200, account };
+}
+
+export async function login(db, req, body, now = new Date()) {
+  const result = await checkLogin(db, req, {
+    username: body?.username,
+    secret: body?.pin,
+    findAccount: (username) => db.prepare("SELECT * FROM employees WHERE username = ?").get(username),
+    missingMessage: "Enter a username and PIN.",
+    invalidMessage: "Invalid username or PIN.",
+    now,
+  });
+  if (!result.ok) {
+    return { status: result.status, retryAfter: result.retryAfter, body: result.body };
+  }
+
+  const employee = result.account;
   const token = crypto.randomBytes(32).toString("base64url");
   const createdAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
