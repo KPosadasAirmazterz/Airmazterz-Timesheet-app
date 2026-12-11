@@ -2,7 +2,7 @@
   "name": "airmazterz-timesheet",
   "version": "0.1.0",
   "private": true,
-  "description": "Phone-first weekly timesheet for Airmazterz field crews.",
+  "description": "Site Precise (working name, pending approval): phone-first weekly timesheet for Airmazterz field crews.",
   "type": "module",
   "engines": {
     "node": ">=22"
