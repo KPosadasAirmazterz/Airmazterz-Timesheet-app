@@ -58,6 +58,12 @@ function formatHours(value) {
   return rounded.toFixed(2).replace(/\.?0+$/, "");
 }
 
+function formatRate(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "No pay rate";
+  return `$${amount.toFixed(2)}/hr`;
+}
+
 function ownerText(owner) {
   if (!owner) return "No owner yet";
   return owner.username ? `${owner.name} (${owner.username})` : owner.name;
@@ -197,6 +203,12 @@ function renderSite(site, companyId, payload) {
   block.append(el("h3", null, site.name));
   block.append(el("p", "hint", site.active ? "Active job site" : "Inactive job site"));
   block.append(el("p", "detail", `Owner: ${ownerText(site.owner)}`));
+  for (const worker of site.workers || []) {
+    const line = el("p", "hours", `${worker.name} · ${formatRate(worker.hourlyRate)}`);
+    line.dataset.employeeName = worker.name;
+    if (worker.hourlyRate != null) line.dataset.payRate = String(worker.hourlyRate);
+    block.append(line);
+  }
 
   const move = el("div", "dash-pair");
   const moveSelect = selectEl(
@@ -234,6 +246,7 @@ function renderCompanyCard(company, payload) {
   view.append(detailLine("Phone", company.phone));
   view.append(detailLine("City", company.city));
   view.append(detailLine("Address", company.address));
+  view.append(detailLine("Employees", String(company.employeeCount ?? 0)));
   view.append(detailLine("Owner", ownerText(company.owner)));
   const edit = el("button", "ghost edit-button", "Edit");
   edit.type = "button";
@@ -311,6 +324,111 @@ function renderCompanyCard(company, payload) {
   return card;
 }
 
+function jobSiteOptions(payload) {
+  const options = [];
+  for (const company of payload.companies || []) {
+    for (const site of company.sites || []) {
+      if (!site.active) continue;
+      options.push({ value: site.id, label: `${site.name} · ${company.name}` });
+    }
+  }
+  for (const site of payload.unassigned || []) {
+    if (!site.active) continue;
+    options.push({ value: site.id, label: `${site.name} · Unassigned` });
+  }
+  options.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }));
+  return options;
+}
+
+function renderEmployeeRoster(payload) {
+  const card = el("section", "card span-2");
+  card.id = "employees-card";
+  const count = payload.employeeCount ?? (payload.employees || []).length;
+  card.append(el("h2", null, "Employees"));
+  card.append(
+    el(
+      "p",
+      "hint",
+      count === 1 ? "1 employee. Pay rate is visible only on this admin screen." : `${count} employees. Pay rate is visible only on this admin screen.`,
+    ),
+  );
+  const people = payload.employees || [];
+  if (people.length === 0) {
+    card.append(el("p", "empty-copy", "No employees in this view yet."));
+  }
+  for (const worker of people) {
+    const person = el("article", "worker");
+    person.dataset.employeeName = worker.name;
+    if (worker.hourlyRate != null) person.dataset.payRate = String(worker.hourlyRate);
+    person.append(el("h3", null, worker.name));
+    const place = worker.projectName
+      ? `${worker.projectName} · ${worker.companyName || "Unassigned"}`
+      : "No job site";
+    person.append(el("p", null, place));
+    person.append(el("p", "hours", formatRate(worker.hourlyRate)));
+    card.append(person);
+  }
+
+  const sites = jobSiteOptions(payload);
+  const form = el("form", "dash-form");
+  form.id = "add-employee";
+  form.append(el("h2", "span-2", "Add employee"));
+  form.append(
+    el(
+      "p",
+      "hint span-2",
+      "Username and PIN are this worker's sign-in. The company comes from the job site. Pay rate stays on this screen.",
+    ),
+  );
+  const name = document.createElement("input");
+  name.name = "name";
+  name.required = true;
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  const username = document.createElement("input");
+  username.name = "username";
+  username.required = true;
+  username.maxLength = 40;
+  username.autocomplete = "off";
+  username.autocapitalize = "none";
+  username.spellcheck = false;
+  const pin = document.createElement("input");
+  pin.name = "pin";
+  pin.type = "password";
+  pin.required = true;
+  pin.minLength = 6;
+  pin.maxLength = 8;
+  pin.inputMode = "numeric";
+  pin.autocomplete = "new-password";
+  const project = selectEl(
+    [{ value: "", label: sites.length ? "Choose a job site" : "No active job site" }, ...sites],
+    "",
+  );
+  project.name = "projectId";
+  project.required = true;
+  const rate = document.createElement("input");
+  rate.name = "hourlyRate";
+  rate.type = "number";
+  rate.required = true;
+  rate.min = "0.01";
+  rate.max = "500";
+  rate.step = "0.01";
+  rate.inputMode = "decimal";
+  rate.autocomplete = "off";
+  const submit = el("button", "primary-dark span-2", "Add employee");
+  submit.type = "submit";
+  form.append(
+    field("Name", name, "span-2"),
+    field("Username", username),
+    field("PIN", pin),
+    field("Job site / company", project, "span-2"),
+    field("Pay rate ($/hr)", rate),
+    submit,
+  );
+  card.append(form);
+  return card;
+}
+
 function renderCompanies(payload) {
   panels.companies.replaceChildren();
   const intro = el(
@@ -319,6 +437,7 @@ function renderCompanies(payload) {
     payload.scope === "mine" ? "Mine · companies and job sites you own." : "All · every company and job site.",
   );
   const columns = el("div", "dash-columns");
+  columns.append(renderEmployeeRoster(payload));
   const createCard = el("section", "card span-2");
   createCard.append(el("h2", null, "New company"));
   const form = el("form", "dash-form");
@@ -558,6 +677,26 @@ function bind() {
     event.preventDefault();
     const form = event.target;
     guard(async () => {
+      if (form.id === "add-employee") {
+        const data = formData(form);
+        const hourlyRate = Number(data.hourlyRate);
+        const created = await api("/api/admin/employees", {
+          method: "POST",
+          body: {
+            name: data.name,
+            username: data.username,
+            pin: data.pin,
+            projectId: data.projectId,
+            hourlyRate,
+          },
+        });
+        await loadCompanies();
+        const place = created.projectName
+          ? `${created.projectName}${created.companyName ? ` · ${created.companyName}` : ""}`
+          : "the job site";
+        setStatus(`Added ${created.name} at ${place}, ${formatRate(created.hourlyRate)}.`);
+        return;
+      }
       if (form.id === "create-company") {
         const data = formData(form);
         const created = await api("/api/admin/companies", {

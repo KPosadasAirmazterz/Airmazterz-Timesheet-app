@@ -26,6 +26,10 @@ const FIELD_LABELS = {
   ownerId: "Owner",
   role: "Role",
   active: "Active",
+  jobSite: "Job site",
+  companyName: "Company",
+  hourlyRate: "Pay rate",
+  effectiveDate: "Effective date",
 };
 
 const FIELD_ORDER = [
@@ -39,6 +43,10 @@ const FIELD_ORDER = [
   "ownerId",
   "role",
   "active",
+  "jobSite",
+  "companyName",
+  "hourlyRate",
+  "effectiveDate",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);

@@ -9,6 +9,7 @@ import {
   assignProjectFromBody,
   companiesPage,
   createCompanyFromBody,
+  createEmployeeFromBody,
   outNow,
   readScope,
   setCompanyOwnerFromBody,
@@ -204,6 +205,15 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post(
+    "/api/admin/employees",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      const created = await createEmployeeFromBody(db, req.employee, req.body);
+      res.status(201).json(created);
+    }),
+  );
 
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {

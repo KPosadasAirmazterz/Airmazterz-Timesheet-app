@@ -188,9 +188,11 @@ function migrate(db) {
   ensureColumn(db, "punches", "corrected_at", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "employees", "project_id", "TEXT REFERENCES projects(id)");
   db.exec(`
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
+    CREATE INDEX IF NOT EXISTS employees_project ON employees (project_id);
   `);
 }
 

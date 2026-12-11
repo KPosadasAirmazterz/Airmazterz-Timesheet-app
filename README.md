@@ -62,7 +62,7 @@ Company names are unique ignoring case. `Unassigned` is reserved. Deactivating s
 A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has four tabs:
 
 - **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
-- **Companies** — create and edit companies, move job sites, and reassign the owning admin.
+- **Companies** — create and edit companies, move job sites, reassign the owning admin, and add a worker. Adding a worker takes a name, username, PIN, an active job site, and a pay rate. The company is that job site's company. The worker is stored on the employees table with `project_id` pointing at the job site. The pay rate is a new row in `pay_rates` (history, not an overwrite) and is shown next to that worker. Crew accounts never receive it.
 - **Activity** — the append-only log, newest first.
 - **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
 
@@ -89,7 +89,7 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week`, `/api/admin/password`, `POST /api/admin/employees`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry. Pay rate and job-site assignment are admin responses only.
 - Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
