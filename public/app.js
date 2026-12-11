@@ -46,6 +46,13 @@ const signatureDateInput = document.querySelector("#signature-date");
 const timesheetForm = document.querySelector("#timesheet-form");
 const submitButton = document.querySelector("#submit-timesheet");
 const banner = document.querySelector("#form-banner");
+const documentForm = document.querySelector("#document-form");
+const documentType = document.querySelector("#document-type");
+const documentFile = document.querySelector("#document-file");
+const documentSubmit = document.querySelector("#document-submit");
+const documentStatus = document.querySelector("#document-status");
+const documentError = document.querySelector("#document-error");
+const documentList = document.querySelector("#document-list");
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -453,6 +460,13 @@ async function loadWorkspace() {
   const projectPayload = await api("/api/projects");
   fillProjects(projectPayload.projects || []);
   await refreshWeek();
+  try {
+    await loadDocuments();
+  } catch (error) {
+    if (error.status === 401) throw error;
+    documentError.hidden = false;
+    documentError.textContent = error.message;
+  }
 }
 
 async function onLogin(event) {
@@ -638,6 +652,172 @@ async function onWeekChange() {
     if (error.status !== 401) setBanner("failure", "Could not load this week", error.message);
   }
 }
+
+function filenameFromDisposition(header, fallback) {
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header || "");
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      return fallback || "document";
+    }
+  }
+  const plain = /filename="([^"]*)"/i.exec(header || "");
+  return (plain && plain[1]) || fallback || "document";
+}
+
+function renderDocuments(documents) {
+  documentList.replaceChildren();
+  if (!documents.length) {
+    const empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent = "No documents yet.";
+    documentList.append(empty);
+    return;
+  }
+  for (const doc of documents) {
+    const item = document.createElement("li");
+    item.dataset.documentId = doc.id;
+    const title = document.createElement("p");
+    title.className = "punch-when";
+    title.textContent = doc.typeLabel;
+    const meta = document.createElement("p");
+    meta.className = "punch-hours";
+    meta.textContent = `${doc.filename} · ${doc.centralTime}`;
+    const actions = document.createElement("div");
+    actions.className = "document-actions";
+    const view = document.createElement("button");
+    view.type = "button";
+    view.className = "ghost";
+    view.textContent = "View";
+    view.dataset.viewDocument = doc.id;
+    view.dataset.filename = doc.filename;
+    const download = document.createElement("button");
+    download.type = "button";
+    download.className = "ghost";
+    download.textContent = "Download";
+    download.dataset.downloadDocument = doc.id;
+    download.dataset.filename = doc.filename;
+    actions.append(view, download);
+    item.append(title, meta, actions);
+    documentList.append(item);
+  }
+}
+
+async function loadDocuments() {
+  const payload = await api("/api/documents");
+  renderDocuments(payload.documents || []);
+}
+
+async function fetchOwnDocument(id, fallbackName) {
+  const response = await fetch(`/api/documents/${id}`, {
+    headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+  });
+  const type = response.headers.get("content-type") || "";
+  if (response.status === 401) {
+    clearLocalPunchData();
+    showLogin("Login required.");
+    const error = new Error("Login required.");
+    error.status = 401;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = type.includes("json") ? await response.json().catch(() => ({})) : {};
+    const error = new Error(data.error || "Could not open that file.");
+    error.status = response.status;
+    throw error;
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackName),
+  };
+}
+
+function saveBlob(file) {
+  const url = URL.createObjectURL(file.blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function onDocumentSubmit(event) {
+  event.preventDefault();
+  documentError.hidden = true;
+  documentStatus.hidden = true;
+  const file = documentFile.files && documentFile.files[0];
+  if (!file) {
+    documentError.hidden = false;
+    documentError.textContent = "Choose a file to upload.";
+    return;
+  }
+  documentSubmit.disabled = true;
+  try {
+    const body = new FormData();
+    body.append("documentType", documentType.value);
+    body.append("file", file);
+    const response = await fetch("/api/documents", {
+      method: "POST",
+      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+      body,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      clearLocalPunchData();
+      showLogin(data.error || "Login required.");
+      return;
+    }
+    if (!response.ok) {
+      documentError.hidden = false;
+      documentError.textContent = data.error || "Could not upload that file.";
+      return;
+    }
+    documentFile.value = "";
+    documentStatus.hidden = false;
+    documentStatus.textContent = `Added ${data.typeLabel}.`;
+    await loadDocuments();
+  } catch (error) {
+    if (error.status === 401) return;
+    documentError.hidden = false;
+    documentError.textContent = error.message || "Could not upload that file.";
+  } finally {
+    documentSubmit.disabled = false;
+  }
+}
+
+documentForm.addEventListener("submit", onDocumentSubmit);
+documentList.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const id = button.dataset.viewDocument || button.dataset.downloadDocument;
+  if (!id) return;
+  const opening = Boolean(button.dataset.viewDocument);
+  const popup = opening ? window.open("about:blank", "_blank") : null;
+  button.disabled = true;
+  fetchOwnDocument(id, button.dataset.filename)
+    .then((file) => {
+      if (opening && popup && !popup.closed) {
+        const url = URL.createObjectURL(file.blob);
+        popup.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
+        return;
+      }
+      if (popup && !popup.closed) popup.close();
+      saveBlob(file);
+    })
+    .catch((error) => {
+      if (popup && !popup.closed) popup.close();
+      if (error.status === 401) return;
+      documentError.hidden = false;
+      documentError.textContent = error.message;
+    })
+    .finally(() => {
+      button.disabled = false;
+    });
+});
 
 loginForm.addEventListener("submit", onLogin);
 logoutButton.addEventListener("click", onLogout);

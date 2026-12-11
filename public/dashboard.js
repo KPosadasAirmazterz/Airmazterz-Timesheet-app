@@ -107,6 +107,50 @@ async function api(path, { method = "GET", body } = {}) {
   return data;
 }
 
+function filenameFromDisposition(header, fallback) {
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header || "");
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      return fallback || "document";
+    }
+  }
+  const plain = /filename="([^"]*)"/i.exec(header || "");
+  return (plain && plain[1]) || fallback || "document";
+}
+
+async function fetchWorkerDocument(workerId, documentId, fallbackName) {
+  const response = await fetch(`/api/admin/employees/${workerId}/documents/${documentId}`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error("Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Could not open that file.");
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackName),
+  };
+}
+
+function saveBlob(file) {
+  const url = URL.createObjectURL(file.blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 async function guard(work) {
   if (state.busy) return;
   state.busy = true;
@@ -423,7 +467,9 @@ function activityWorkerId(entry) {
   if (entry?.targetType !== "employee" || !entry.targetId) return null;
   const role = entry.after?.role || entry.before?.role;
   if (role === "admin") return null;
-  if (role === "employee" || entry.action === "employee.note") return entry.targetId;
+  if (role === "employee" || entry.action === "employee.note" || entry.action === "employee.document") {
+    return entry.targetId;
+  }
   return null;
 }
 
@@ -566,6 +612,30 @@ function renderProfile(worker) {
     card.append(history);
   }
 
+  const documents = el("section", "card");
+  documents.append(el("h2", null, "Documents"));
+  documents.append(el("p", "hint", "Uploaded by this worker. A document cannot be deleted here."));
+  const files = worker.documents || [];
+  if (!files.length) documents.append(el("p", "empty-copy", "No documents yet."));
+  for (const doc of files) {
+    const row = el("div", "document-row");
+    row.dataset.documentId = doc.id;
+    row.append(el("p", "detail", doc.typeLabel));
+    row.append(el("p", "hint", `${doc.filename} · ${doc.centralTime}`));
+    const actions = el("div", "document-actions");
+    const view = el("button", "ghost", "View");
+    view.type = "button";
+    view.dataset.viewDocument = doc.id;
+    view.dataset.filename = doc.filename;
+    const download = el("button", "ghost", "Download");
+    download.type = "button";
+    download.dataset.downloadDocument = doc.id;
+    download.dataset.filename = doc.filename;
+    actions.append(view, download);
+    row.append(actions);
+    documents.append(row);
+  }
+
   const notes = el("section", "card");
   notes.append(el("h2", null, "Notes"));
   notes.append(el("p", "hint", "Newest first. A note cannot be edited or deleted."));
@@ -587,7 +657,7 @@ function renderProfile(worker) {
   save.type = "submit";
   form.append(field("Note", body, "span-2"), save);
   notes.append(form);
-  panels.roster.append(back, card, notes);
+  panels.roster.append(back, card, documents, notes);
 }
 
 function renderActivity(payload, directory) {
@@ -889,6 +959,31 @@ function bind() {
   });
 
   panels.roster.addEventListener("click", (event) => {
+    const docButton = event.target.closest("[data-view-document], [data-download-document]");
+    if (docButton && state.workerId) {
+      const opening = Boolean(docButton.dataset.viewDocument);
+      const popup = opening ? window.open("about:blank", "_blank") : null;
+      const documentId = docButton.dataset.viewDocument || docButton.dataset.downloadDocument;
+      guard(async () => {
+        try {
+          const file = await fetchWorkerDocument(state.workerId, documentId, docButton.dataset.filename);
+          if (opening && popup && !popup.closed) {
+            const url = URL.createObjectURL(file.blob);
+            popup.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+            setStatus(`Opened ${file.filename}.`);
+            return;
+          }
+          if (popup && !popup.closed) popup.close();
+          saveBlob(file);
+          setStatus(`Downloaded ${file.filename}.`);
+        } catch (error) {
+          if (popup && !popup.closed) popup.close();
+          throw error;
+        }
+      });
+      return;
+    }
     if (event.target.closest("[data-open-worker]")) return;
     if (!event.target.closest("#roster-back") || state.returnTab === "week") return;
     const tab = state.returnTab || "roster";

@@ -380,6 +380,42 @@ button:disabled {
   color: var(--muted);
 }
 
+#documents-card {
+  margin-top: 14px;
+}
+
+#document-submit {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.document-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.document-list li {
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.document-list .empty {
+  padding: 8px 0 0;
+  color: var(--muted);
+  border-top: 0;
+}
+
+.document-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.document-actions button {
+  flex: 1;
+}
+
 .signature-input {
   font-family: "Segoe Script", "Brush Script MT", "Apple Chancery", cursive;
   font-size: 28px;

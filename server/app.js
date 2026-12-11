@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -15,6 +16,7 @@ import {
   setProjectOwnerFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
+import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument, uploadByteLimit } from "./documents.js";
 import { addWorkerNote, createRosterWorker, rosterPage, workerProfile } from "./roster.js";
 import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
 
@@ -59,6 +61,8 @@ export function createApp(db, options = {}) {
   app.disable("x-powered-by");
   app.set("trust proxy", options.trustProxy ? 1 : false);
   const allowedOrigins = options.allowedOrigins || [];
+  const uploadDir = options.uploadDir;
+  const maxUploadBytes = uploadByteLimit(options.maxUploadBytes);
 
   app.use(securityHeaders);
   app.use(express.json({ limit: "32kb" }));
@@ -101,6 +105,34 @@ export function createApp(db, options = {}) {
       }
       next();
     });
+  }
+
+  function requireCrew(req, res, next) {
+    requireSession(req, res, () => {
+      if (req.employee.role !== "employee") {
+        return res.status(403).json({ error: "Worker login required." });
+      }
+      next();
+    });
+  }
+
+  function requireUploadDir() {
+    if (uploadDir) return;
+    const error = new Error("Uploads are not configured.");
+    error.status = 500;
+    throw error;
+  }
+
+  function sendStoredFile(res, file) {
+    res.setHeader("Content-Type", file.contentType);
+    res.setHeader("Content-Disposition", file.disposition);
+    res.setHeader("Content-Length", String(file.size));
+    const stream = createReadStream(file.path);
+    stream.on("error", () => {
+      if (!res.headersSent) res.status(404).json({ error: "File not found." });
+      else res.destroy();
+    });
+    stream.pipe(res);
   }
 
   app.post(
@@ -163,6 +195,39 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.get("/api/documents", requireCrew, (req, res, next) => {
+    try {
+      res.json({ documents: listWorkerDocuments(db, req.employee.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/documents",
+    requireCrew,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const saved = await saveWorkerDocument(db, {
+        uploadDir,
+        employee: req.employee,
+        req,
+        maxBytes: maxUploadBytes,
+      });
+      res.status(201).json(saved);
+    }),
+  );
+
+  app.get(
+    "/api/documents/:id",
+    requireCrew,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const file = await readWorkerDocument(db, uploadDir, req.employee.id, req.params.id);
+      sendStoredFile(res, file);
+    }),
+  );
 
   app.post(
     "/api/agent/commands",
@@ -270,6 +335,16 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get(
+    "/api/admin/employees/:id/documents/:documentId",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const file = await readWorkerDocument(db, uploadDir, req.params.id, req.params.documentId);
+      sendStoredFile(res, file);
+    }),
+  );
+
   app.get("/api/admin/activity", requireAdmin, (req, res, next) => {
     try {
       const limit = typeof req.query.limit === "string" ? req.query.limit : undefined;
@@ -317,7 +392,8 @@ export function createApp(db, options = {}) {
       return res.status(400).json({ error: "Invalid request." });
     }
     if (error?.status === 413) {
-      return res.status(413).json({ error: "Request is too large." });
+      const message = error.type === "entity.too.large" || !error.message ? "Request is too large." : error.message;
+      return res.status(413).json({ error: message });
     }
     if (error?.status && error.status >= 400 && error.status < 500) {
       return res.status(error.status).json({ error: error.message });

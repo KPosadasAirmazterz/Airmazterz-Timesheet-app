@@ -121,6 +121,26 @@
         <div id="form-banner" class="banner" hidden></div>
         <button id="submit-timesheet" type="submit" class="primary-red submit">Submit timesheet</button>
       </form>
+
+      <section id="documents-card" class="card" aria-labelledby="documents-heading">
+        <h2 id="documents-heading">My documents</h2>
+        <p class="hint">Scan an ID with your camera, or pick a photo or PDF. It is added to your file only.</p>
+        <form id="document-form">
+          <label for="document-type">Document type</label>
+          <select id="document-type" name="documentType" required>
+            <option value="drivers_license">Driver's license / State ID</option>
+            <option value="other_id">Other ID</option>
+            <option value="certification">Certification / License</option>
+            <option value="other">Other</option>
+          </select>
+          <label for="document-file">ID or document</label>
+          <input id="document-file" name="file" type="file" accept="image/*,application/pdf" capture="environment" required>
+          <button id="document-submit" type="submit" class="primary-dark">Add ID / document</button>
+        </form>
+        <p id="document-status" class="hint" hidden></p>
+        <p id="document-error" class="form-error" hidden></p>
+        <ul id="document-list" class="document-list"></ul>
+      </section>
     </div>
 
     <div id="admin-view" class="app-shell" hidden>
