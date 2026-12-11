@@ -1,3 +1,5 @@
+import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
+
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
 
@@ -382,24 +384,36 @@ function renderCompanies(payload) {
   panels.companies.append(intro, columns);
 }
 
-function renderActivity(payload) {
+function renderActivity(payload, directory) {
+  const names = nameIndex(directory);
   panels.activity.replaceChildren();
   const intro = el("p", "hint", "Newest first. This log is append-only.");
   const stack = el("div", "stack");
   if (!payload.entries.length) stack.append(el("p", "empty-copy", "No activity yet."));
   for (const entry of payload.entries) {
+    const summary = activitySummary(entry, names);
     const card = el("article", "card");
     card.dataset.action = entry.action;
     const head = el("div", "audit-head");
-    head.append(el("p", "audit-action", entry.action));
-    head.append(el("p", null, entry.actor));
-    head.append(el("p", "hint", entry.centralTime));
+    head.append(el("h2", "audit-action", summary.title));
+    head.append(el("p", "audit-meta", summary.meta));
     card.append(head);
-    card.append(el("p", "detail", `${entry.targetType}${entry.targetId ? ` · ${entry.targetId}` : ""}`));
-    card.append(el("p", "hint", entry.createdAt));
-    const json = el("div", "audit-json");
-    json.append(jsonBlock("Before", entry.before), jsonBlock("After", entry.after));
-    card.append(json);
+    if (summary.lines.length === 0) {
+      card.append(el("p", "audit-change", "No field changes."));
+    } else {
+      const list = el("ul", "audit-changes");
+      for (const line of summary.lines) list.append(el("li", "audit-change", line));
+      card.append(list);
+    }
+    const details = el("div", "audit-details");
+    const toggle = el("button", "audit-toggle", "Show details");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "false");
+    const raw = el("div", "audit-json audit-raw");
+    raw.hidden = true;
+    raw.append(jsonBlock("Before", redactRecord(entry.before)), jsonBlock("After", redactRecord(entry.after)));
+    details.append(toggle, raw);
+    card.append(details);
     stack.append(card);
   }
   panels.activity.append(intro, stack);
@@ -425,7 +439,13 @@ async function loadCompanies() {
 
 async function loadActivity() {
   const payload = await api("/api/admin/activity?limit=100");
-  renderActivity(payload);
+  let directory = { admins: [], companies: [], unassigned: [], allCompanies: [] };
+  try {
+    directory = await api("/api/admin/companies?scope=all");
+  } catch (error) {
+    if (error?.redirect) throw error;
+  }
+  renderActivity(payload, directory);
 }
 
 async function showTab(tab) {
@@ -528,6 +548,16 @@ function bind() {
         setStatus(`Saved ${saved.name}.`);
       }
     });
+  });
+
+  panels.activity.addEventListener("click", (event) => {
+    const button = event.target.closest(".audit-toggle");
+    if (!button) return;
+    const raw = button.parentElement.querySelector(".audit-raw");
+    const open = raw.hidden;
+    raw.hidden = !open;
+    button.textContent = open ? "Hide details" : "Show details";
+    button.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
   panels.companies.addEventListener("click", (event) => {

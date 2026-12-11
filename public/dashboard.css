@@ -226,12 +226,41 @@ body {
 .audit-head {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .audit-action {
   margin: 0;
+  font-size: 1.05rem;
   font-weight: 750;
+}
+
+.audit-meta {
+  margin: 0;
+  color: var(--muted);
+}
+
+.audit-changes {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.audit-change {
+  margin: 0;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.audit-toggle {
+  width: auto;
+  min-height: 48px;
+  margin-top: 4px;
+  padding: 8px 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .empty-copy {
