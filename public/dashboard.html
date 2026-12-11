@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f3ef">
+    <title>Airmazterz Admin</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/dashboard.css">
+  </head>
+  <body>
+    <p id="gate" class="dash-gate">Checking login…</p>
+    <div id="dash" class="dash" hidden>
+      <header class="dash-top">
+        <div class="topbar-copy">
+          <p class="brand">Airmazterz LLC</p>
+          <h1>Admin</h1>
+          <p id="who" class="session-name">Signed in</p>
+        </div>
+        <div class="dash-top-actions">
+          <a class="ghost" href="/">Week review</a>
+          <button id="logout" type="button" class="ghost">Log out</button>
+        </div>
+      </header>
+
+      <div class="dash-toolbar">
+        <div class="dash-tabs" role="tablist" aria-label="Admin">
+          <button id="tab-out" type="button" role="tab" aria-controls="panel-out" aria-selected="true">Out now</button>
+          <button id="tab-companies" type="button" role="tab" aria-controls="panel-companies" aria-selected="false">Companies</button>
+          <button id="tab-activity" type="button" role="tab" aria-controls="panel-activity" aria-selected="false">Activity</button>
+        </div>
+        <div id="scope-switch" class="dash-scope" role="group" aria-label="Which records">
+          <button id="scope-mine" type="button" aria-pressed="true">Mine</button>
+          <button id="scope-all" type="button" aria-pressed="false">All</button>
+        </div>
+      </div>
+
+      <p id="dash-error" class="form-error" role="alert" hidden></p>
+      <p id="dash-status" class="hint" role="status"></p>
+
+      <section id="panel-out" role="tabpanel" aria-labelledby="tab-out"></section>
+      <section id="panel-companies" role="tabpanel" aria-labelledby="tab-companies" hidden></section>
+      <section id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden></section>
+    </div>
+    <noscript>
+      <p class="noscript">Turn on JavaScript to use the admin dashboard.</p>
+    </noscript>
+    <script type="module" src="/dashboard.js"></script>
+  </body>
+</html>

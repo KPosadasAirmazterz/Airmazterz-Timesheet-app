@@ -4,6 +4,17 @@ import express from "express";
 import { adminWeek } from "./admin.js";
 import { handleAgentCommand } from "./agent.js";
 import { bearerToken, login, readSession, revokeSession } from "./auth.js";
+import {
+  activityFeed,
+  assignProjectFromBody,
+  companiesPage,
+  createCompanyFromBody,
+  outNow,
+  readScope,
+  setCompanyOwnerFromBody,
+  setProjectOwnerFromBody,
+  updateCompanyFromBody,
+} from "./dashboard.js";
 import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -170,8 +181,82 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/out", requireAdmin, (req, res, next) => {
+    try {
+      res.json(outNow(db, { scope: readScope(req), viewerId: req.employee.id }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/companies", requireAdmin, (req, res, next) => {
+    try {
+      res.json(companiesPage(db, { scope: readScope(req), viewerId: req.employee.id }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(createCompanyFromBody(db, req.employee, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setCompanyOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(updateCompanyFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/projects/:id/company", requireAdmin, (req, res, next) => {
+    try {
+      res.json(assignProjectFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/projects/:id/owner", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setProjectOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/activity", requireAdmin, (req, res, next) => {
+    try {
+      const limit = typeof req.query.limit === "string" ? req.query.limit : undefined;
+      res.json(activityFeed(db, limit));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
+  });
+
+  // The session token lives in sessionStorage, so a normal navigation cannot
+  // prove who is asking. This shell has no crew or company data. The page
+  // script sends anyone who is not an admin back to /, and every /api/admin
+  // route rejects a missing or non-admin session.
+  app.get("/admin", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "dashboard.html"));
   });
 
   app.use(

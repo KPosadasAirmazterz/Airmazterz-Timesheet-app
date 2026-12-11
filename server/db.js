@@ -142,11 +142,56 @@ function migrate(db) {
       result TEXT NOT NULL CHECK (result IN ('ok', 'error')),
       message TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS companies (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      contact_name TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '',
+      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      owner_id TEXT NOT NULL REFERENCES employees(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS companies_owner ON companies (owner_id);
+
+    CREATE TABLE IF NOT EXISTS admin_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      central_time TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT,
+      before_json TEXT,
+      after_json TEXT
+    );
+
+    CREATE TRIGGER IF NOT EXISTS admin_audit_no_update
+    BEFORE UPDATE ON admin_audit
+    BEGIN
+      SELECT RAISE(ABORT, 'admin_audit is append-only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS admin_audit_no_delete
+    BEFORE DELETE ON admin_audit
+    BEGIN
+      SELECT RAISE(ABORT, 'admin_audit is append-only');
+    END;
   `);
   ensureColumn(db, "punches", "original_clock_in_at", "TEXT");
   ensureColumn(db, "punches", "original_clock_out_at", "TEXT");
   ensureColumn(db, "punches", "correction_reason", "TEXT");
   ensureColumn(db, "punches", "corrected_at", "TEXT");
+  ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
+  ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
+    CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
+  `);
 }
 
 function ensureColumn(db, table, name, definition) {

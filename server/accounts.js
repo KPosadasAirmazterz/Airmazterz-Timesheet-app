@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import { recordAdminAudit } from "./audit.js";
 
 export const BCRYPT_COST = 12;
 
@@ -39,7 +40,36 @@ export function cleanName(value, label, max = 80) {
   return cleaned;
 }
 
-export async function createEmployee(db, { username, name, pin, role = "employee" }) {
+function employeeSnapshot(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.display_name,
+    role: row.role,
+    active: row.active === 1,
+  };
+}
+
+function projectSnapshot(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    active: row.active === 1,
+    companyId: row.company_id ?? null,
+    ownerId: row.owner_id ?? null,
+  };
+}
+
+function assertAdminId(db, ownerId) {
+  if (!ownerId) return null;
+  const row = db.prepare("SELECT id, role, active FROM employees WHERE id = ?").get(ownerId);
+  if (!row || row.role !== "admin" || row.active !== 1) {
+    throw new Error("Owner must be an active admin.");
+  }
+  return row.id;
+}
+
+export async function createEmployee(db, { username, name, pin, role = "employee", actor } = {}) {
   const normalized = normalizeUsername(username);
   assertUsername(normalized);
   if (role !== "employee" && role !== "admin") throw new Error("Role must be employee or admin.");
@@ -50,25 +80,60 @@ export async function createEmployee(db, { username, name, pin, role = "employee
   const passwordHash = await bcrypt.hash(pin, BCRYPT_COST);
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at)
-     VALUES (?, ?, ?, ?, ?, 1, ?)`,
-  ).run(id, normalized, displayName, passwordHash, role, createdAt);
+  const after = { id, username: normalized, name: displayName, role, active: true };
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?)`,
+    ).run(id, normalized, displayName, passwordHash, role, createdAt);
+    if (actor) {
+      recordAdminAudit(db, {
+        actor,
+        action: role === "admin" ? "admin.create" : "employee.create",
+        targetType: "employee",
+        targetId: id,
+        before: null,
+        after,
+      });
+    }
+  })();
   return { id, username: normalized, name: displayName, role };
 }
 
-export function createProject(db, { name }) {
+export function createProject(db, { name, ownerId = null, companyId = null, actor } = {}) {
   const cleaned = cleanName(name, "Project name");
   const existing = db.prepare("SELECT id FROM projects WHERE name = ?").get(cleaned);
   if (existing) throw new Error(`Project "${cleaned}" already exists.`);
+  const owner = assertAdminId(db, ownerId);
+  if (companyId) {
+    const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(companyId);
+    if (!company) throw new Error("Company not found.");
+  }
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  db.prepare("INSERT INTO projects (id, name, active, created_at) VALUES (?, ?, 1, ?)").run(
+  const after = {
     id,
-    cleaned,
-    createdAt,
-  );
-  return { id, name: cleaned };
+    name: cleaned,
+    active: true,
+    companyId: companyId || null,
+    ownerId: owner,
+  };
+  db.transaction(() => {
+    db.prepare(
+      "INSERT INTO projects (id, name, active, created_at, company_id, owner_id) VALUES (?, ?, 1, ?, ?, ?)",
+    ).run(id, cleaned, createdAt, companyId || null, owner);
+    if (actor) {
+      recordAdminAudit(db, {
+        actor,
+        action: "project.create",
+        targetType: "project",
+        targetId: id,
+        before: null,
+        after,
+      });
+    }
+  })();
+  return { id, name: cleaned, companyId: companyId || null, ownerId: owner };
 }
 
 export function listEmployees(db) {
@@ -83,30 +148,63 @@ export function listEmployees(db) {
 
 export function listProjects(db) {
   return db
-    .prepare("SELECT id, name, active, created_at FROM projects ORDER BY name COLLATE NOCASE")
+    .prepare(
+      `SELECT p.id, p.name, p.active, p.created_at, p.company_id, p.owner_id,
+              c.name AS company_name, e.username AS owner_username
+       FROM projects p
+       LEFT JOIN companies c ON c.id = p.company_id
+       LEFT JOIN employees e ON e.id = p.owner_id
+       ORDER BY p.name COLLATE NOCASE`,
+    )
     .all();
 }
 
-export function deactivateEmployee(db, username) {
+export function deactivateEmployee(db, username, actor) {
   const normalized = normalizeUsername(username);
-  const employee = db.prepare("SELECT id FROM employees WHERE username = ?").get(normalized);
+  const employee = db
+    .prepare("SELECT id, username, display_name, role, active FROM employees WHERE username = ?")
+    .get(normalized);
   if (!employee) throw new Error(`No employee with username ${normalized}.`);
   const now = new Date().toISOString();
+  const before = employeeSnapshot(employee);
   db.transaction(() => {
     db.prepare("UPDATE employees SET active = 0 WHERE id = ?").run(employee.id);
     db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(
       now,
       employee.id,
     );
+    if (actor) {
+      recordAdminAudit(db, {
+        actor,
+        action: "employee.deactivate",
+        targetType: "employee",
+        targetId: employee.id,
+        before,
+        after: { ...before, active: false },
+      });
+    }
   })();
   return { username: normalized, active: false };
 }
 
-export function deleteEmployee(db, username) {
+export function deleteEmployee(db, username, actor) {
   const normalized = normalizeUsername(username);
-  const employee = db.prepare("SELECT id FROM employees WHERE username = ?").get(normalized);
+  const employee = db
+    .prepare("SELECT id, username, display_name, role, active FROM employees WHERE username = ?")
+    .get(normalized);
   if (!employee) throw new Error(`No employee with username ${normalized}.`);
+  const ownedCompanies = db.prepare("SELECT COUNT(*) AS n FROM companies WHERE owner_id = ?").get(employee.id).n;
+  if (ownedCompanies > 0) {
+    const label = ownedCompanies === 1 ? "company" : "companies";
+    throw new Error(
+      `Reassign ${ownedCompanies} ${label} owned by ${normalized} before deleting this account.`,
+    );
+  }
+  const before = employeeSnapshot(employee);
   const removed = db.transaction(() => {
+    const ownedProjects = db
+      .prepare("SELECT id, name, owner_id FROM projects WHERE owner_id = ?")
+      .all(employee.id);
     const punches = db.prepare("DELETE FROM punches WHERE employee_id = ?").run(employee.id).changes;
     db.prepare("DELETE FROM pay_rates WHERE employee_id = ?").run(employee.id);
     const timesheets = db.prepare("DELETE FROM timesheets WHERE employee_id = ?").run(employee.id).changes;
@@ -115,20 +213,54 @@ export function deleteEmployee(db, username) {
       .prepare("DELETE FROM login_attempts WHERE username = ? OR employee_id = ?")
       .run(normalized, employee.id).changes;
     db.prepare("DELETE FROM lockouts WHERE subject_type = 'account' AND subject_key = ?").run(normalized);
+    db.prepare("UPDATE projects SET owner_id = NULL WHERE owner_id = ?").run(employee.id);
     db.prepare("DELETE FROM employees WHERE id = ?").run(employee.id);
+    if (actor) {
+      for (const project of ownedProjects) {
+        recordAdminAudit(db, {
+          actor,
+          action: "project.set_owner",
+          targetType: "project",
+          targetId: project.id,
+          before: { id: project.id, name: project.name, ownerId: project.owner_id },
+          after: { id: project.id, name: project.name, ownerId: null },
+        });
+      }
+      recordAdminAudit(db, {
+        actor,
+        action: "employee.delete",
+        targetType: "employee",
+        targetId: employee.id,
+        before,
+        after: null,
+      });
+    }
     return { punches, timesheets, sessions, attempts };
   })();
   return { username: normalized, ...removed };
 }
 
-export function deleteProject(db, name) {
+export function deleteProject(db, name, actor) {
   const cleaned = cleanName(name, "Project name");
-  const project = db.prepare("SELECT id FROM projects WHERE name = ?").get(cleaned);
+  const project = db
+    .prepare("SELECT id, name, active, company_id, owner_id FROM projects WHERE name = ?")
+    .get(cleaned);
   if (!project) throw new Error(`No project named "${cleaned}".`);
+  const before = projectSnapshot(project);
   const removed = db.transaction(() => {
     const punches = db.prepare("DELETE FROM punches WHERE project_id = ?").run(project.id).changes;
     const timesheets = db.prepare("DELETE FROM timesheets WHERE project_id = ?").run(project.id).changes;
     db.prepare("DELETE FROM projects WHERE id = ?").run(project.id);
+    if (actor) {
+      recordAdminAudit(db, {
+        actor,
+        action: "project.delete",
+        targetType: "project",
+        targetId: project.id,
+        before,
+        after: null,
+      });
+    }
     return { punches, timesheets };
   })();
   return { name: cleaned, ...removed };
