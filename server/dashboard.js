@@ -1,4 +1,5 @@
 import { adminActor, listAdminAudit } from "./audit.js";
+import { assertHourlyRate, createEmployee } from "./accounts.js";
 import {
   assignProject,
   createCompany,
@@ -7,6 +8,7 @@ import {
   updateCompany,
 } from "./companies.js";
 import { hoursBetween } from "./hours.js";
+import { chicagoDate } from "./time.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -170,12 +172,56 @@ function ownerOf(row) {
   return { id: row.owner_id, name: row.owner_name, username: row.owner_username };
 }
 
-function siteOf(row) {
+function siteOf(row, workersByProject) {
+  const workers = workersByProject.get(row.id) || [];
   return {
     id: row.id,
     name: row.name,
     active: row.active === 1,
     owner: ownerOf(row),
+    workers,
+    employeeCount: workers.length,
+  };
+}
+
+function loadWorkers(db) {
+  const today = chicagoDate(new Date());
+  return db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.username, e.project_id,
+              p.name AS project_name, p.owner_id AS project_owner_id,
+              c.id AS company_id, c.name AS company_name, c.owner_id AS company_owner_id,
+              (
+                SELECT pr.hourly_rate
+                FROM pay_rates pr
+                WHERE pr.employee_id = e.id AND pr.effective_date <= ?
+                ORDER BY pr.effective_date DESC, pr.created_at DESC, pr.id DESC
+                LIMIT 1
+              ) AS hourly_rate
+       FROM employees e
+       LEFT JOIN projects p ON p.id = e.project_id
+       LEFT JOIN companies c ON c.id = p.company_id
+       WHERE e.role = 'employee' AND e.active = 1
+       ORDER BY e.display_name COLLATE NOCASE, e.username`,
+    )
+    .all(today);
+}
+
+function workerVisible(row, scope, viewerId) {
+  if (scope !== "mine") return true;
+  return row.project_owner_id === viewerId || row.company_owner_id === viewerId;
+}
+
+function mapWorker(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    username: row.username,
+    projectId: row.project_id ?? null,
+    projectName: row.project_name ?? null,
+    companyId: row.company_id ?? null,
+    companyName: row.company_name ?? null,
+    hourlyRate: row.hourly_rate ?? null,
   };
 }
 
@@ -208,14 +254,22 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
 
   const mine = scope === "mine";
+  const visibleWorkers = loadWorkers(db).filter((row) => workerVisible(row, scope, viewerId));
+  const workersByProject = new Map();
+  for (const row of visibleWorkers) {
+    if (!row.project_id) continue;
+    if (!workersByProject.has(row.project_id)) workersByProject.set(row.project_id, []);
+    workersByProject.get(row.project_id).push(mapWorker(row));
+  }
   const companies = [];
   for (const company of companyRows) {
     const ownsCompany = company.owner_id === viewerId;
     const sites = projectRows
       .filter((project) => project.company_id === company.id)
       .filter((project) => !mine || ownsCompany || project.owner_id === viewerId)
-      .map(siteOf);
+      .map((project) => siteOf(project, workersByProject));
     if (mine && !ownsCompany && sites.length === 0) continue;
+    const employeeCount = sites.reduce((total, site) => total + site.employeeCount, 0);
     companies.push({
       id: company.id,
       name: company.name,
@@ -225,6 +279,7 @@ export function companiesPage(db, { scope, viewerId }) {
       address: company.address,
       active: company.active === 1,
       owner: { id: company.owner_id, name: company.owner_name, username: company.owner_username },
+      employeeCount,
       sites,
     });
   }
@@ -232,7 +287,7 @@ export function companiesPage(db, { scope, viewerId }) {
   const unassigned = projectRows
     .filter((project) => !project.company_id)
     .filter((project) => !mine || project.owner_id === viewerId)
-    .map(siteOf);
+    .map((project) => siteOf(project, workersByProject));
 
   return {
     scope,
@@ -241,6 +296,8 @@ export function companiesPage(db, { scope, viewerId }) {
     allCompanies: companyRows.map((company) => ({ id: company.id, name: company.name })),
     companies,
     unassigned,
+    employees: visibleWorkers.map(mapWorker),
+    employeeCount: visibleWorkers.length,
   };
 }
 
@@ -297,4 +354,43 @@ export function assignProjectFromBody(db, employee, projectId, body) {
 export function setProjectOwnerFromBody(db, employee, projectId, body) {
   const input = pick(body, ["ownerId"]);
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
+}
+
+function hourlyRateFromBody(value) {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
+      fail(400, "Pay rate must be a dollar amount greater than 0 and at most 500.");
+    }
+    value = Number(trimmed);
+  }
+  try {
+    return assertHourlyRate(value);
+  } catch (error) {
+    fail(400, error.message);
+  }
+}
+
+export async function createEmployeeFromBody(db, employee, body) {
+  const input = pick(body, ["name", "username", "pin", "projectId", "hourlyRate"]);
+  if (typeof input.name !== "string" || !input.name.trim()) fail(400, "Name is required.");
+  if (typeof input.username !== "string" || !input.username.trim()) fail(400, "Username is required.");
+  if (typeof input.pin !== "string" || !input.pin) fail(400, "PIN is required.");
+  if (typeof input.projectId !== "string" || !input.projectId.trim()) fail(400, "Job site is required.");
+  const hourlyRate = hourlyRateFromBody(input.hourlyRate);
+  try {
+    return await createEmployee(db, {
+      username: input.username,
+      name: input.name,
+      pin: input.pin,
+      role: "employee",
+      actor: adminActor(employee),
+      projectId: input.projectId.trim(),
+      hourlyRate,
+      effectiveDate: chicagoDate(new Date()),
+    });
+  } catch (error) {
+    if (error.status) throw error;
+    fail(400, error.message);
+  }
 }

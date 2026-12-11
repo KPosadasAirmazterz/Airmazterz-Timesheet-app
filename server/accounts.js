@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { recordAdminAudit } from "./audit.js";
+import { isValidISODate } from "./time.js";
 
 export const BCRYPT_COST = 12;
 
@@ -69,23 +70,75 @@ function assertAdminId(db, ownerId) {
   return row.id;
 }
 
-export async function createEmployee(db, { username, name, pin, role = "employee", actor } = {}) {
+export function assertHourlyRate(hourlyRate) {
+  if (typeof hourlyRate !== "number" || !Number.isFinite(hourlyRate)) {
+    throw new Error("Pay rate must be a dollar amount greater than 0 and at most 500.");
+  }
+  const cents = Math.round(hourlyRate * 100);
+  if (Math.abs(hourlyRate * 100 - cents) > 1e-6) {
+    throw new Error("Pay rate can have at most two decimal places.");
+  }
+  if (cents <= 0 || cents > 50000) {
+    throw new Error("Pay rate must be a dollar amount greater than 0 and at most 500.");
+  }
+  return cents / 100;
+}
+
+function resolveAssignment(db, { role, projectId, hourlyRate, effectiveDate }) {
+  if (projectId == null && hourlyRate == null && effectiveDate == null) return null;
+  if (role !== "employee") throw new Error("Only a worker can be assigned a job site and pay rate.");
+  if (typeof projectId !== "string" || !projectId.trim()) throw new Error("Job site is required.");
+  if (!isValidISODate(effectiveDate)) throw new Error("Effective date must be YYYY-MM-DD.");
+  const rate = assertHourlyRate(hourlyRate);
+  const project = db
+    .prepare(
+      `SELECT p.id, p.name, p.active, p.company_id, c.name AS company_name
+       FROM projects p
+       LEFT JOIN companies c ON c.id = p.company_id
+       WHERE p.id = ?`,
+    )
+    .get(projectId.trim());
+  if (!project || project.active !== 1) throw new Error("Job site must be an active project.");
+  return {
+    projectId: project.id,
+    projectName: project.name,
+    companyId: project.company_id ?? null,
+    companyName: project.company_name ?? null,
+    hourlyRate: rate,
+    effectiveDate,
+  };
+}
+
+export async function createEmployee(db, { username, name, pin, role = "employee", actor, projectId = null, hourlyRate = null, effectiveDate = null } = {}) {
   const normalized = normalizeUsername(username);
   assertUsername(normalized);
   if (role !== "employee" && role !== "admin") throw new Error("Role must be employee or admin.");
   assertCredential(role, pin);
   const displayName = cleanName(name, "Name");
+  const assignment = resolveAssignment(db, { role, projectId, hourlyRate, effectiveDate });
   const existing = db.prepare("SELECT id FROM employees WHERE username = ?").get(normalized);
   if (existing) throw new Error(`Username ${normalized} already exists.`);
   const passwordHash = await bcrypt.hash(pin, BCRYPT_COST);
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   const after = { id, username: normalized, name: displayName, role, active: true };
+  if (assignment) {
+    after.jobSite = assignment.projectName;
+    after.companyName = assignment.companyName || "Unassigned";
+    after.hourlyRate = assignment.hourlyRate;
+    after.effectiveDate = assignment.effectiveDate;
+  }
   db.transaction(() => {
     db.prepare(
       `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at)
        VALUES (?, ?, ?, ?, ?, 1, ?)`,
     ).run(id, normalized, displayName, passwordHash, role, createdAt);
+    if (assignment) {
+      db.prepare("UPDATE employees SET project_id = ? WHERE id = ?").run(assignment.projectId, id);
+      db.prepare(
+        "INSERT INTO pay_rates (id, employee_id, hourly_rate, effective_date, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(crypto.randomUUID(), id, assignment.hourlyRate, assignment.effectiveDate, createdAt);
+    }
     if (actor) {
       recordAdminAudit(db, {
         actor,
@@ -97,7 +150,17 @@ export async function createEmployee(db, { username, name, pin, role = "employee
       });
     }
   })();
-  return { id, username: normalized, name: displayName, role };
+  const created = { id, username: normalized, name: displayName, role };
+  if (!assignment) return created;
+  return {
+    ...created,
+    projectId: assignment.projectId,
+    projectName: assignment.projectName,
+    companyId: assignment.companyId,
+    companyName: assignment.companyName,
+    hourlyRate: assignment.hourlyRate,
+    effectiveDate: assignment.effectiveDate,
+  };
 }
 
 export function createProject(db, { name, ownerId = null, companyId = null, actor } = {}) {
