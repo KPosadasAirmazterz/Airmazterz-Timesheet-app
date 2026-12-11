@@ -19,6 +19,7 @@ const names = {
 test("activity labels are plain English and unknown actions still read as words", () => {
   assert.equal(actionLabel("company.create"), "Created company");
   assert.equal(actionLabel("company.update"), "Edited company");
+  assert.equal(actionLabel("company.attachment"), "Uploaded file");
   assert.equal(actionLabel("project.assign"), "Moved job site");
   assert.equal(actionLabel("project.move"), "Moved job site");
   assert.equal(actionLabel("company.set_owner"), "Changed owner");
@@ -113,6 +114,29 @@ test("activity text shows only changed fields and resolves owner and company nam
   ]);
   assert.equal(created.join(" ").includes("246810"), false);
   assert.equal(created.join(" ").includes("$2b$"), false);
+
+  const uploaded = activityChanges(
+    {
+      before: null,
+      after: {
+        name: "ZZ Test Co",
+        filename: "signed proposal.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 42,
+        uploadedBy: "Test Admin (test.admin)",
+        attachmentId: "att-1",
+      },
+    },
+    names,
+  );
+  assert.deepEqual(uploaded, [
+    "Name: ZZ Test Co",
+    "File: signed proposal.pdf",
+    "Type: application/pdf",
+    "Size: 42",
+    "Uploaded by: Test Admin (test.admin)",
+    "Attachment: att-1",
+  ]);
 
   const removed = activityChanges(
     {

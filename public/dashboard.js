@@ -17,6 +17,7 @@ const panels = {
 };
 
 const TABS = ["out", "companies", "activity", "password"];
+const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -95,6 +96,69 @@ async function api(path, { method = "GET", body } = {}) {
   }
   if (!response.ok) throw new Error(data.error || "Request failed.");
   return data;
+}
+
+function filenameFromDisposition(header, fallback) {
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header || "");
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      return fallback || "document";
+    }
+  }
+  const plain = /filename="([^"]*)"/i.exec(header || "");
+  return (plain && plain[1]) || fallback || "document";
+}
+
+async function uploadAttachment(companyId, file) {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch(`/api/admin/companies/${companyId}/attachments`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${state.token}` },
+    body,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error(data.error || "Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) throw new Error(data.error || "Could not upload that file.");
+  return data;
+}
+
+async function fetchAttachment(companyId, attachmentId, fallbackName) {
+  const response = await fetch(`/api/admin/companies/${companyId}/attachments/${attachmentId}`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error("Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Could not open that file.");
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackName),
+  };
+}
+
+function saveBlob(file) {
+  const url = URL.createObjectURL(file.blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 async function guard(work) {
@@ -221,6 +285,46 @@ function renderSite(site, companyId, payload) {
   return block;
 }
 
+function renderAttachments(company) {
+  const block = el("div", "attachments");
+  block.append(el("h3", null, "Documents"));
+  const form = el("form", "attachment-form");
+  form.dataset.companyId = company.id;
+  const input = document.createElement("input");
+  input.type = "file";
+  input.name = "file";
+  input.accept = FILE_ACCEPT;
+  input.required = true;
+  const upload = el("button", "primary-dark", "Upload");
+  upload.type = "submit";
+  form.append(field("Attach a file", input), upload);
+  block.append(el("p", "hint", "PDF, images, Word, or Excel. 15 MB maximum."));
+  block.append(form);
+  const files = company.attachments || [];
+  if (files.length === 0) block.append(el("p", "hint attachment-empty", "No files yet."));
+  for (const file of files) {
+    const row = el("div", "attachment-row");
+    row.dataset.attachmentId = file.id;
+    row.append(el("p", "detail attachment-name", file.filename));
+    row.append(el("p", "hint", `${file.centralTime} · ${file.uploadedBy}`));
+    const actions = el("div", "attachment-actions");
+    const open = el("button", "ghost", "Open");
+    open.type = "button";
+    open.dataset.openAttachment = file.id;
+    open.dataset.companyId = company.id;
+    open.dataset.filename = file.filename;
+    const download = el("button", "ghost", "Download");
+    download.type = "button";
+    download.dataset.downloadAttachment = file.id;
+    download.dataset.companyId = company.id;
+    download.dataset.filename = file.filename;
+    actions.append(open, download);
+    row.append(actions);
+    block.append(row);
+  }
+  return block;
+}
+
 function renderCompanyCard(company, payload) {
   const card = el("article", "card company-card");
   card.dataset.companyId = company.id;
@@ -248,6 +352,7 @@ function renderCompanyCard(company, payload) {
   ownerButton.dataset.saveCompanyOwner = company.id;
   ownerPair.append(field("Change owner", ownerSelect), ownerButton);
   view.append(ownerPair);
+  view.append(renderAttachments(company));
 
   if (company.sites.length === 0) view.append(el("p", "hint", "No job sites yet."));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
@@ -557,6 +662,26 @@ function bind() {
   panels.companies.addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target;
+    if (form.classList.contains("attachment-form")) {
+      const input = form.querySelector('input[type="file"]');
+      const submit = form.querySelector('button[type="submit"]');
+      guard(async () => {
+        const chosen = input.files && input.files[0];
+        if (!chosen) {
+          setError("Choose a file to upload.");
+          return;
+        }
+        submit.disabled = true;
+        try {
+          const saved = await uploadAttachment(form.dataset.companyId, chosen);
+          await loadCompanies();
+          setStatus(`Uploaded ${saved.filename}.`);
+        } finally {
+          if (submit.isConnected) submit.disabled = false;
+        }
+      });
+      return;
+    }
     guard(async () => {
       if (form.id === "create-company") {
         const data = formData(form);
@@ -608,6 +733,32 @@ function bind() {
   panels.companies.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.openAttachment || button.dataset.downloadAttachment) {
+      if (state.busy) return;
+      const companyId = button.dataset.companyId;
+      const attachmentId = button.dataset.openAttachment || button.dataset.downloadAttachment;
+      const opening = Boolean(button.dataset.openAttachment);
+      const popup = opening ? window.open("about:blank", "_blank") : null;
+      guard(async () => {
+        try {
+          const file = await fetchAttachment(companyId, attachmentId, button.dataset.filename);
+          if (opening && popup && !popup.closed) {
+            const url = URL.createObjectURL(file.blob);
+            popup.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+            setStatus(`Opened ${file.filename}.`);
+            return;
+          }
+          if (popup && !popup.closed) popup.close();
+          saveBlob(file);
+          setStatus(`Downloaded ${file.filename}.`);
+        } catch (error) {
+          if (popup && !popup.closed) popup.close();
+          throw error;
+        }
+      });
+      return;
+    }
     const card = button.closest("[data-company-id], [data-company-name]");
     if (button.dataset.edit && card) {
       card.querySelector(".company-view").hidden = true;

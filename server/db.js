@@ -158,6 +158,20 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS companies_owner ON companies (owner_id);
 
+    CREATE TABLE IF NOT EXISTS company_attachments (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      stored_name TEXT NOT NULL UNIQUE,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      uploaded_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS company_attachments_company ON company_attachments (company_id, uploaded_at);
+
     CREATE TABLE IF NOT EXISTS admin_audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at TEXT NOT NULL,
