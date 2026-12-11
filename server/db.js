@@ -204,6 +204,21 @@ function migrate(db) {
     BEGIN
       SELECT RAISE(ABORT, 'worker_notes is append-only');
     END;
+
+    CREATE TABLE IF NOT EXISTS worker_documents (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      document_type TEXT NOT NULL CHECK (document_type IN ('drivers_license', 'other_id', 'certification', 'other')),
+      stored_name TEXT NOT NULL UNIQUE,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      uploaded_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS worker_documents_employee ON worker_documents (employee_id, uploaded_at);
   `);
   ensureColumn(db, "punches", "original_clock_in_at", "TEXT");
   ensureColumn(db, "punches", "original_clock_out_at", "TEXT");

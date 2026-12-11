@@ -8,6 +8,7 @@ const ACTION_LABELS = {
   "project.set_owner": "Changed owner",
   "employee.create": "Added worker",
   "employee.note": "Added note",
+  "employee.document": "Uploaded document",
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",
   "employee.delete": "Deleted worker",
@@ -30,6 +31,12 @@ const FIELD_LABELS = {
   hourlyRate: "Pay rate",
   effectiveDate: "Effective date",
   note: "Note",
+  documentType: "Document type",
+  filename: "File",
+  contentType: "Type",
+  sizeBytes: "Size",
+  uploadedBy: "Uploaded by",
+  documentId: "Document",
 };
 
 const FIELD_ORDER = [
@@ -46,6 +53,12 @@ const FIELD_ORDER = [
   "hourlyRate",
   "effectiveDate",
   "note",
+  "documentType",
+  "filename",
+  "contentType",
+  "sizeBytes",
+  "uploadedBy",
+  "documentId",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);

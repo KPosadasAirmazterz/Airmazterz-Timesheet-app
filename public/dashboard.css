@@ -319,6 +319,25 @@ body {
   margin: 6px 0;
 }
 
+.document-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.document-row .detail {
+  margin-bottom: 0;
+}
+
+.document-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.document-actions button {
+  flex: 1;
+}
+
 .audit-action .text-button,
 .worker h3 .text-button {
   min-height: 44px;

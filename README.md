@@ -19,11 +19,12 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 |---|---|
 | `PORT` | HTTP port. Default `3000`. |
 | `DB_PATH` | SQLite file. Default `data/airmazterz.sqlite` (not committed). |
+| `UPLOAD_DIR` | Worker ID and document files. Default is an `uploads` folder next to the SQLite file (`data/uploads` locally). A database at `/data/airmazterz.sqlite` keeps files in `/data/uploads` on that same disk. |
 | `APP_ORIGIN` | Comma-separated browser origins allowed to call the API. When unset, only the site serving the app is allowed. |
 | `TRUST_PROXY` | Set to `1` only behind a reverse proxy you control, so lockouts use the crew member's address instead of the proxy. |
 | `AIRMAZTERZ_PIN` | PIN for `create-employee` when you would rather not put it on the command line. |
 
-`data/` is gitignored. Do not commit the database: it holds password hashes, session records, and GPS coordinates.
+`data/` is gitignored. Do not commit the database or uploaded documents. The database holds password hashes, session records, and GPS coordinates.
 
 ## Create employees and projects
 
@@ -68,6 +69,8 @@ A logged-in admin can open `/admin`. Everyone else is sent back to the crew page
 
 Mine is the default and shows companies and job sites owned by the signed-in admin. All shows every company. Ownership is for organizing that list. It does not hide data from other admins, and every admin can change any company or job site.
 
+A worker's uploaded IDs and documents appear on that worker's Worker Profile, with the document type, the Central Time upload time, and View and Download. Only an admin can open them from there. Each upload is written to the activity log. Files use a server-generated name in `UPLOAD_DIR`, outside the public site. PDF, images, Word, and Excel are allowed, up to 15 MB, checked by content type, extension, and file signature. There is no delete.
+
 Do not reuse example PINs for a real crew.
 
 ## What the crew sees
@@ -77,6 +80,7 @@ Do not reuse example PINs for a real crew.
 3. Clock in and clock out. Each one asks for GPS and saves the result with that punch.
 4. Review Monday–Sunday hours, regular time, overtime, and the total. Those numbers are calculated on the server from closed punches.
 5. Add optional notes, type the foreman's signature, and submit.
+6. Open **My documents**, choose a type (Driver's license / State ID, Other ID, Certification / License, or Other), and add an ID or other document. On a phone, the file control can open the camera and can also pick a photo or PDF. The file is stored on that worker's file. A worker sees only their own documents.
 
 Hours land on the Central Time day of the clock-in, including when a shift crosses midnight. Overtime is the time after 40 hours for that person across every project in the Monday–Sunday week. Punches are counted in clock-in order, so hours after the 40th hour are overtime on whichever project those punches belong to. A punch that crosses 40 hours is split. Each timesheet still shows only that project's hours, with that project's share of the weekly regular and overtime. An open punch is not included until clock-out. Submitting the same employee, week, and project twice is rejected.
 
@@ -89,7 +93,7 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/documents` requires a crew session and always uses that session's worker. An admin session on those routes is 403. `/api/admin/week`, `/api/admin/password`, `/api/admin/employees/:id/documents/:documentId`, and the other `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry. Document bytes are not included in those errors.
 - Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.

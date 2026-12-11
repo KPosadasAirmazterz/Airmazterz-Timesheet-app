@@ -1,5 +1,6 @@
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
 import { assertHourlyRate, createEmployee } from "./accounts.js";
+import { listWorkerDocuments } from "./documents.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
 
 const NOTE_MAX = 2000;
@@ -204,6 +205,7 @@ export function workerProfile(db, employeeId) {
     ...mapWorker(row, new Map([[row.id, jobs.length]])),
     jobs,
     notes: notesFor(db, row.id),
+    documents: listWorkerDocuments(db, row.id),
   };
 }
 
