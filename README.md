@@ -1,6 +1,6 @@
 # Airmazterz Weekly Timesheet
 
-Phone-first weekly timesheet for Airmazterz field crews. This is phase one: crew sign-in, clock in and clock out with GPS, and submitting one employee's week. There is no admin screen, no deployment, and no connection to the old app at `https://airmazterz-timesheet.pplx.app/`.
+Phone-first weekly timesheet for Airmazterz field crews. This is phase one: crew sign-in, clock in and clock out with GPS, and submitting one employee's week. There is no connection to the old app at `https://airmazterz-timesheet.pplx.app/`. Admins review a week on the main page and open `/admin` for who is clocked in, companies, and the activity log.
 
 A fresh database has no employees and no projects. Create them with the local command below before anyone can log in.
 
@@ -29,21 +29,43 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 
 ```bash
 node server/cli.js create-employee --username jordan.lee --name "Jordan Lee" --pin 246810
-node server/cli.js create-project --name "Warehouse"
+node server/cli.js create-admin --username office.admin --name "Office Admin" --password "correct-horse"
+node server/cli.js create-company --name "North Client" --owner office.admin --contact "Pat Lee" --phone "214-555-0100" --city Dallas --address "100 Main St"
+node server/cli.js create-project --name "Warehouse" --owner office.admin --company "North Client"
 node server/cli.js list-employees
 node server/cli.js list-projects
+node server/cli.js list-companies
 node server/cli.js login-attempts
 ```
 
 Employee PINs are 6 to 8 digits. They are stored with bcrypt (cost 12). The command does not print the PIN back.
 
-An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen.
+An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen or `/admin`.
+
+Other commands: `deactivate-employee`, `delete-employee`, `delete-project`, `update-company`, `assign-project`, `set-company-owner`, `set-project-owner`, `admin-audit`, and `--help`. Deactivate cancels that person's sessions. `delete-employee` and `delete-project` do the same kind of retirement: the person or job site becomes inactive, and every punch and signed timesheet stays. An inactive job site leaves the crew project list and remains in the admin history.
+
+New projects need `--owner` (an admin username). `--company` is optional. Existing projects have no company until you assign one; the dashboard lists those under Unassigned.
 
 ```bash
-node server/cli.js create-admin --username office.admin --name "Office Admin" --password "correct-horse"
+node server/cli.js assign-project --project "Warehouse" --company "North Client"
+node server/cli.js assign-project --project "Warehouse" --company Unassigned
+node server/cli.js set-project-owner --project "Warehouse" --owner office.admin
+node server/cli.js set-company-owner --company "North Client" --owner office.admin
+node server/cli.js update-company --name "North Client" --city "Fort Worth" --phone "214-555-0199"
+node server/cli.js admin-audit --limit 50
 ```
 
-Other commands: `deactivate-employee`, `delete-employee`, `delete-project`, and `--help`. Deactivate cancels that person's sessions. Delete removes their punches, timesheets, sessions, and login history. Delete project also removes punches and timesheets for that project. Use delete for mistakes and test data, not for someone who has already worked.
+Company names are unique ignoring case. `Unassigned` is reserved. Deactivating someone does not remove companies they own. These writes, including the older employee and project commands, are recorded in an append-only admin activity log.
+
+## Admin dashboard
+
+A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has three tabs:
+
+- **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
+- **Companies** — create and edit companies, move job sites, and reassign the owning admin.
+- **Activity** — the append-only log, newest first.
+
+Mine is the default and shows companies and job sites owned by the signed-in admin. All shows every company. Ownership is for organizing that list. It does not hide data from other admins, and every admin can change any company or job site.
 
 Do not reuse example PINs for a real crew.
 
@@ -66,7 +88,7 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week` requires an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week` and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
 - Five wrong attempts lock that username and that client address for 15 minutes. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
