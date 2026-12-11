@@ -311,7 +311,47 @@ function renderCompanyCard(company, payload) {
   return card;
 }
 
-function renderCompanies(payload) {
+function renderAssignments(assignments) {
+  const card = el("section", "card span-2");
+  card.id = "crew-assignment";
+  card.append(el("h2", null, "Crew assignment"));
+  card.append(el("p", "hint", "Each worker has one project and one foreman."));
+  if (!assignments.workers.length) {
+    card.append(el("p", "empty-copy", "No workers yet."));
+    return card;
+  }
+  for (const worker of assignments.workers) {
+    const block = el("div", "site");
+    block.dataset.workerId = worker.id;
+    block.dataset.workerName = worker.name;
+    block.append(el("h3", null, `${worker.name} (${worker.username})`));
+    const choices = assignments.projects.map((project) => ({ value: project.id, label: project.name }));
+    if (worker.projectId && !choices.some((choice) => choice.value === worker.projectId)) {
+      choices.unshift({
+        value: worker.projectId,
+        label: worker.projectName ? `${worker.projectName} (inactive)` : "Inactive project",
+      });
+    }
+    const projectSelect = selectEl([{ value: "", label: "No project" }, ...choices], worker.projectId || "");
+    projectSelect.className = "assign-project";
+    const foreman = document.createElement("input");
+    foreman.className = "assign-foreman";
+    foreman.type = "text";
+    foreman.maxLength = 80;
+    foreman.value = worker.foreman || "";
+    foreman.autocomplete = "off";
+    const button = el("button", "primary-dark", "Save");
+    button.type = "button";
+    button.dataset.saveAssignment = worker.id;
+    const pair = el("div", "dash-pair");
+    pair.append(field("Project", projectSelect), field("Foreman", foreman), button);
+    block.append(pair);
+    card.append(block);
+  }
+  return card;
+}
+
+function renderCompanies(payload, assignments) {
   panels.companies.replaceChildren();
   const intro = el(
     "p",
@@ -369,7 +409,7 @@ function renderCompanies(payload) {
     submit,
   );
   createCard.append(form);
-  columns.append(createCard);
+  columns.append(renderAssignments(assignments), createCard);
 
   if (payload.companies.length === 0 && payload.unassigned.length === 0) {
     columns.append(el("p", "empty-copy", payload.scope === "mine" ? "No companies in Mine." : "No companies yet."));
@@ -436,8 +476,11 @@ async function loadOut() {
 }
 
 async function loadCompanies() {
-  const payload = await api(`/api/admin/companies?scope=${state.scope}`);
-  renderCompanies(payload);
+  const [payload, assignments] = await Promise.all([
+    api(`/api/admin/companies?scope=${state.scope}`),
+    api("/api/admin/assignments"),
+  ]);
+  renderCompanies(payload, assignments);
 }
 
 async function loadActivity() {
@@ -645,6 +688,20 @@ function bind() {
         });
         await loadCompanies();
         setStatus("Updated the company owner.");
+      });
+      return;
+    }
+    if (button.dataset.saveAssignment) {
+      const block = button.closest("[data-worker-id]");
+      const projectId = block.querySelector(".assign-project").value || null;
+      const foreman = block.querySelector(".assign-foreman").value;
+      guard(async () => {
+        await api(`/api/admin/employees/${button.dataset.saveAssignment}/assignment`, {
+          method: "POST",
+          body: { projectId, foreman },
+        });
+        await loadCompanies();
+        setStatus(`Saved assignment for ${block.dataset.workerName}.`);
       });
       return;
     }

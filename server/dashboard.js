@@ -1,3 +1,4 @@
+import { setWorkerAssignment } from "./accounts.js";
 import { adminActor, listAdminAudit } from "./audit.js";
 import {
   assignProject,
@@ -297,4 +298,42 @@ export function assignProjectFromBody(db, employee, projectId, body) {
 export function setProjectOwnerFromBody(db, employee, projectId, body) {
   const input = pick(body, ["ownerId"]);
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
+}
+
+export function assignmentPage(db) {
+  const workers = db
+    .prepare(
+      `SELECT e.id, e.username, e.display_name AS name, e.assigned_project_id AS project_id,
+              e.assigned_foreman AS foreman, p.name AS project_name, p.active AS project_active
+       FROM employees e
+       LEFT JOIN projects p ON p.id = e.assigned_project_id
+       WHERE e.role = 'employee' AND e.active = 1
+       ORDER BY e.display_name COLLATE NOCASE, e.username`,
+    )
+    .all();
+  const projects = db
+    .prepare("SELECT id, name FROM projects WHERE active = 1 ORDER BY name COLLATE NOCASE")
+    .all();
+  return {
+    workers: workers.map((worker) => ({
+      id: worker.id,
+      username: worker.username,
+      name: worker.name,
+      projectId: worker.project_id,
+      projectName: worker.project_name,
+      projectActive: worker.project_active == null ? null : worker.project_active === 1,
+      foreman: worker.foreman || "",
+    })),
+    projects,
+  };
+}
+
+export function setWorkerAssignmentFromBody(db, employee, workerId, body) {
+  const input = pick(body, ["projectId", "foreman"]);
+  if (!Object.hasOwn(input, "projectId")) fail(400, "projectId is required.");
+  if (!Object.hasOwn(input, "foreman")) fail(400, "foreman is required.");
+  if (input.projectId != null && typeof input.projectId !== "string") {
+    fail(400, "projectId must be a project id or null.");
+  }
+  return setWorkerAssignment(db, workerId, input, adminActor(employee));
 }

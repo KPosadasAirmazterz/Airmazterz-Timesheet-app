@@ -22,10 +22,11 @@ const loginError = document.querySelector("#login-error");
 const loginSubmit = document.querySelector("#login-submit");
 const logoutButton = document.querySelector("#logout");
 const sessionName = document.querySelector("#session-name");
-const weekInput = document.querySelector("#week-ending");
 const weekHelp = document.querySelector("#week-help");
-const projectSelect = document.querySelector("#project");
-const foremanInput = document.querySelector("#foreman");
+const projectName = document.querySelector("#project-name");
+const noProject = document.querySelector("#no-project");
+const foremanName = document.querySelector("#foreman-name");
+const noForeman = document.querySelector("#no-foreman");
 const liveClock = document.querySelector("#live-clock");
 const liveDate = document.querySelector("#live-date");
 const clockStatus = document.querySelector("#clock-status");
@@ -36,6 +37,7 @@ const clockOutButton = document.querySelector("#clock-out");
 const retryGpsButton = document.querySelector("#retry-gps");
 const punchLog = document.querySelector("#punch-log");
 const dayList = document.querySelector("#day-list");
+const hourMetrics = document.querySelector("#hour-metrics");
 const regularTotal = document.querySelector("#regular-total");
 const overtimeTotal = document.querySelector("#overtime-total");
 const grandTotal = document.querySelector("#grand-total");
@@ -57,6 +59,7 @@ const state = {
 
 let cachedFix = null;
 let clockTimer = null;
+let weekGeneration = 0;
 
 function chicagoToday() {
   const fmt = new Intl.DateTimeFormat("en-US", {
@@ -249,24 +252,6 @@ function describeLocation(location) {
   return { text: `No location: ${location.reason}`, kind: "warn" };
 }
 
-function fillProjects(projects) {
-  const previous = projectSelect.value;
-  projectSelect.replaceChildren();
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = projects.length ? "Select a project" : "No projects yet";
-  projectSelect.append(placeholder);
-  for (const project of projects) {
-    const option = document.createElement("option");
-    option.value = project.id;
-    option.textContent = project.name;
-    projectSelect.append(option);
-  }
-  if (previous && projects.some((project) => project.id === previous)) {
-    projectSelect.value = previous;
-  }
-}
-
 function mapLink(latitude, longitude) {
   const link = document.createElement("a");
   const url = new URL("https://www.google.com/maps");
@@ -296,9 +281,7 @@ function renderPunches(punches) {
   if (!punches || punches.length === 0) {
     const empty = document.createElement("li");
     empty.className = "empty";
-    empty.textContent = projectSelect.value
-      ? "No punches for this project this week."
-      : "Choose a project to see this week's punches.";
+    empty.textContent = "No punches for this week.";
     punchLog.append(empty);
     return;
   }
@@ -336,17 +319,28 @@ function renderDays(days) {
 
 function updateButtons() {
   const open = Boolean(state.week?.openPunch);
-  const hasProject = Boolean(projectSelect.value);
+  const hasProject = Boolean(state.week?.projectId);
+  const hasForeman = Boolean(state.week?.foreman);
   clockInButton.disabled = state.busy || open || !hasProject;
   clockOutButton.disabled = state.busy || !open;
   retryGpsButton.disabled = state.busy;
-  submitButton.disabled = state.busy || Boolean(state.week?.submission);
+  submitButton.disabled = state.busy || Boolean(state.week?.submission) || !hasProject || !hasForeman;
+}
+
+function showAssignment(nameEl, emptyEl, value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  nameEl.hidden = !text;
+  nameEl.textContent = text;
+  emptyEl.hidden = Boolean(text);
 }
 
 function applyWeek(week) {
   state.week = week;
-  if (week.weekEnding && weekInput.value !== week.weekEnding) weekInput.value = week.weekEnding;
   weekHelp.textContent = `Monday ${formatCalendar(week.weekStart)} through Sunday ${formatCalendar(week.weekEnding)}, Central Time.`;
+  showAssignment(projectName, noProject, week.projectName);
+  showAssignment(foremanName, noForeman, week.foreman);
+  dayList.hidden = false;
+  hourMetrics.hidden = false;
   renderDays(week.days);
   regularTotal.textContent = formatHours(week.regular);
   overtimeTotal.textContent = formatHours(week.overtime);
@@ -362,7 +356,7 @@ function applyWeek(week) {
     openNote.hidden = false;
     openNote.textContent = week.openPunch.inThisWeek
       ? "These hours are added to the week when you clock out."
-      : "This open punch started outside the selected week. Clock out still saves it.";
+      : "This open punch started before this week. Clock out still saves it.";
   }
   updateButtons();
   if (state.holdBanner) return;
@@ -377,16 +371,10 @@ function applyWeek(week) {
   }
 }
 
-function weekPath() {
-  const params = new URLSearchParams();
-  if (weekInput.value && isValidISODate(weekInput.value)) params.set("weekEnding", weekInput.value);
-  if (projectSelect.value) params.set("projectId", projectSelect.value);
-  const query = params.toString();
-  return query ? `/api/week?${query}` : "/api/week";
-}
-
 async function refreshWeek() {
-  const week = await api(weekPath());
+  const generation = ++weekGeneration;
+  const week = await api("/api/week");
+  if (generation !== weekGeneration) return;
   applyWeek(week);
 }
 
@@ -450,8 +438,6 @@ async function loadWorkspace() {
     await loadAdminWeek();
     return;
   }
-  const projectPayload = await api("/api/projects");
-  fillProjects(projectPayload.projects || []);
   await refreshWeek();
 }
 
@@ -507,8 +493,8 @@ async function onLogout() {
 
 async function onClock(action) {
   if (state.busy) return;
-  if (action === "in" && !projectSelect.value) {
-    setBanner("failure", "Clock in failed", "Choose a project before clocking in.");
+  if (action === "in" && !state.week?.projectId) {
+    setBanner("failure", "Clock in failed", "No project assigned yet. Contact the office.");
     return;
   }
   state.busy = true;
@@ -519,15 +505,14 @@ async function onClock(action) {
     setLocationText(described.text, described.kind);
     const result = await api("/api/clock", {
       method: "POST",
-      body: {
-        action,
-        projectId: projectSelect.value,
-        weekEnding: weekInput.value,
-        location,
-      },
+      body: { action, location },
     });
-    if (result.week) applyWeek(result.week);
-    else await refreshWeek();
+    if (result.week) {
+      weekGeneration += 1;
+      applyWeek(result.week);
+    } else {
+      await refreshWeek();
+    }
     const saved =
       location.status === "captured"
         ? `Location saved (${formatFix(location)}).`
@@ -558,19 +543,13 @@ async function onRetryGps() {
 }
 
 function validateTimesheet() {
-  if (!weekInput.value) return "Week ending is required.";
-  if (!isSunday(weekInput.value)) return "Week ending must be the Sunday that ends the week.";
-  if (!projectSelect.value) return "Choose a project.";
-  if (!foremanInput.value.trim()) return "Foreman is required.";
+  if (!state.week?.projectId) return "No project assigned yet. Contact the office.";
+  if (!state.week?.foreman) return "No foreman assigned yet. Contact the office.";
   if (!signatureInput.value.trim()) return "Signature is required.";
   if (!state.week || Number(state.week.total) <= 0) {
     return "This week has no hours for that project. Clock in and out before submitting.";
   }
   return "";
-}
-
-function isSunday(iso) {
-  return snapToSunday(iso) === iso;
 }
 
 async function onSubmit(event) {
@@ -586,9 +565,6 @@ async function onSubmit(event) {
     const result = await api("/api/timesheets", {
       method: "POST",
       body: {
-        weekEnding: weekInput.value,
-        projectId: projectSelect.value,
-        foreman: foremanInput.value,
         notes: notesInput.value,
         signature: signatureInput.value,
         signatureDate: signatureDateInput.value,
@@ -627,24 +603,10 @@ async function onSubmit(event) {
   }
 }
 
-async function onWeekChange() {
-  if (weekInput.value && isValidISODate(weekInput.value)) {
-    const snapped = snapToSunday(weekInput.value);
-    if (snapped && snapped !== weekInput.value) weekInput.value = snapped;
-  }
-  try {
-    await refreshWeek();
-  } catch (error) {
-    if (error.status !== 401) setBanner("failure", "Could not load this week", error.message);
-  }
-}
-
 loginForm.addEventListener("submit", onLogin);
 logoutButton.addEventListener("click", onLogout);
 adminLogoutButton.addEventListener("click", onLogout);
 adminWeekInput.addEventListener("change", onAdminWeekChange);
-weekInput.addEventListener("change", onWeekChange);
-projectSelect.addEventListener("change", onWeekChange);
 clockInButton.addEventListener("click", () => onClock("in"));
 clockOutButton.addEventListener("click", () => onClock("out"));
 retryGpsButton.addEventListener("click", onRetryGps);

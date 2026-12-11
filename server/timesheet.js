@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
 import { normalizeLocation } from "./location.js";
-import { addDays, chicagoDate, isSunday, isValidISODate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, isValidISODate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -79,10 +79,37 @@ function inThisWeek(row, weekStart, weekEnding) {
   return date >= weekStart && date <= weekEnding;
 }
 
-export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
-  const ending = weekEnding || weekEndingForInstant(new Date());
-  if (!isSunday(ending)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
+function cleanForeman(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  return cleaned || null;
+}
+
+/** The worker's own assignment. Client week, project, and foreman values are never read. */
+export function workerAssignment(db, employeeId) {
+  const row = db
+    .prepare(
+      `SELECT e.assigned_project_id AS project_id,
+              e.assigned_foreman AS foreman,
+              p.name AS project_name,
+              p.active AS project_active
+       FROM employees e
+       LEFT JOIN projects p ON p.id = e.assigned_project_id
+       WHERE e.id = ?`,
+    )
+    .get(employeeId);
+  const project =
+    row?.project_id && row.project_name && row.project_active === 1
+      ? { id: row.project_id, name: row.project_name }
+      : null;
+  return { project, foreman: cleanForeman(row?.foreman) };
+}
+
+export function weekPayload(db, employeeId) {
+  const ending = weekEndingForInstant(new Date());
   const weekStart = weekStartMonday(ending);
+  const assignment = workerAssignment(db, employeeId);
+  const project = assignment.project;
   const openRow = openPunchRow(db, employeeId);
   const openPunch = openRow
     ? { ...mapPunch(openRow), inThisWeek: inThisWeek(openRow, weekStart, ending) }
@@ -92,7 +119,9 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
     weekEnding: ending,
     weekStart,
     timeZone: "America/Chicago",
-    projectId: null,
+    projectId: project?.id ?? null,
+    projectName: project?.name ?? null,
+    foreman: assignment.foreman,
     days: emptyDays(weekStart),
     regular: 0,
     overtime: 0,
@@ -102,10 +131,7 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
     submission: null,
   };
 
-  if (!projectId) return base;
-
-  const project = db.prepare("SELECT id, name, active FROM projects WHERE id = ?").get(projectId);
-  if (!project) throw httpError(400, "Choose a project.");
+  if (!project) return base;
 
   // Wide UTC bounds, then Central Time dates decide what is actually in the week.
   const rangeStart = `${addDays(ending, -8)}T00:00:00.000Z`;
@@ -167,9 +193,8 @@ export function clock(db, employee, body) {
 
     if (action === "in") {
       if (open) throw httpError(400, "You are already clocked in.");
-      const projectId = typeof body?.projectId === "string" ? body.projectId : "";
-      const project = db.prepare("SELECT id FROM projects WHERE id = ? AND active = 1").get(projectId);
-      if (!project) throw httpError(400, "Choose a project before clocking in.");
+      const project = workerAssignment(db, employee.id).project;
+      if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       db.prepare(
@@ -224,12 +249,12 @@ export function clock(db, employee, body) {
 }
 
 export function submitTimesheet(db, employee, body) {
-  const weekEnding = body?.weekEnding;
-  if (!isSunday(weekEnding)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
-  const projectId = typeof body?.projectId === "string" ? body.projectId : "";
-  const project = db.prepare("SELECT id, name, active FROM projects WHERE id = ?").get(projectId);
-  if (!project || project.active !== 1) throw httpError(400, "Choose a project.");
-  const foreman = cleanRequired(body?.foreman, "Foreman", 80);
+  const weekEnding = weekEndingForInstant(new Date());
+  const assignment = workerAssignment(db, employee.id);
+  const project = assignment.project;
+  if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
+  const foreman = assignment.foreman;
+  if (!foreman) throw httpError(400, "No foreman assigned yet. Contact the office.");
   const signature = cleanRequired(body?.signature, "Signature", 80);
   let notes = "";
   if (body?.notes != null && body.notes !== "") {

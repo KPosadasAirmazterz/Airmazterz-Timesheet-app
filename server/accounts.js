@@ -100,6 +100,79 @@ export async function createEmployee(db, { username, name, pin, role = "employee
   return { id, username: normalized, name: displayName, role };
 }
 
+function httpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function cleanAssignedForeman(value) {
+  if (typeof value !== "string") throw httpError(400, "Foreman must be text.");
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (cleaned.length > 80) throw httpError(400, "Foreman must be 80 characters or fewer.");
+  return cleaned || null;
+}
+
+export function setWorkerAssignment(db, workerId, { projectId, foreman }, actor) {
+  const employee = db
+    .prepare(
+      `SELECT id, username, display_name, role, active, assigned_project_id, assigned_foreman
+       FROM employees WHERE id = ?`,
+    )
+    .get(workerId);
+  if (!employee || employee.role !== "employee" || employee.active !== 1) {
+    throw httpError(404, "Worker not found.");
+  }
+
+  let nextProject = null;
+  if (projectId != null && projectId !== "") {
+    if (typeof projectId !== "string") throw httpError(400, "projectId must be a project id or null.");
+    nextProject = db.prepare("SELECT id, name, active FROM projects WHERE id = ?").get(projectId);
+    if (!nextProject || nextProject.active !== 1) throw httpError(400, "Choose an active project.");
+  }
+  const nextForeman = cleanAssignedForeman(foreman);
+
+  const beforeProject = employee.assigned_project_id
+    ? db.prepare("SELECT id, name FROM projects WHERE id = ?").get(employee.assigned_project_id)
+    : null;
+  const before = {
+    id: employee.id,
+    name: employee.display_name,
+    username: employee.username,
+    projectName: beforeProject?.name ?? null,
+    foreman: cleanForemanOrNull(employee.assigned_foreman),
+  };
+  const after = {
+    ...before,
+    projectName: nextProject?.name ?? null,
+    foreman: nextForeman,
+  };
+  if (JSON.stringify(before) === JSON.stringify(after)) return after;
+
+  db.transaction(() => {
+    db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(
+      nextProject?.id ?? null,
+      nextForeman,
+      employee.id,
+    );
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "employee.assign",
+      targetType: "employee",
+      targetId: employee.id,
+      before,
+      after,
+    });
+  })();
+  return after;
+}
+
+function cleanForemanOrNull(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  return cleaned || null;
+}
+
 export function createProject(db, { name, ownerId = null, companyId = null, actor } = {}) {
   const cleaned = cleanName(name, "Project name");
   const existing = db.prepare("SELECT id FROM projects WHERE name = ?").get(cleaned);

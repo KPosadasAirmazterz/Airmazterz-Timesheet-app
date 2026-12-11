@@ -6,6 +6,7 @@ import { handleAgentCommand } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
   activityFeed,
+  assignmentPage,
   assignProjectFromBody,
   companiesPage,
   createCompanyFromBody,
@@ -13,9 +14,10 @@ import {
   readScope,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
+  setWorkerAssignmentFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
-import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
+import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -121,6 +123,11 @@ export function createApp(db, options = {}) {
   });
 
   app.get("/api/projects", requireSession, (req, res) => {
+    if (req.employee.role !== "admin") {
+      const project = workerAssignment(db, req.employee.id).project;
+      res.json({ projects: project ? [{ id: project.id, name: project.name }] : [] });
+      return;
+    }
     const projects = db
       .prepare("SELECT id, name FROM projects WHERE active = 1 ORDER BY name COLLATE NOCASE")
       .all();
@@ -129,9 +136,7 @@ export function createApp(db, options = {}) {
 
   app.get("/api/week", requireSession, (req, res, next) => {
     try {
-      const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
-      const projectId = typeof req.query.projectId === "string" && req.query.projectId ? req.query.projectId : undefined;
-      res.json(weekPayload(db, req.employee.id, { weekEnding, projectId }));
+      res.json(weekPayload(db, req.employee.id));
     } catch (error) {
       next(error);
     }
@@ -141,11 +146,8 @@ export function createApp(db, options = {}) {
     try {
       const punch = clock(db, req.employee, req.body);
       let week = null;
-      const weekEnding = typeof req.body?.weekEnding === "string" ? req.body.weekEnding : undefined;
-      const requestedProject =
-        typeof req.body?.projectId === "string" && req.body.projectId ? req.body.projectId : punch.projectId;
       try {
-        week = weekPayload(db, req.employee.id, { weekEnding, projectId: requestedProject });
+        week = weekPayload(db, req.employee.id);
       } catch {
         week = null;
       }
@@ -171,6 +173,22 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.get("/api/admin/assignments", requireAdmin, (req, res, next) => {
+    try {
+      res.json(assignmentPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/assignment", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerAssignmentFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.get("/api/admin/week", requireAdmin, (req, res, next) => {
     try {
