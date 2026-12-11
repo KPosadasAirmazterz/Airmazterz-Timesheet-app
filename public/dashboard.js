@@ -1,4 +1,7 @@
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
+import { formatMoney, invoiceFigures } from "./shared/invoice-table.js";
+import { PAYMENT_TERMS } from "./shared/payment-terms.js";
+import { isValidISODate, snapToSunday } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -25,6 +28,7 @@ const state = {
   scope: "mine",
   timer: null,
   busy: false,
+  invoiceWeek: "",
 };
 
 function el(tag, className, text) {
@@ -93,8 +97,18 @@ async function api(path, { method = "GET", body } = {}) {
     error.redirect = true;
     throw error;
   }
-  if (!response.ok) throw new Error(data.error || "Request failed.");
+  if (!response.ok) {
+    const error = new Error(data.error || "Request failed.");
+    error.issues = Array.isArray(data.issues) ? data.issues : [];
+    throw error;
+  }
   return data;
+}
+
+function errorText(error) {
+  const issues = Array.isArray(error?.issues) ? error.issues : [];
+  if (!issues.length) return error?.message || "Something went wrong.";
+  return [error.message, ...issues].join("\n");
 }
 
 async function guard(work) {
@@ -104,7 +118,7 @@ async function guard(work) {
   try {
     await work();
   } catch (error) {
-    if (!error?.redirect) setError(error.message || "Something went wrong.");
+    if (!error?.redirect) setError(errorText(error));
   } finally {
     state.busy = false;
   }
@@ -218,6 +232,23 @@ function renderSite(site, companyId, payload) {
   owner.append(field("Owner", ownerSelect), ownerButton);
 
   block.append(move, owner);
+
+  const rate = document.createElement("input");
+  rate.type = "text";
+  rate.inputMode = "decimal";
+  rate.autocomplete = "off";
+  rate.maxLength = 8;
+  rate.className = "site-bill-rate";
+  rate.value = site.billRate == null ? "" : String(site.billRate);
+  rate.placeholder = "Company rate";
+  const rateButton = el("button", "ghost", "Save rate");
+  rateButton.type = "button";
+  rateButton.dataset.saveProjectRate = site.id;
+  const ratePair = el("div", "dash-pair");
+  ratePair.append(field("Bill rate override ($/hr)", rate), rateButton);
+  block.append(ratePair);
+  block.append(el("p", "hint", "Optional. Leave blank to use the company bill rate. Invoices use this hourly rate only."));
+  if (site.needsBillRate) block.append(el("p", "rate-flag", "Set a bill rate"));
   return block;
 }
 
@@ -235,6 +266,10 @@ function renderCompanyCard(company, payload) {
   view.append(detailLine("City", company.city));
   view.append(detailLine("Address", company.address));
   view.append(detailLine("Owner", ownerText(company.owner)));
+  view.append(
+    detailLine("Bill rate", company.billRate == null ? "No bill rate" : `${formatMoney(company.billRate)} per hour`),
+  );
+  if (company.needsBillRate) view.append(el("p", "rate-flag", "Set a bill rate"));
   const edit = el("button", "ghost edit-button", "Edit");
   edit.type = "button";
   edit.dataset.edit = "1";
@@ -249,8 +284,24 @@ function renderCompanyCard(company, payload) {
   ownerPair.append(field("Change owner", ownerSelect), ownerButton);
   view.append(ownerPair);
 
+  const rate = document.createElement("input");
+  rate.type = "text";
+  rate.inputMode = "decimal";
+  rate.autocomplete = "off";
+  rate.maxLength = 8;
+  rate.className = "company-bill-rate";
+  rate.value = company.billRate == null ? "" : String(company.billRate);
+  rate.placeholder = "No bill rate";
+  const rateButton = el("button", "primary-dark", "Save rate");
+  rateButton.type = "button";
+  rateButton.dataset.saveCompanyRate = company.id;
+  const ratePair = el("div", "dash-pair");
+  ratePair.append(field("Bill rate ($/hr)", rate), rateButton);
+  view.append(ratePair);
+
   if (company.sites.length === 0) view.append(el("p", "hint", "No job sites yet."));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
+  view.append(renderInvoices(company));
 
   const form = el("form", "company-edit dash-form");
   form.hidden = true;
@@ -309,6 +360,68 @@ function renderCompanyCard(company, payload) {
 
   card.append(view, form);
   return card;
+}
+
+function renderInvoices(company) {
+  const block = el("div", "invoice-block");
+  block.append(el("h3", null, "Invoices"));
+  if (!company.invoices.length) {
+    block.append(el("p", "hint", "No invoices yet."));
+    return block;
+  }
+  for (const invoice of company.invoices) {
+    const card = el("article", "worker");
+    card.dataset.invoiceId = invoice.id;
+    card.dataset.status = invoice.status;
+    card.append(el("h3", null, `${invoice.number} · week ending ${invoice.weekEnding}`));
+    const badge = el("p", invoice.status === "paid" ? "badge" : "badge off", invoice.statusLabel);
+    if (invoice.status === "payment_submitted") badge.className = "badge warn";
+    card.append(badge);
+    if (invoice.needsBillRate) card.append(el("p", "rate-flag", "Set a bill rate"));
+    card.append(invoiceFigures(invoice));
+    card.append(el("p", "payment-terms", PAYMENT_TERMS));
+    if (invoice.payment) {
+      card.append(
+        el(
+          "p",
+          "detail",
+          `Payment notice: ${invoice.payment.methodLabel} ${formatMoney(invoice.payment.amount)} · ${invoice.payment.reference} · ${invoice.payment.date}`,
+        ),
+      );
+    }
+    const actions = el("div", "dash-actions");
+    if (invoice.status === "draft") {
+      const ready = el("button", "primary-dark", "Mark ready");
+      ready.type = "button";
+      ready.dataset.readyInvoice = invoice.id;
+      actions.append(ready);
+    }
+    if (invoice.status === "ready") {
+      const send = el("button", "primary-dark", "Send Invoice");
+      send.type = "button";
+      send.dataset.sendInvoice = invoice.id;
+      actions.append(send);
+    }
+    if (invoice.status === "payment_submitted") {
+      const confirm = el("button", "primary-dark", "Confirm received");
+      confirm.type = "button";
+      confirm.dataset.confirmInvoice = invoice.id;
+      actions.append(confirm);
+    }
+    const print = el("a", "ghost", "Printable invoice");
+    print.href = `/admin/invoices/${invoice.id}`;
+    actions.append(print);
+    card.append(actions);
+    block.append(card);
+  }
+  return block;
+}
+
+function localToday() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 function renderCompanies(payload) {
@@ -370,6 +483,28 @@ function renderCompanies(payload) {
   );
   createCard.append(form);
   columns.append(createCard);
+
+  if (!state.invoiceWeek) state.invoiceWeek = snapToSunday(localToday()) || "";
+  const invoiceCard = el("section", "card span-2");
+  invoiceCard.append(el("h2", null, "Weekly invoices"));
+  invoiceCard.append(
+    el(
+      "p",
+      "hint",
+      "Monday through Sunday, Central Time. This creates a draft for every company with hours that week. Drafts can be generated again. Ready and sent invoices stay as they are.",
+    ),
+  );
+  const week = document.createElement("input");
+  week.id = "invoice-week";
+  week.type = "date";
+  week.value = state.invoiceWeek;
+  const generate = el("button", "primary-dark", "Generate draft invoices");
+  generate.type = "button";
+  generate.id = "generate-invoices";
+  const weekPair = el("div", "dash-pair");
+  weekPair.append(field("Week ending", week), generate);
+  invoiceCard.append(weekPair);
+  columns.append(invoiceCard);
 
   if (payload.companies.length === 0 && payload.unassigned.length === 0) {
     columns.append(el("p", "empty-copy", payload.scope === "mine" ? "No companies in Mine." : "No companies yet."));
@@ -663,7 +798,85 @@ function bind() {
         await loadCompanies();
         setStatus("Updated the job site owner.");
       });
+      return;
     }
+    if (button.dataset.saveCompanyRate && card) {
+      const billRate = card.querySelector(".company-bill-rate").value;
+      guard(async () => {
+        await api(`/api/admin/companies/${button.dataset.saveCompanyRate}`, {
+          method: "POST",
+          body: { billRate },
+        });
+        await loadCompanies();
+        setStatus(billRate.trim() ? "Saved the bill rate." : "Cleared the bill rate.");
+      });
+      return;
+    }
+    if (button.dataset.saveProjectRate) {
+      const site = button.closest("[data-site-id]");
+      const billRate = site.querySelector(".site-bill-rate").value;
+      guard(async () => {
+        await api(`/api/admin/projects/${button.dataset.saveProjectRate}/bill-rate`, {
+          method: "POST",
+          body: { billRate },
+        });
+        await loadCompanies();
+        setStatus(billRate.trim() ? "Saved the job site bill rate." : "Cleared the job site bill rate.");
+      });
+      return;
+    }
+    if (button.id === "generate-invoices") {
+      const input = document.querySelector("#invoice-week");
+      const snapped = input.value && isValidISODate(input.value) ? snapToSunday(input.value) : "";
+      if (!snapped) {
+        setError("Choose the Sunday that ends the week.");
+        return;
+      }
+      input.value = snapped;
+      state.invoiceWeek = snapped;
+      guard(async () => {
+        const result = await api("/api/admin/invoices/generate", {
+          method: "POST",
+          body: { weekEnding: snapped },
+        });
+        await loadCompanies();
+        setStatus(
+          `Week ending ${result.weekEnding}: ${result.created.length} created, ${result.updated.length} updated, ${result.skipped.length} already issued.`,
+        );
+      });
+      return;
+    }
+    if (button.dataset.readyInvoice) {
+      guard(async () => {
+        const saved = await api(`/api/admin/invoices/${button.dataset.readyInvoice}/ready`, { method: "POST", body: {} });
+        await loadCompanies();
+        setStatus(`${saved.number} is Ready.`);
+      });
+      return;
+    }
+    if (button.dataset.sendInvoice) {
+      guard(async () => {
+        const saved = await api(`/api/admin/invoices/${button.dataset.sendInvoice}/send`, { method: "POST", body: {} });
+        await loadCompanies();
+        setStatus(`Sent ${saved.number} to the client portal.`);
+      });
+      return;
+    }
+    if (button.dataset.confirmInvoice) {
+      guard(async () => {
+        const saved = await api(`/api/admin/invoices/${button.dataset.confirmInvoice}/confirm`, { method: "POST", body: {} });
+        await loadCompanies();
+        setStatus(`${saved.number} is Paid.`);
+      });
+    }
+  });
+
+  panels.companies.addEventListener("change", (event) => {
+    if (event.target.id !== "invoice-week") return;
+    const snapped = snapToSunday(event.target.value);
+    if (!snapped) return;
+    event.target.value = snapped;
+    state.invoiceWeek = snapped;
   });
 }
 

@@ -6,6 +6,11 @@ const ACTION_LABELS = {
   "project.assign": "Moved job site",
   "project.move": "Moved job site",
   "project.set_owner": "Changed owner",
+  "project.set_bill_rate": "Set bill rate",
+  "invoice.generate": "Generated invoice",
+  "invoice.ready": "Marked invoice ready",
+  "invoice.send": "Sent invoice",
+  "invoice.confirm": "Confirmed payment",
   "employee.create": "Added worker",
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",
@@ -26,6 +31,11 @@ const FIELD_LABELS = {
   ownerId: "Owner",
   role: "Role",
   active: "Active",
+  billRate: "Bill rate",
+  weekEnding: "Week ending",
+  status: "Status",
+  total: "Total",
+  reference: "Reference",
 };
 
 const FIELD_ORDER = [
@@ -39,6 +49,11 @@ const FIELD_ORDER = [
   "ownerId",
   "role",
   "active",
+  "billRate",
+  "weekEnding",
+  "status",
+  "total",
+  "reference",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);
@@ -110,6 +125,12 @@ function displayValue(key, value, names) {
   if (key === "active") {
     if (value == null || value === "") return "No";
     return value === true || value === 1 || value === "yes" ? "Yes" : "No";
+  }
+  if (key === "billRate" || key === "total" || key === "amount") {
+    if (value == null || value === "") return "—";
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) return String(value);
+    return `$${amount.toFixed(2)}`;
   }
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";

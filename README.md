@@ -63,11 +63,13 @@ Company names are unique ignoring case. `Unassigned` is reserved. Deactivating s
 A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has four tabs:
 
 - **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
-- **Companies** — create and edit companies, move job sites, and reassign the owning admin.
+- **Companies** — create and edit companies, move job sites, and reassign the owning admin. Each company has an hourly bill rate, and a job site can override it. The same screen lists that company's weekly invoices.
 - **Activity Log** — the append-only log, newest first.
 - **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
 
 Mine is the default and shows companies and job sites owned by the signed-in admin. All shows every company. Ownership is for organizing that list. It does not hide data from other admins, and every admin can change any company or job site.
+
+A company bill rate is dollars per hour. A job site can set its own hourly rate; otherwise the company rate is used. There is no flat rate, and invoices never use a worker's pay rate. Overtime on an invoice is 1.5× the bill rate. Generate draft invoices for a Monday–Sunday week (the date snaps to Sunday, Central Time). A draft can be marked Ready only when the stored hours still match the punches, every timesheet for that company and week is submitted and foreman-signed, a bill rate covers every line, and the total matches a second calculation. Send Invoice is available only once the invoice is Ready. That publishes it to the company's client portal. When the client records a payment notice, the status becomes Payment submitted. Confirm received marks it Paid. The printable page uses the browser's print dialog.
 
 Do not reuse example PINs for a real crew.
 
@@ -84,7 +86,9 @@ The password follows the admin rule: at least 10 characters, including a letter.
 
 The page is one week for that company: the same Monday–Sunday week, ending Sunday, Central Time, the company's job sites, and for the chosen week the regular, overtime, and total hours on each site plus the workers who were there and their hours. The company id comes from the account. The request cannot choose a company.
 
-Client accounts are not crew and not admins. They cannot open the timesheet, the week review, or `/admin`. The page does not include pay rates, bill rates, PINs, GPS, worker notes, or other companies.
+Below the week, the company sees invoices Airmazterz has sent. Each invoice lists the worker, job site, regular hours, overtime hours, bill rate, and line total. Overtime is billed at 1.5× the bill rate. Pay records a payment notice (ACH, check, or other, plus amount, reference, and date). It does not charge a card or bank account. Airmazterz then confirms the payment was received.
+
+Client accounts are not crew and not admins. They cannot open the timesheet, the week review, or `/admin`. The week on this page does not include pay rates, bill rates, PINs, GPS, worker notes, or other companies. A sent invoice shows the bill rate for its own lines and does not show pay rates.
 
 ## What the crew sees
 
@@ -105,7 +109,7 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a crew or admin session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. `/api/portal/me` and `/api/portal/week` require a client session. A client token is rejected on crew and admin routes, and a crew or admin token is rejected on the portal. There is no public employee registry.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a crew or admin session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. `/api/portal/me`, `/api/portal/week`, and `/api/portal/invoices` require a client session. A client token is rejected on crew and admin routes, and a crew or admin token is rejected on the portal. Invoice routes use the company on the client session. There is no public employee registry.
 - Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. The client portal uses the same lockout. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.

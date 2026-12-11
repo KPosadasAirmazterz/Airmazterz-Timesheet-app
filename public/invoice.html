@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f3ef">
+    <title>Airmazterz Invoice</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <article id="invoice" class="invoice-sheet" hidden>
+      <p class="brand">Airmazterz LLC</p>
+      <h1 id="invoice-title">Invoice</h1>
+      <p id="invoice-company"></p>
+      <p id="invoice-week" class="hint"></p>
+      <p id="invoice-status" class="hint"></p>
+      <div id="invoice-body"></div>
+      <p id="payment-terms" class="payment-terms"></p>
+      <p id="invoice-payment" class="hint" hidden></p>
+      <div class="no-print invoice-actions">
+        <button id="print-invoice" type="button" class="primary-dark">Print</button>
+        <a id="invoice-back" class="ghost" href="/admin">Back</a>
+      </div>
+    </article>
+    <p id="invoice-error" class="form-error" hidden></p>
+    <script type="module" src="/invoice.js"></script>
+  </body>
+</html>

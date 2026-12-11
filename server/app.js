@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { adminWeek } from "./admin.js";
 import { handleAgentCommand } from "./agent.js";
+import { adminActor } from "./audit.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import { loginClient, portalWeek, readClientSession, revokeClientSession } from "./portal.js";
 import {
@@ -13,9 +14,20 @@ import {
   outNow,
   readScope,
   setCompanyOwnerFromBody,
+  setProjectBillRateFromBody,
   setProjectOwnerFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
+import {
+  adminInvoice,
+  clientInvoice,
+  clientInvoices,
+  confirmPayment,
+  generateDraftInvoices,
+  markInvoiceReady,
+  sendInvoice,
+  submitPayment,
+} from "./invoices.js";
 import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -250,6 +262,54 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post("/api/admin/projects/:id/bill-rate", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setProjectBillRateFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/invoices/generate", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(generateDraftInvoices(db, req.body, adminActor(req.employee)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/invoices/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(adminInvoice(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/invoices/:id/ready", requireAdmin, (req, res, next) => {
+    try {
+      res.json(markInvoiceReady(db, req.params.id, adminActor(req.employee)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/invoices/:id/send", requireAdmin, (req, res, next) => {
+    try {
+      res.json(sendInvoice(db, req.params.id, adminActor(req.employee)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/invoices/:id/confirm", requireAdmin, (req, res, next) => {
+    try {
+      res.json(confirmPayment(db, req.params.id, adminActor(req.employee)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/activity", requireAdmin, (req, res, next) => {
     try {
       const limit = typeof req.query.limit === "string" ? req.query.limit : undefined;
@@ -303,6 +363,31 @@ export function createApp(db, options = {}) {
     }
   });
 
+  // Company comes from the client session. A company id on the request is ignored.
+  app.get("/api/portal/invoices", requireClient, (req, res, next) => {
+    try {
+      res.json(clientInvoices(db, req.client.companyId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/portal/invoices/:id", requireClient, (req, res, next) => {
+    try {
+      res.json(clientInvoice(db, req.client.companyId, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/portal/invoices/:id/pay", requireClient, (req, res, next) => {
+    try {
+      res.status(201).json(submitPayment(db, req.client.companyId, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
   });
@@ -323,6 +408,16 @@ export function createApp(db, options = {}) {
     res.sendFile(path.join(publicDir, "portal.html"));
   });
 
+  app.get("/admin/invoices/:id", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "invoice.html"));
+  });
+
+  app.get("/portal/invoices/:id", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "invoice.html"));
+  });
+
   app.use(
     express.static(publicDir, {
       index: "index.html",
@@ -341,7 +436,9 @@ export function createApp(db, options = {}) {
       return res.status(413).json({ error: "Request is too large." });
     }
     if (error?.status && error.status >= 400 && error.status < 500) {
-      return res.status(error.status).json({ error: error.message });
+      const body = { error: error.message };
+      if (Array.isArray(error.issues) && error.issues.length) body.issues = error.issues;
+      return res.status(error.status).json(body);
     }
     console.error(error);
     return res.status(500).json({ error: "Something went wrong." });
