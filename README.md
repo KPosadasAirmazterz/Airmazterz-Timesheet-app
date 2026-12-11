@@ -1,6 +1,6 @@
-# Airmazterz Weekly Timesheet
+# Site Precise
 
-Phone-first weekly timesheet for Airmazterz field crews. This is phase one: crew sign-in, clock in and clock out with GPS, and submitting one employee's week. There is no connection to the old app at `https://airmazterz-timesheet.pplx.app/`. Admins review a week on the main page and open `/admin` for who is clocked in, companies, and the activity log.
+Working name, pending final approval. Phone-first weekly timesheet for Airmazterz field crews. This is phase one: crew sign-in, clock in and clock out with GPS, and submitting one employee's week. There is no connection to the old app at `https://airmazterz-timesheet.pplx.app/`. Admins review a week on the main page and open `/admin` for who is clocked in, companies, and the activity log.
 
 A fresh database has no employees and no projects. Create them with the local command below before anyone can log in.
 
