@@ -1,5 +1,6 @@
 import { setWorkerAssignment } from "./accounts.js";
-import { adminActor, listAdminAudit } from "./audit.js";
+import { setPayRate } from "./agent.js";
+import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
   assignProject,
   createCompany,
@@ -10,6 +11,7 @@ import {
 import { hoursBetween } from "./hours.js";
 import { projectLabel } from "./labels.js";
 import { setCompanyPortal } from "./portal.js";
+import { todayChicago } from "./time.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -322,17 +324,36 @@ export function setProjectOwnerFromBody(db, employee, projectId, body) {
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
 }
 
-export function assignmentPage(db) {
+function currentHourlyRate(db, employeeId, day) {
+  const row = db
+    .prepare(
+      `SELECT hourly_rate FROM pay_rates
+       WHERE employee_id = ? AND effective_date <= ?
+       ORDER BY effective_date DESC, created_at DESC
+       LIMIT 1`,
+    )
+    .get(employeeId, day);
+  return row ? row.hourly_rate : null;
+}
+
+export function assignmentPage(db, now = new Date()) {
+  const today = todayChicago(now);
   const workers = db
     .prepare(
       `SELECT e.id, e.username, e.display_name AS name, e.assigned_project_id AS project_id,
-              e.assigned_foreman AS foreman, e.in_house_foreman, p.name AS project_name, p.active AS project_active
+              e.assigned_foreman AS foreman, e.in_house_foreman, p.name AS project_name, p.active AS project_active,
+              (
+                SELECT r.hourly_rate FROM pay_rates r
+                WHERE r.employee_id = e.id AND r.effective_date <= ?
+                ORDER BY r.effective_date DESC, r.created_at DESC
+                LIMIT 1
+              ) AS hourly_rate
        FROM employees e
        LEFT JOIN projects p ON p.id = e.assigned_project_id
        WHERE e.role = 'employee' AND e.active = 1
        ORDER BY e.display_name COLLATE NOCASE, e.username`,
     )
-    .all();
+    .all(today);
   const projects = db
     .prepare("SELECT id, name FROM projects WHERE active = 1 ORDER BY name COLLATE NOCASE")
     .all();
@@ -345,6 +366,7 @@ export function assignmentPage(db) {
       projectName: worker.project_name,
       projectActive: worker.project_active == null ? null : worker.project_active === 1,
       foreman: worker.foreman || "",
+      hourlyRate: worker.hourly_rate == null ? null : worker.hourly_rate,
       inHouseForeman: worker.in_house_foreman === 1,
     })),
     projects,
@@ -362,4 +384,44 @@ export function setWorkerAssignmentFromBody(db, employee, workerId, body) {
     fail(400, "inHouseForeman must be true or false.");
   }
   return setWorkerAssignment(db, workerId, input, adminActor(employee));
+}
+
+export function setWorkerPayRateFromBody(db, employee, workerId, body, now = new Date()) {
+  const input = pick(body, ["hourlyRate"]);
+  if (!Object.hasOwn(input, "hourlyRate") || input.hourlyRate == null || input.hourlyRate === "") {
+    fail(400, "Enter an hourly rate.");
+  }
+  const hourlyRate = typeof input.hourlyRate === "string" ? Number(input.hourlyRate.trim()) : input.hourlyRate;
+  if (typeof hourlyRate !== "number" || !Number.isFinite(hourlyRate)) {
+    fail(400, "Enter an hourly rate greater than 0 and at most 500.");
+  }
+  const effectiveDate = todayChicago(now);
+  const person = db.prepare("SELECT id, username, display_name FROM employees WHERE id = ?").get(workerId);
+  const beforeRate = person ? currentHourlyRate(db, person.id, effectiveDate) : null;
+  let saved;
+  try {
+    saved = setPayRate(db, { employee: workerId, hourlyRate, effectiveDate });
+  } catch (error) {
+    if (error?.status === 400 && String(error.message).startsWith("hourlyRate")) {
+      fail(400, "Enter an hourly rate greater than 0 and at most 500.");
+    }
+    throw error;
+  }
+  recordAdminAudit(db, {
+    actor: adminActor(employee),
+    action: "employee.set_pay_rate",
+    targetType: "employee",
+    targetId: saved.employeeId,
+    before: {
+      name: person?.display_name ?? null,
+      username: person?.username ?? null,
+      hourlyRate: beforeRate,
+    },
+    after: {
+      name: person?.display_name ?? null,
+      username: person?.username ?? null,
+      hourlyRate: saved.hourlyRate,
+    },
+  });
+  return { hourlyRate: saved.hourlyRate, effectiveDate: saved.effectiveDate };
 }

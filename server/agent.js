@@ -138,7 +138,7 @@ function employeeUpdate(db, args) {
   return { id: employee.id, username: employee.username, name, active };
 }
 
-function setPayRate(db, args) {
+export function setPayRate(db, args) {
   requireFields(args, COMMANDS["employee.set_pay_rate"], COMMANDS["employee.set_pay_rate"]);
   const employee = findEmployee(db, args.employee);
   if (!employee) throw httpError(400, "Employee not found.");
