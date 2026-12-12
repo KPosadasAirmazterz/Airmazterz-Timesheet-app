@@ -24,7 +24,7 @@ export function adminWeek(db, weekEndingInput) {
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
   const rows = db
     .prepare(
-      `SELECT p.*, pr.name AS project_name, pr.po_number, pr.label_mode,
+      `SELECT p.*, pr.name AS project_name,
               c.name AS company_name, c.address AS company_address, c.city AS company_city,
               e.display_name AS employee_name, e.username AS employee_username, e.in_house_foreman
        FROM punches p
@@ -53,8 +53,6 @@ export function adminWeek(db, weekEndingInput) {
     }
     row.project_name = projectLabel({
       name: row.project_name,
-      poNumber: row.po_number,
-      labelMode: row.label_mode,
       companyName: row.company_name,
       companyAddress: row.company_address,
       companyCity: row.company_city,

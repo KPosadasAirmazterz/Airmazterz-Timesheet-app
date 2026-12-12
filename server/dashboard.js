@@ -8,7 +8,7 @@ import {
   updateCompany,
 } from "./companies.js";
 import { hoursBetween } from "./hours.js";
-import { projectLabel, setProjectLabel } from "./labels.js";
+import { projectLabel } from "./labels.js";
 import { setCompanyPortal } from "./portal.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
@@ -75,7 +75,7 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
          e.id AS employee_id,
          e.display_name AS employee_name,
          pr.id AS project_id,
-         pr.name AS project_name, pr.po_number, pr.label_mode,
+         pr.name AS project_name,
          pr.owner_id AS project_owner_id,
          pr.company_id,
          c.name AS company_name, c.address AS company_address, c.city AS company_city,
@@ -111,8 +111,6 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
         projectId: row.project_id,
         projectName: projectLabel({
           name: row.project_name,
-          poNumber: row.po_number,
-          labelMode: row.label_mode,
           companyName: row.company_name,
           companyAddress: row.company_address,
           companyCity: row.company_city,
@@ -186,14 +184,10 @@ function siteOf(row, company) {
     name: row.name,
     label: projectLabel({
       name: row.name,
-      poNumber: row.po_number,
-      labelMode: row.label_mode,
       companyName: company?.name || null,
       companyAddress: company?.address || null,
       companyCity: company?.city || null,
     }),
-    poNumber: row.po_number || "",
-    labelMode: row.label_mode || "address",
     active: row.active === 1,
     owner: ownerOf(row),
   };
@@ -220,7 +214,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
   const projectRows = db
     .prepare(
-      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id, p.po_number, p.label_mode,
+      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id,
               e.display_name AS owner_name, e.username AS owner_username
        FROM projects p
        LEFT JOIN employees e ON e.id = p.owner_id
@@ -321,12 +315,6 @@ export async function setCompanyPortalFromBody(db, employee, companyId, body) {
   const input = pick(body, ["username", "pin", "active"]);
   if (!Object.hasOwn(input, "active")) fail(400, "active must be true or false.");
   return setCompanyPortal(db, companyId, input, adminActor(employee));
-}
-
-export function setProjectLabelFromBody(db, employee, projectId, body) {
-  const input = pick(body, ["poNumber", "labelMode"]);
-  if (!Object.hasOwn(input, "labelMode")) fail(400, "labelMode is required.");
-  return setProjectLabel(db, projectId, input, adminActor(employee));
 }
 
 export function setProjectOwnerFromBody(db, employee, projectId, body) {

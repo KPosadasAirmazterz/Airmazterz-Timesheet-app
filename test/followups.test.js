@@ -52,12 +52,10 @@ function punch(db, { employeeId, projectId, clockIn, clockOut, hours }) {
   return id;
 }
 
-test("project label defaults to company and address, and PO mode needs a PO number", () => {
+test("project label is the company name and site address", () => {
   assert.equal(
     projectLabel({
       name: "North Lot",
-      poNumber: null,
-      labelMode: "address",
       companyName: "ZZ Demo Co",
       companyAddress: "100 Fake St",
       companyCity: "Dallas",
@@ -67,25 +65,13 @@ test("project label defaults to company and address, and PO mode needs a PO numb
   assert.equal(
     projectLabel({
       name: "North Lot",
-      poNumber: "PO-4400",
-      labelMode: "po",
-      companyName: "ZZ Demo Co",
-      companyAddress: "100 Fake St",
-      companyCity: "Dallas",
-    }),
-    "PO-4400",
-  );
-  assert.equal(
-    projectLabel({
-      name: "North Lot",
-      poNumber: "  ",
-      labelMode: "po",
       companyName: "ZZ Demo Co",
       companyAddress: "100 Fake St",
       companyCity: "",
     }),
     "ZZ Demo Co, 100 Fake St — North Lot",
   );
+  assert.equal(projectLabel({ name: "North Lot" }), "North Lot");
 });
 
 test("in-house approval, hour correction, and re-sign stay off the company portal", async () => {
@@ -128,28 +114,9 @@ test("in-house approval, hour correction, and re-sign stay off the company porta
       body: { username: "office.admin", pin: "correct-horse" },
     });
     const adminToken = adminLogin.data.token;
-    const labeled = await request(base, `/api/admin/projects/${project.id}/label`, {
-      method: "POST",
-      token: adminToken,
-      body: { poNumber: "PO-4400", labelMode: "po" },
-    });
-    assert.equal(labeled.response.status, 200);
-    const blankPo = await request(base, `/api/admin/projects/${project.id}/label`, {
-      method: "POST",
-      token: adminToken,
-      body: { poNumber: " ", labelMode: "po" },
-    });
-    assert.equal(blankPo.response.status, 200);
     const crewLogin = await request(base, "/api/login", { method: "POST", body: { username: "crew.one", pin: "246810" } });
-    const fallback = await request(base, "/api/week", { token: crewLogin.data.token });
-    assert.equal(fallback.data.projectName, "ZZ Demo Co, 100 Fake St, Dallas — ZZ Demo Yard");
-    await request(base, `/api/admin/projects/${project.id}/label`, {
-      method: "POST",
-      token: adminToken,
-      body: { poNumber: "PO-4400", labelMode: "po" },
-    });
-    const poWeek = await request(base, "/api/week", { token: crewLogin.data.token });
-    assert.equal(poWeek.data.projectName, "PO-4400");
+    const week = await request(base, "/api/week", { token: crewLogin.data.token });
+    assert.equal(week.data.projectName, "ZZ Demo Co, 100 Fake St, Dallas — ZZ Demo Yard");
 
     await request(base, `/api/admin/companies/${company.id}/portal`, {
       method: "POST",
@@ -176,7 +143,7 @@ test("in-house approval, hour correction, and re-sign stay off the company porta
     const queue = await request(base, "/api/portal/timesheets", { token: portalLogin.data.token });
     assert.equal(queue.data.timesheets.length, 1);
     assert.equal(queue.data.timesheets[0].workerName, "Crew One");
-    assert.equal(queue.data.timesheets[0].projectName, "PO-4400");
+    assert.equal(queue.data.timesheets[0].projectName, "ZZ Demo Co, 100 Fake St, Dallas — ZZ Demo Yard");
     assert.equal(JSON.stringify(queue.data).includes("House Foreman"), false);
     const portalApprove = await request(base, `/api/portal/timesheets/${houseSheet.data.id}/approve`, {
       method: "POST",

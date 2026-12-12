@@ -93,7 +93,7 @@ export function workerAssignment(db, employeeId) {
       `SELECT e.assigned_project_id AS project_id,
               e.assigned_foreman AS foreman,
               p.name AS project_name,
-              p.po_number, p.label_mode, p.active AS project_active,
+              p.active AS project_active,
               c.name AS company_name, c.address AS company_address, c.city AS company_city
        FROM employees e
        LEFT JOIN projects p ON p.id = e.assigned_project_id
@@ -107,8 +107,6 @@ export function workerAssignment(db, employeeId) {
           id: row.project_id,
           name: projectLabel({
             name: row.project_name,
-            poNumber: row.po_number,
-            labelMode: row.label_mode,
             companyName: row.company_name,
             companyAddress: row.company_address,
             companyCity: row.company_city,

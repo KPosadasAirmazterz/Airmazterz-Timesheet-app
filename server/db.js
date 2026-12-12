@@ -188,8 +188,6 @@ function migrate(db) {
   ensureColumn(db, "punches", "corrected_at", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
-  ensureColumn(db, "projects", "po_number", "TEXT");
-  ensureColumn(db, "projects", "label_mode", "TEXT NOT NULL DEFAULT 'address'");
   ensureColumn(db, "employees", "assigned_project_id", "TEXT REFERENCES projects(id)");
   ensureColumn(db, "employees", "assigned_foreman", "TEXT");
   ensureColumn(db, "employees", "in_house_foreman", "INTEGER NOT NULL DEFAULT 0");

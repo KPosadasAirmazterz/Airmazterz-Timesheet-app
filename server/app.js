@@ -15,7 +15,6 @@ import {
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
   setCompanyPortalFromBody,
-  setProjectLabelFromBody,
   setWorkerAssignmentFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
@@ -282,14 +281,6 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/projects/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setProjectOwnerFromBody(db, req.employee, req.params.id, req.body));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/api/admin/projects/:id/label", requireAdmin, (req, res, next) => {
-    try {
-      res.json(setProjectLabelFromBody(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }

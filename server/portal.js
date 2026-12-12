@@ -246,7 +246,7 @@ export function portalQueue(db, company) {
       `SELECT t.id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
               t.regular_hours, t.overtime_hours, t.total_hours,
               e.display_name AS worker_name, pr.name AS project_name,
-              pr.po_number, pr.label_mode, c.name AS company_name, c.address AS company_address, c.city AS company_city
+              c.name AS company_name, c.address AS company_address, c.city AS company_city
        FROM timesheets t
        JOIN employees e ON e.id = t.employee_id
        JOIN projects pr ON pr.id = t.project_id
@@ -266,8 +266,6 @@ export function portalQueue(db, company) {
       workerName: row.worker_name,
       projectName: projectLabel({
         name: row.project_name,
-        poNumber: row.po_number,
-        labelMode: row.label_mode,
         companyName: row.company_name,
         companyAddress: row.company_address,
         companyCity: row.company_city,
