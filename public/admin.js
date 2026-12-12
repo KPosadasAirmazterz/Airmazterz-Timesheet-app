@@ -1,3 +1,5 @@
+import { locale, t, translateError, weekdayShort } from "./i18n.js";
+
 function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
   if (!Number.isFinite(rounded)) return "0";
@@ -5,7 +7,7 @@ function formatHours(value) {
 }
 
 function formatWhen(iso) {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale(), {
     timeZone: "America/Chicago",
     weekday: "short",
     month: "short",
@@ -17,8 +19,8 @@ function formatWhen(iso) {
 
 function formatPlace(location) {
   if (!location || location.status !== "captured" || location.latitude == null || location.longitude == null) {
-    const reason = location?.reason ? ` (${location.reason})` : "";
-    return `No location${reason}`;
+    const reason = location?.reason ? ` (${translateError(location.reason)})` : "";
+    return t("No location{reason}", { reason });
   }
   return `${Number(location.latitude).toFixed(5)}, ${Number(location.longitude).toFixed(5)}`;
 }
@@ -31,7 +33,7 @@ function dayTable(days) {
   for (const day of days) {
     const th = document.createElement("th");
     th.scope = "col";
-    th.textContent = day.day;
+    th.textContent = weekdayShort(day.day);
     const td = document.createElement("td");
     td.textContent = formatHours(day.hours);
     head.append(th);
@@ -99,13 +101,13 @@ function punchItem(punch, actions) {
   when.textContent = `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`;
   const hours = document.createElement("p");
   hours.className = "punch-hours";
-  hours.textContent = `${formatHours(punch.hours)} h`;
+  hours.textContent = t("{hours} h", { hours: formatHours(punch.hours) });
   const clockIn = document.createElement("p");
   clockIn.className = "loc-line";
-  clockIn.textContent = `In: ${formatPlace(punch.clockInLocation)}`;
+  clockIn.textContent = t("In: {place}", { place: formatPlace(punch.clockInLocation) });
   const clockOut = document.createElement("p");
   clockOut.className = "loc-line";
-  clockOut.textContent = `Out: ${formatPlace(punch.clockOutLocation)}`;
+  clockOut.textContent = t("Out: {place}", { place: formatPlace(punch.clockOutLocation) });
   item.append(when, hours, clockIn, clockOut);
   if (!actions?.correct) return item;
   const inn = document.createElement("input");
@@ -119,21 +121,21 @@ function punchItem(punch, actions) {
   const reason = document.createElement("input");
   reason.className = "correct-reason";
   reason.maxLength = 500;
-  reason.placeholder = "Why this time changed";
+  reason.placeholder = t("Why this time changed");
   reason.required = true;
   const save = document.createElement("button");
   save.type = "button";
   save.className = "ghost";
-  save.textContent = "Fix hours";
+  save.textContent = t("Fix hours");
   save.dataset.correctPunch = punch.id;
   const inLabel = document.createElement("label");
-  inLabel.textContent = "Clock in";
+  inLabel.textContent = t("Clock in");
   inLabel.append(inn);
   const outLabel = document.createElement("label");
-  outLabel.textContent = "Clock out";
+  outLabel.textContent = t("Clock out");
   outLabel.append(out);
   const reasonLabel = document.createElement("label");
-  reasonLabel.textContent = "Reason";
+  reasonLabel.textContent = t("Reason");
   reasonLabel.append(reason);
   item.append(inLabel, outLabel, reasonLabel, save);
   return item;
@@ -150,7 +152,11 @@ export function renderAdminBoard(root, empty, payload, actions) {
     heading.textContent = employee.name;
     const person = document.createElement("p");
     person.className = "hint";
-    person.textContent = `This person this week: regular ${formatHours(employee.regular)}, overtime ${formatHours(employee.overtime)}, total ${formatHours(employee.total)}.`;
+    person.textContent = t("This person this week: regular {regular}, overtime {overtime}, total {total}.", {
+      regular: formatHours(employee.regular),
+      overtime: formatHours(employee.overtime),
+      total: formatHours(employee.total),
+    });
     section.append(heading, person);
     for (const project of employee.projects) {
       const block = document.createElement("div");
@@ -158,24 +164,37 @@ export function renderAdminBoard(root, empty, payload, actions) {
       const title = document.createElement("h3");
       title.textContent = project.projectName;
       const foreman = document.createElement("p");
-      foreman.textContent = project.foreman ? `Foreman: ${project.foreman}` : "Foreman: not submitted";
+      foreman.textContent = project.foreman
+        ? t("Foreman: {name}", { name: project.foreman })
+        : t("Foreman: not submitted");
       const approval = document.createElement("p");
       const state = project.approval?.status;
       if (state === "approved") {
-        approval.textContent = `Approved by ${project.approval.companyName} on ${formatWhen(project.approval.approvedAt)}.`;
+        approval.textContent = t("Approved by {company} on {when}.", {
+          company: project.approval.companyName,
+          when: formatWhen(project.approval.approvedAt),
+        });
       } else if (state === "flagged") {
         approval.className = "form-error";
-        approval.textContent = `Flagged by ${project.approval.companyName} on ${formatWhen(project.approval.flaggedAt)}. ${project.approval.note}`;
+        approval.textContent = t("Flagged by {company} on {when}. {note}", {
+          company: project.approval.companyName,
+          when: formatWhen(project.approval.flaggedAt),
+          note: project.approval.note,
+        });
       } else if (state === "needs_signature") {
-        approval.textContent = "The office changed these hours. A new signature is needed.";
+        approval.textContent = t("The office changed these hours. A new signature is needed.");
       } else if (state === "waiting") {
-        approval.textContent = "Approval: waiting";
+        approval.textContent = t("Approval: waiting");
       } else {
-        approval.textContent = "Approval: not submitted";
+        approval.textContent = t("Approval: not submitted");
       }
       const totals = document.createElement("p");
       totals.className = "admin-split";
-      totals.textContent = `Regular ${formatHours(project.regular)} · Overtime ${formatHours(project.overtime)} · Total ${formatHours(project.total)}`;
+      totals.textContent = t("Regular {regular} · Overtime {overtime} · Total {total}", {
+        regular: formatHours(project.regular),
+        overtime: formatHours(project.overtime),
+        total: formatHours(project.total),
+      });
       const list = document.createElement("ul");
       list.className = "punch-log";
       for (const punch of project.punches) list.append(punchItem(punch, actions));
@@ -186,12 +205,13 @@ export function renderAdminBoard(root, empty, payload, actions) {
         password.className = "approve-password";
         password.autocomplete = "current-password";
         const label = document.createElement("label");
-        label.textContent = "Your password";
+        label.textContent = t("Your password");
         label.append(password);
         const button = document.createElement("button");
         button.type = "button";
         button.className = "primary-dark";
         button.textContent = "Approve";
+        button.textContent = t("Approve");
         button.dataset.approveSheet = project.timesheetId;
         block.append(label, button);
       }
