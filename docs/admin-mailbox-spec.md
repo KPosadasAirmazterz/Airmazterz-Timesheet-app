@@ -28,20 +28,26 @@ The item stays in the mailbox after the worker signs again. Today's flag row doe
 
 ## Who sees it
 
-An item is for one project. Only the admin in charge of that project sees that project's flags and hour edits. Other admins do not.
+Every active admin sees every flag and every hour fix. The mailbox is the same list for the whole admin team while that team is small. An item is visible as soon as it is written.
+
+Ownership names the responsible admin on the item. It does not decide who can open it.
 
 The field that exists today is `projects.owner_id`. It is a text id of an admin in `employees`, added as a nullable column, with the index `projects_owner`. The job-site editor already has an **Owner** choice and a **Save owner** button, which calls `POST /api/admin/projects/:id/owner`. New projects are created with an owner. Older job sites can still have an empty `owner_id`.
 
-No new owner column is needed. The mailbox filters on the current `projects.owner_id`. If that owner changes, the new owner sees the project's items and the previous owner does not. The item still records who flagged the week or fixed the hours. That person is not the filter.
+When `projects.owner_id` is set, that admin is responsible. If the owner changes, the new owner becomes responsible. The item still records who flagged the week or fixed the hours. That person is the one who did it, which can be a different person from the responsible admin.
 
-`companies.owner_id` is a different field. Every company has one, and it is required. It is not the mailbox filter. A company owner does not see a project's mail unless that same admin is also `projects.owner_id`.
+`companies.owner_id` is a different field. Every company has one, and it is required. It does not name the responsible admin. A company owner is responsible only when that same person is also `projects.owner_id`.
 
 A job with an empty `projects.owner_id` has no owner. Nothing fills that field in. A flag or an hours edit does not write a default owner, and it does not copy the company owner onto the job.
 
-Mail for that unowned job goes to Patrick Mireles, the admin with username `p.mireles`. The fallback is that username on `employees.username` (the same case-insensitive username the app already uses). There is no settings table and no mailbox setting, so the name is not stored anywhere else. Renaming the account would make this lookup miss until the username in this note is changed.
+For an unowned job, the responsible admin is Patrick Mireles, username `p.mireles`, when that account exists, the role is admin, and the account is active. If that account is missing, is not an admin, or is disabled, the responsible admin is Kevin Posadas, username `k.posadas`, with the same check. Both names are looked up on `employees.username` (the same case-insensitive username the app already uses). There is no settings table and no mailbox setting. Renaming an account would make that lookup miss until the username in this note is changed.
 
-`p.mireles` receives the item only when that row exists, the role is admin, and the account is active. If the account is missing or disabled, the item is still stored on the project and no other admin receives it. It shows in that mailbox if the account is later created or turned back on. Once an owner is saved on the job, the current `projects.owner_id` rule applies and the fallback stops for that job.
+If both accounts are missing or disabled, the item is still in the mailbox for every active admin, and the responsible line is blank. Saving an owner on the job, or having one of those two accounts active, fills in the responsible admin. The fallback stops for a job once `projects.owner_id` is set.
+
+## Future
+
+Owner-only visibility. Turn this on later, when more admins are added and each one controls specific projects. Until that switch, every active admin sees every flag and every hour fix.
 
 ## What still has to be added
 
-There is no mailbox table and no mailbox screen. Building this later means a place to store the items above, a dashboard **Mailbox** button, and a write at flag time and at **Fix hours** time. The button lists the signed-in admin's projects. It also lists unowned jobs when that admin is the active `p.mireles` account. **Fix hours** itself is not on main yet.
+There is no mailbox table and no mailbox screen. Building this later means a place to store the items above, a dashboard **Mailbox** button, and a write at flag time and at **Fix hours** time. The button lists every flag and every hour fix, and each row names the responsible admin. **Fix hours** itself is not on main yet.
