@@ -441,6 +441,17 @@ button:disabled {
   font-weight: 700;
 }
 
+.ot-flag {
+  display: inline-block;
+  margin: 4px 0 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 13px;
+  font-weight: 750;
+}
+
 @media (max-width: 359px) {
   .days { grid-template-columns: 1fr; }
   .day {

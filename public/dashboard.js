@@ -1,3 +1,4 @@
+import { overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 
 const TOKEN_KEY = "airmazterz.session";
@@ -150,6 +151,12 @@ function renderOut(payload) {
         person.dataset.workerName = worker.name;
         if (worker.longShift) person.dataset.longShift = "true";
         person.append(el("h3", null, worker.name));
+        const badge = overtimeBadgeLabel(worker.weeklyOvertime);
+        if (badge) {
+          const flag = el("p", "ot-flag", badge);
+          flag.dataset.overtime = String(worker.weeklyOvertime);
+          person.append(flag);
+        }
         person.append(el("p", null, `In ${worker.clockInCentral}`));
         person.append(el("p", "hours", `${formatHours(worker.hoursSoFar)} hours so far`));
         if (worker.longShift) person.append(el("p", "shift-flag", "Open more than 12 hours"));
@@ -359,6 +366,12 @@ function renderAssignments(assignments) {
     block.dataset.workerId = worker.id;
     block.dataset.workerName = worker.name;
     block.append(el("h3", null, `${worker.name} (${worker.username})`));
+    const badge = overtimeBadgeLabel(worker.weeklyOvertime);
+    if (badge) {
+      const flag = el("p", "ot-flag", badge);
+      flag.dataset.overtime = String(worker.weeklyOvertime);
+      block.append(flag);
+    }
     const choices = assignments.projects.map((project) => ({ value: project.id, label: project.name }));
     if (worker.projectId && !choices.some((choice) => choice.value === worker.projectId)) {
       choices.unshift({
