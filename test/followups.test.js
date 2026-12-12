@@ -264,3 +264,42 @@ test("in-house approval, hour correction, and re-sign stay off the company porta
     await harness.close();
   }
 });
+
+test("crew assignment save accepts the in-house foreman box", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    await createEmployee(db, {
+      username: "office.admin",
+      name: "ZZ Office",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const worker = await createEmployee(db, { username: "zzdemo", name: "zzdemo", pin: "246810" });
+    const project = createProject(db, { name: "ZZ Demo Yard" });
+    const adminLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "office.admin", pin: "correct-horse" },
+    });
+    const saved = await request(base, `/api/admin/employees/${worker.id}/assignment`, {
+      method: "POST",
+      token: adminLogin.data.token,
+      body: { projectId: project.id, foreman: "ZZ Foreman", inHouseForeman: true },
+    });
+    assert.equal(saved.response.status, 200);
+    assert.equal(saved.data.inHouseForeman, true);
+    assert.equal(saved.data.foreman, "ZZ Foreman");
+    assert.equal(saved.data.projectName, "ZZ Demo Yard");
+    const row = db.prepare("SELECT in_house_foreman, assigned_foreman, assigned_project_id FROM employees WHERE id = ?").get(worker.id);
+    assert.equal(row.in_house_foreman, 1);
+    assert.equal(row.assigned_foreman, "ZZ Foreman");
+    assert.equal(row.assigned_project_id, project.id);
+    const listed = await request(base, "/api/admin/assignments", { token: adminLogin.data.token });
+    const shown = listed.data.workers.find((person) => person.id === worker.id);
+    assert.equal(shown.inHouseForeman, true);
+    assert.equal(shown.foreman, "ZZ Foreman");
+    assert.equal(shown.projectId, project.id);
+  } finally {
+    await harness.close();
+  }
+});
