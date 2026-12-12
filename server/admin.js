@@ -1,9 +1,9 @@
-import bcrypt from "bcryptjs";
 import { summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
 import { mapPunch } from "./timesheet.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { correctPunch } from "./agent.js";
+import { lockoutResult, noteCredentialAttempt, rejectIfLocked, verifyStoredSecret } from "./auth.js";
 import { addDays, chicagoDate, isSunday, snapToSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 function httpError(status, message) {
@@ -187,7 +187,13 @@ function clearWeekPaper(db, employeeId, projectId, weekEnding, nowIso) {
   return true;
 }
 
-export async function approveInHouseTimesheet(db, admin, timesheetId, password, now = new Date()) {
+function lockoutError(result) {
+  const error = httpError(result.status, result.body.error);
+  error.retryAfter = result.retryAfter;
+  return error;
+}
+
+export async function approveInHouseTimesheet(db, admin, timesheetId, password, req, now = new Date()) {
   const sheet = db
     .prepare(
       `SELECT t.id, t.approved_at, t.foreman, e.display_name AS worker_name, e.in_house_foreman
@@ -199,12 +205,39 @@ export async function approveInHouseTimesheet(db, admin, timesheetId, password, 
   if (!sheet) throw httpError(404, "Timesheet not found.");
   if (sheet.in_house_foreman !== 1) throw httpError(403, "Only an Airmazterz foreman sheet can be approved here.");
   if (sheet.approved_at) throw httpError(409, "This timesheet is already approved.");
-  const adminRow = db.prepare("SELECT id, display_name, password_hash FROM employees WHERE id = ?").get(admin.id);
+  const adminRow = db
+    .prepare("SELECT id, username, display_name, password_hash, active FROM employees WHERE id = ?")
+    .get(admin.id);
+  if (!adminRow || adminRow.active !== 1) throw httpError(403, "Administrator login required.");
+  const locked = rejectIfLocked(db, req, adminRow.username, now);
+  if (locked) throw lockoutError(locked);
   const supplied = typeof password === "string" ? password : "";
-  const match = supplied.length > 0 && supplied.length <= 72 && (await bcrypt.compare(supplied, adminRow.password_hash));
-  if (!match) throw httpError(400, "Password is wrong.");
+  const verdict = await verifyStoredSecret(supplied, adminRow.password_hash);
+  if (!verdict.ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: adminRow.username,
+      employeeId: adminRow.id,
+      success: false,
+      now,
+    });
+    if (lockedUntil) throw lockoutError(lockoutResult(lockedUntil, now));
+    throw httpError(400, "Password is wrong.");
+  }
   const approvedAt = now.toISOString();
   db.transaction(() => {
+    noteCredentialAttempt(db, req, {
+      username: adminRow.username,
+      employeeId: adminRow.id,
+      success: true,
+      now,
+    });
+    if (verdict.upgradeHash) {
+      db.prepare("UPDATE employees SET password_hash = ? WHERE id = ? AND password_hash = ?").run(
+        verdict.upgradeHash,
+        adminRow.id,
+        adminRow.password_hash,
+      );
+    }
     const changed = db
       .prepare(
         `UPDATE timesheets

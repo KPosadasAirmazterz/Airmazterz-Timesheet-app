@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -218,10 +219,24 @@ test("a successful change replaces the password, revokes other sessions, and aud
     const other = await login(base, "other.admin", "other-admin-pass");
     assert.equal(first.response.status, 200);
     assert.equal(second.response.status, 200);
+    const rotated = await request(base, "/api/me", { token: first.data.token });
+    assert.equal(rotated.response.status, 401);
+
+    const stale = "stale-session-token-0123456789abcdef";
+    db.prepare(
+      `INSERT INTO sessions (id, token_hash, employee_id, created_at, expires_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, NULL)`,
+    ).run(
+      crypto.randomUUID(),
+      hashToken(stale),
+      admin.id,
+      new Date().toISOString(),
+      new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    );
 
     const changed = await request(base, "/api/admin/password", {
       method: "POST",
-      token: first.data.token,
+      token: second.data.token,
       body: { currentPassword: CURRENT, newPassword: NEXT, confirmPassword: NEXT },
     });
     assert.equal(changed.response.status, 200);
@@ -238,15 +253,15 @@ test("a successful change replaces the password, revokes other sessions, and aud
     assert.equal(await bcrypt.compare(NEXT, hash), true);
     assert.equal(await bcrypt.compare(CURRENT, hash), false);
 
-    const kept = await request(base, "/api/me", { token: first.data.token });
+    const kept = await request(base, "/api/me", { token: second.data.token });
     assert.equal(kept.response.status, 200);
-    const revoked = await request(base, "/api/me", { token: second.data.token });
+    const revoked = await request(base, "/api/me", { token: stale });
     assert.equal(revoked.response.status, 401);
     const untouched = await request(base, "/api/me", { token: other.data.token });
     assert.equal(untouched.response.status, 200);
 
-    const currentSession = db.prepare("SELECT revoked_at FROM sessions WHERE token_hash = ?").get(hashToken(first.data.token));
-    const otherSession = db.prepare("SELECT revoked_at FROM sessions WHERE token_hash = ?").get(hashToken(second.data.token));
+    const currentSession = db.prepare("SELECT revoked_at FROM sessions WHERE token_hash = ?").get(hashToken(second.data.token));
+    const otherSession = db.prepare("SELECT revoked_at FROM sessions WHERE token_hash = ?").get(hashToken(stale));
     assert.equal(currentSession.revoked_at, null);
     assert.ok(otherSession.revoked_at);
 
@@ -269,7 +284,7 @@ test("a successful change replaces the password, revokes other sessions, and aud
     assert.equal(details.toLowerCase().includes("password"), false);
     assert.doesNotMatch(details, /\$2[ab]\$/);
 
-    const feed = await request(base, "/api/admin/activity?limit=20", { token: first.data.token });
+    const feed = await request(base, "/api/admin/activity?limit=20", { token: newLogin.data.token });
     assert.equal(feed.response.status, 200);
     const entry = feed.data.entries.find((row) => row.action === "admin.password");
     const summary = activitySummary(entry);
