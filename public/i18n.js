@@ -63,6 +63,7 @@ const spanish = {
   "No location: {reason}": "Sin ubicación: {reason}",
   "{label}: No location{reason}": "{label}: Sin ubicación{reason}",
   "Map": "Mapa",
+  "±{meters} m": "±{meters} metros",
   "still in": "sigue adentro",
   "In": "Entrada",
   "Out": "Salida",
