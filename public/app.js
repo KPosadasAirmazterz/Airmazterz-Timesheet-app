@@ -445,18 +445,33 @@ async function loadAdminWeek() {
 adminRows.addEventListener("click", (event) => {
   const approve = event.target.closest("[data-approve-sheet]");
   const correct = event.target.closest("[data-correct-punch]");
-  if (!approve && !correct) return;
+  const confirmFix = event.target.closest("[data-confirm-punch]");
+  if (!approve && !correct && !confirmFix) return;
+  if (correct) {
+    const punch = correct.closest(".punch");
+    const reason = punch.querySelector(".correct-reason").value.trim();
+    if (!reason) {
+      adminError.hidden = false;
+      adminError.textContent = "Enter a reason before fixing the hours.";
+      return;
+    }
+    adminError.hidden = true;
+    correct.dataset.confirmPunch = correct.dataset.correctPunch;
+    delete correct.dataset.correctPunch;
+    correct.textContent = "Confirm";
+    return;
+  }
   const run = approve
     ? api(`/api/admin/timesheets/${approve.dataset.approveSheet}/approve`, {
         method: "POST",
         body: { password: approve.parentElement.querySelector(".approve-password")?.value || "" },
       })
-    : api(`/api/admin/punches/${correct.dataset.correctPunch}/correct`, {
+    : api(`/api/admin/punches/${confirmFix.dataset.confirmPunch}/correct`, {
         method: "POST",
         body: {
-          clockInAt: chicagoWallToIso(correct.closest(".punch").querySelector(".correct-in").value),
-          clockOutAt: chicagoWallToIso(correct.closest(".punch").querySelector(".correct-out").value),
-          reason: correct.closest(".punch").querySelector(".correct-reason").value,
+          clockInAt: chicagoWallToIso(confirmFix.closest(".punch").querySelector(".correct-in").value),
+          clockOutAt: chicagoWallToIso(confirmFix.closest(".punch").querySelector(".correct-out").value),
+          reason: confirmFix.closest(".punch").querySelector(".correct-reason").value.trim(),
         },
       });
   run

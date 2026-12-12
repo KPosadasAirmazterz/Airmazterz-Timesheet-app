@@ -1,0 +1,9 @@
+# Admin design rule
+
+Admins do not use developer tools, a command line, or a terminal.
+
+Every admin action is a plain button with a plain-English label on an admin screen. That includes punch corrections, hour edits, crew assignments, project names, and approvals. A non-technical admin can use the button without instructions.
+
+The hour correction is the **Fix hours** button on the week review. The admin types a reason, clicks **Fix hours**, then clicks **Confirm**. The button calls the normal admin route `/api/admin/punches/:id/correct`. It does not call `/api/agent/commands`. That route runs the existing `punch.correct` logic.
+
+In-house foreman approval is the **Approve** button on that same week review, and only for those sheets. The project name choice is the **Save job name** button on the Companies tab.

@@ -240,10 +240,10 @@ function renderSite(site, companyId, payload) {
   };
   po.addEventListener("input", syncPo);
   syncPo();
-  const saveLabel = el("button", "ghost", "Save label");
+  const saveLabel = el("button", "ghost", "Save job name");
   saveLabel.type = "button";
   saveLabel.dataset.saveProjectLabel = site.id;
-  labelPair.append(field("PO number", po), field("Label", mode), saveLabel);
+  labelPair.append(field("PO number", po), field("Show as", mode), saveLabel);
 
   block.append(move, owner, labelPair);
   return block;

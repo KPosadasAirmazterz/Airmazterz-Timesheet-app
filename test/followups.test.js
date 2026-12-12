@@ -283,6 +283,14 @@ test("in-house approval, hour correction, and re-sign stay off the company porta
     const spec = fs.readFileSync(new URL("../docs/hours-correction-spec.md", import.meta.url), "utf8");
     assert.match(spec, /calls the office/);
     assert.match(spec, /non-empty reason/);
+    assert.match(spec, /Fix hours/);
+    const rule = fs.readFileSync(new URL("../docs/admin-design-rule.md", import.meta.url), "utf8");
+    assert.match(rule, /command line/);
+    assert.match(rule, /Fix hours/);
+    const adminPage = fs.readFileSync(new URL("../public/admin.js", import.meta.url), "utf8");
+    assert.match(adminPage, /Fix hours/);
+    assert.match(adminPage, /textContent = "Approve"/);
+    assert.doesNotMatch(adminPage, /\/api\/agent\/commands/);
     const page = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
     assert.match(page, /The office changed your hours\. You'll need to sign again\./);
   } finally {

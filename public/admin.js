@@ -119,11 +119,12 @@ function punchItem(punch, actions) {
   const reason = document.createElement("input");
   reason.className = "correct-reason";
   reason.maxLength = 500;
-  reason.placeholder = "Reason required";
+  reason.placeholder = "Why this time changed";
+  reason.required = true;
   const save = document.createElement("button");
   save.type = "button";
   save.className = "ghost";
-  save.textContent = "Save correction";
+  save.textContent = "Fix hours";
   save.dataset.correctPunch = punch.id;
   const inLabel = document.createElement("label");
   inLabel.textContent = "Clock in";
@@ -185,7 +186,7 @@ export function renderAdminBoard(root, empty, payload, actions) {
         password.className = "approve-password";
         password.autocomplete = "current-password";
         const label = document.createElement("label");
-        label.textContent = "Admin password";
+        label.textContent = "Your password";
         label.append(password);
         const button = document.createElement("button");
         button.type = "button";
