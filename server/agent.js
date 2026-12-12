@@ -197,6 +197,10 @@ function punchCorrect(db, args) {
   };
 }
 
+export function correctPunch(db, args) {
+  return punchCorrect(db, args);
+}
+
 async function runCommand(db, command, args) {
   if (command === "employee.create") return employeeCreate(db, args);
   if (command === "employee.update") return employeeUpdate(db, args);

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { adminWeek } from "./admin.js";
+import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
 import { handleAgentCommand } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
@@ -281,6 +281,22 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/projects/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setProjectOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/admin/timesheets/:id/approve",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await approveInHouseTimesheet(db, req.employee, req.params.id, req.body?.password));
+    }),
+  );
+
+  app.post("/api/admin/punches/:id/correct", requireAdmin, (req, res, next) => {
+    try {
+      res.json(correctWorkerPunch(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }
