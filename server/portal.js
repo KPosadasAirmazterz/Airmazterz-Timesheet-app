@@ -192,7 +192,7 @@ export async function portalLogin(db, req, now = new Date()) {
         company.portal_pin_hash,
       );
     }
-    revokeCompanySessions(db, company.id, now);
+    // Several foremen share one company PIN, so a new login leaves the other phones signed in.
     db.prepare(
       `INSERT INTO company_sessions (id, token_hash, company_id, created_at, expires_at, revoked_at)
        VALUES (?, ?, ?, ?, ?, NULL)`,

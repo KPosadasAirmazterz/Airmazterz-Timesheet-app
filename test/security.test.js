@@ -191,7 +191,7 @@ test("an admin can change a legacy plaintext password without being reset", asyn
   }
 });
 
-test("a new login replaces that account's older sessions and logout still kills the new one", async () => {
+test("a new crew login replaces that worker's older sessions, and two portal logins stay signed in", async () => {
   const harness = await start();
   const { db, base } = harness;
   try {
@@ -246,13 +246,14 @@ test("a new login replaces that account's older sessions and logout still kills 
       method: "POST",
       body: { username: "zz.other", pin: "246810" },
     });
-    assert.equal((await request(base, "/api/portal/timesheets", { token: portalA.data.token })).response.status, 401);
+    assert.equal((await request(base, "/api/portal/timesheets", { token: portalA.data.token })).response.status, 200);
     assert.equal((await request(base, "/api/portal/timesheets", { token: portalB.data.token })).response.status, 200);
     assert.equal((await request(base, "/api/portal/timesheets", { token: otherPortal.data.token })).response.status, 200);
     assert.equal(
       (await request(base, "/api/portal/logout", { method: "POST", token: portalB.data.token })).response.status,
       200,
     );
+    assert.equal((await request(base, "/api/portal/timesheets", { token: portalA.data.token })).response.status, 200);
     assert.equal((await request(base, "/api/portal/timesheets", { token: portalB.data.token })).response.status, 401);
     assert.equal(company.id === otherCompany.id, false);
   } finally {
