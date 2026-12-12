@@ -6,4 +6,4 @@ Every admin action is a plain button with a plain-English label on an admin scre
 
 The hour correction is the **Fix hours** button on the week review. The admin types a reason, clicks **Fix hours**, then clicks **Confirm**. The button calls the normal admin route `/api/admin/punches/:id/correct`. It does not call `/api/agent/commands`. That route runs the existing `punch.correct` logic.
 
-In-house foreman approval is the **Approve** button on that same week review, and only for those sheets. The project name choice is the **Save job name** button on the Companies tab.
+In-house foreman approval is the **Approve** button on that same week review, and only for those sheets.
