@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
+import { projectLabel } from "./labels.js";
 import { normalizeLocation } from "./location.js";
 import { addDays, chicagoDate, isValidISODate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
@@ -92,15 +93,27 @@ export function workerAssignment(db, employeeId) {
       `SELECT e.assigned_project_id AS project_id,
               e.assigned_foreman AS foreman,
               p.name AS project_name,
-              p.active AS project_active
+              p.po_number, p.label_mode, p.active AS project_active,
+              c.name AS company_name, c.address AS company_address, c.city AS company_city
        FROM employees e
        LEFT JOIN projects p ON p.id = e.assigned_project_id
+       LEFT JOIN companies c ON c.id = p.company_id
        WHERE e.id = ?`,
     )
     .get(employeeId);
   const project =
     row?.project_id && row.project_name && row.project_active === 1
-      ? { id: row.project_id, name: row.project_name }
+      ? {
+          id: row.project_id,
+          name: projectLabel({
+            name: row.project_name,
+            poNumber: row.po_number,
+            labelMode: row.label_mode,
+            companyName: row.company_name,
+            companyAddress: row.company_address,
+            companyCity: row.company_city,
+          }),
+        }
       : null;
   return { project, foreman: cleanForeman(row?.foreman) };
 }
@@ -154,7 +167,7 @@ export function weekPayload(db, employeeId) {
   const submission = db
     .prepare(
       `SELECT id, submitted_at, foreman, signature, regular_hours, overtime_hours, total_hours,
-              approved_at, approved_company_name
+              approved_at, approved_company_name, approved_admin_name
        FROM timesheets
        WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
     )
@@ -163,8 +176,17 @@ export function weekPayload(db, employeeId) {
     ? null
     : db
         .prepare(
-          `SELECT company_name, note, flagged_at
+          `SELECT company_name, note, flagged_at, kind
            FROM timesheet_flags
+           WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
+        )
+        .get(employeeId, project.id, ending);
+
+  const reset = submission
+    ? null
+    : db
+        .prepare(
+          `SELECT created_at FROM hour_resets
            WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
         )
         .get(employeeId, project.id, ending);
@@ -176,10 +198,11 @@ export function weekPayload(db, employeeId) {
     regular: summary.regular,
     overtime: summary.overtime,
     total: summary.total,
-    punches: visible,
+    punches: visible.map((punch) => ({ ...punch, projectName: project.name })),
     flag: flag
-      ? { companyName: flag.company_name, note: flag.note, flaggedAt: flag.flagged_at }
+      ? { companyName: flag.company_name, note: flag.note, flaggedAt: flag.flagged_at, kind: flag.kind || "flag" }
       : null,
+    reset: reset ? { at: reset.created_at } : null,
     submission: submission
       ? {
           id: submission.id,
@@ -190,7 +213,7 @@ export function weekPayload(db, employeeId) {
           overtime: submission.overtime_hours,
           total: submission.total_hours,
           approvedAt: submission.approved_at,
-          approvedBy: submission.approved_company_name,
+          approvedBy: submission.approved_company_name || submission.approved_admin_name,
         }
       : null,
   };
@@ -260,7 +283,10 @@ export function clock(db, employee, body) {
     return open.id;
   })();
 
-  return mapPunch(punchById(db, punchId));
+  const punch = mapPunch(punchById(db, punchId));
+  const labeled = workerAssignment(db, employee.id).project;
+  if (labeled && punch.projectId === labeled.id) punch.projectName = labeled.name;
+  return punch;
 }
 
 export function submitTimesheet(db, employee, body) {
@@ -339,6 +365,9 @@ export function submitTimesheet(db, employee, body) {
     }
     db.prepare(
       "DELETE FROM timesheet_flags WHERE employee_id = ? AND project_id = ? AND week_ending = ?",
+    ).run(employee.id, project.id, weekEnding);
+    db.prepare(
+      "DELETE FROM hour_resets WHERE employee_id = ? AND project_id = ? AND week_ending = ?",
     ).run(employee.id, project.id, weekEnding);
 
     return {

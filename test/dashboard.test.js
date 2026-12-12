@@ -418,13 +418,13 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.equal(mine.timeZone, "America/Chicago");
     const mineNames = mine.groups.map((group) => group.companyName);
     assert.deepEqual(mineNames, ["TEST Co"]);
-    const nightWorker = mine.groups[0].sites.find((site) => site.projectName === "TEST Night Site").workers[0];
+    const nightWorker = mine.groups[0].sites.find((site) => site.projectName.includes("TEST Night Site")).workers[0];
     assert.equal(nightWorker.name, "Test Worker Late");
     assert.equal(nightWorker.longShift, true);
     assert.equal(nightWorker.hoursSoFar, 13);
     assert.equal(nightWorker.clockInCentral, "Thu, Dec 10, 11:00 PM CT");
     assert.equal(nightWorker.location.mapUrl, "https://www.google.com/maps?q=32.7767,-96.797");
-    const recent = mine.groups[0].sites.find((site) => site.projectName === "TEST North Lot").workers[0];
+    const recent = mine.groups[0].sites.find((site) => site.projectName.includes("TEST North Lot")).workers[0];
     assert.equal(recent.longShift, false);
     assert.equal(recent.location.status, "no_location");
     assert.equal(recent.location.mapUrl, null);

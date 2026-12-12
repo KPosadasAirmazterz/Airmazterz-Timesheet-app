@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { assertUsername, BCRYPT_COST, normalizeUsername } from "./accounts.js";
 import { recordAdminAudit } from "./audit.js";
 import { hashToken, SESSION_HOURS } from "./auth.js";
+import { projectLabel } from "./labels.js";
 import { weekStartMonday } from "./time.js";
 
 const PIN_RE = /^\d{6,8}$/;
@@ -207,7 +208,7 @@ function loadSheet(db, timesheetId) {
     db
       .prepare(
         `SELECT t.*, pr.company_id AS project_company_id, pr.name AS project_name,
-                e.display_name AS worker_name, e.assigned_project_id,
+                e.display_name AS worker_name, e.in_house_foreman, e.assigned_project_id,
                 assigned.company_id AS assigned_company_id
          FROM timesheets t
          JOIN projects pr ON pr.id = t.project_id
@@ -221,6 +222,7 @@ function loadSheet(db, timesheetId) {
 
 function assertCompanySheet(company, sheet) {
   if (!sheet) throw fail(404, "Timesheet not found.");
+  if (sheet.in_house_foreman === 1) throw fail(403, "The office approves that timesheet.");
   if (sheet.project_company_id !== company.id || sheet.assigned_company_id !== company.id) {
     throw fail(403, "That timesheet is not for your company.");
   }
@@ -243,12 +245,15 @@ export function portalQueue(db, company) {
     .prepare(
       `SELECT t.id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
               t.regular_hours, t.overtime_hours, t.total_hours,
-              e.display_name AS worker_name, pr.name AS project_name
+              e.display_name AS worker_name, pr.name AS project_name,
+              pr.po_number, pr.label_mode, c.name AS company_name, c.address AS company_address, c.city AS company_city
        FROM timesheets t
        JOIN employees e ON e.id = t.employee_id
        JOIN projects pr ON pr.id = t.project_id
        JOIN projects assigned ON assigned.id = e.assigned_project_id
+       LEFT JOIN companies c ON c.id = pr.company_id
        WHERE t.approved_at IS NULL
+         AND e.in_house_foreman = 0
          AND pr.company_id = ?
          AND assigned.company_id = ?
        ORDER BY t.submitted_at, e.display_name COLLATE NOCASE`,
@@ -259,7 +264,14 @@ export function portalQueue(db, company) {
     timesheets: rows.map((row) => ({
       id: row.id,
       workerName: row.worker_name,
-      projectName: row.project_name,
+      projectName: projectLabel({
+        name: row.project_name,
+        poNumber: row.po_number,
+        labelMode: row.label_mode,
+        companyName: row.company_name,
+        companyAddress: row.company_address,
+        companyCity: row.company_city,
+      }),
       foreman: row.foreman,
       weekEnding: row.week_ending,
       weekStart: weekStartMonday(row.week_ending),

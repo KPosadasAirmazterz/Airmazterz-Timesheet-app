@@ -3,6 +3,9 @@ const ACTION_LABELS = {
   "company.update": "Edited company",
   "company.set_owner": "Changed owner",
   "company.portal": "Updated company login",
+  "project.label": "Changed project label",
+  "timesheet.approve": "Approved timesheet",
+  "punch.correct": "Corrected hours",
   "project.create": "Added job site",
   "project.assign": "Moved job site",
   "project.move": "Moved job site",
@@ -32,6 +35,13 @@ const FIELD_LABELS = {
   foreman: "Foreman",
   login: "Login",
   credential: "PIN",
+  inHouseForeman: "Airmazterz foreman",
+  poNumber: "PO number",
+  labelMode: "Label",
+  reason: "Reason",
+  clockInAt: "Clock in",
+  clockOutAt: "Clock out",
+  approvedBy: "Approved by",
 };
 
 const FIELD_ORDER = [
@@ -49,6 +59,13 @@ const FIELD_ORDER = [
   "foreman",
   "login",
   "credential",
+  "inHouseForeman",
+  "poNumber",
+  "labelMode",
+  "reason",
+  "clockInAt",
+  "clockOutAt",
+  "approvedBy",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);

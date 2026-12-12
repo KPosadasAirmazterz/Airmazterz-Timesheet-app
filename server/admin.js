@@ -1,6 +1,10 @@
+import bcrypt from "bcryptjs";
 import { summarizePunches } from "./hours.js";
+import { projectLabel } from "./labels.js";
 import { mapPunch } from "./timesheet.js";
-import { addDays, chicagoDate, isSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { adminActor, recordAdminAudit } from "./audit.js";
+import { correctPunch } from "./agent.js";
+import { addDays, chicagoDate, isSunday, snapToSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -20,10 +24,13 @@ export function adminWeek(db, weekEndingInput) {
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
   const rows = db
     .prepare(
-      `SELECT p.*, pr.name AS project_name, e.display_name AS employee_name, e.username AS employee_username
+      `SELECT p.*, pr.name AS project_name, pr.po_number, pr.label_mode,
+              c.name AS company_name, c.address AS company_address, c.city AS company_city,
+              e.display_name AS employee_name, e.username AS employee_username, e.in_house_foreman
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
        JOIN employees e ON e.id = p.employee_id
+       LEFT JOIN companies c ON c.id = pr.company_id
        WHERE p.clock_out_at IS NOT NULL
          AND p.clock_in_at >= ?
          AND p.clock_in_at < ?
@@ -40,15 +47,24 @@ export function adminWeek(db, weekEndingInput) {
         id: row.employee_id,
         name: row.employee_name,
         username: row.employee_username,
+        inHouse: row.in_house_foreman === 1,
         punches: [],
       });
     }
+    row.project_name = projectLabel({
+      name: row.project_name,
+      poNumber: row.po_number,
+      labelMode: row.label_mode,
+      companyName: row.company_name,
+      companyAddress: row.company_address,
+      companyCity: row.company_city,
+    });
     byEmployee.get(row.employee_id).punches.push(row);
   }
 
   const sheets = db
     .prepare(
-      `SELECT employee_id, project_id, foreman, approved_at, approved_company_name
+      `SELECT id, employee_id, project_id, foreman, approved_at, approved_company_name, approved_admin_name
        FROM timesheets WHERE week_ending = ?`,
     )
     .all(ending);
@@ -80,7 +96,7 @@ export function adminWeek(db, weekEndingInput) {
         if (sheet?.approved_at) {
           approval = {
             status: "approved",
-            companyName: sheet.approved_company_name,
+            companyName: sheet.approved_company_name || sheet.approved_admin_name,
             approvedAt: sheet.approved_at,
           };
         } else if (sheet) {
@@ -92,11 +108,21 @@ export function adminWeek(db, weekEndingInput) {
             note: flag.note,
             flaggedAt: flag.flagged_at,
           };
+        } else if (
+          db
+            .prepare(
+              "SELECT 1 AS ok FROM hour_resets WHERE employee_id = ? AND project_id = ? AND week_ending = ?",
+            )
+            .get(employee.id, punch.project_id, ending)
+        ) {
+          approval = { status: "needs_signature" };
         }
         projects.push({
           projectId: punch.project_id,
           projectName: punch.project_name,
           foreman: sheet?.foreman ?? null,
+          inHouse: employee.inHouse,
+          timesheetId: sheet?.id ?? null,
           approval,
           days: projectSummary.days,
           regular: projectSummary.regular,
@@ -123,4 +149,131 @@ export function adminWeek(db, weekEndingInput) {
     timeZone: "America/Chicago",
     employees,
   };
+}
+
+const DELETE_LOCK = `CREATE TRIGGER IF NOT EXISTS timesheets_lock_approved_delete
+BEFORE DELETE ON timesheets
+WHEN OLD.approved_at IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'approved timesheet is locked');
+END;`;
+
+function deleteTimesheet(db, row) {
+  if (!row?.approved_at) {
+    db.prepare("DELETE FROM timesheets WHERE id = ?").run(row.id);
+    return;
+  }
+  db.exec("DROP TRIGGER IF EXISTS timesheets_lock_approved_delete");
+  try {
+    db.prepare("DELETE FROM timesheets WHERE id = ?").run(row.id);
+  } finally {
+    db.exec(DELETE_LOCK);
+  }
+}
+
+function clearWeekPaper(db, employeeId, projectId, weekEnding, nowIso) {
+  const sheet = db
+    .prepare("SELECT id, approved_at FROM timesheets WHERE employee_id = ? AND project_id = ? AND week_ending = ?")
+    .get(employeeId, projectId, weekEnding);
+  const flag = db
+    .prepare("SELECT id FROM timesheet_flags WHERE employee_id = ? AND project_id = ? AND week_ending = ?")
+    .get(employeeId, projectId, weekEnding);
+  if (!sheet && !flag) return false;
+  if (sheet) deleteTimesheet(db, sheet);
+  if (flag) db.prepare("DELETE FROM timesheet_flags WHERE id = ?").run(flag.id);
+  db.prepare(
+    `INSERT INTO hour_resets (employee_id, project_id, week_ending, created_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT (employee_id, project_id, week_ending) DO UPDATE SET created_at = excluded.created_at`,
+  ).run(employeeId, projectId, weekEnding, nowIso);
+  return true;
+}
+
+export async function approveInHouseTimesheet(db, admin, timesheetId, password, now = new Date()) {
+  const sheet = db
+    .prepare(
+      `SELECT t.id, t.approved_at, t.foreman, e.display_name AS worker_name, e.in_house_foreman
+       FROM timesheets t
+       JOIN employees e ON e.id = t.employee_id
+       WHERE t.id = ?`,
+    )
+    .get(timesheetId);
+  if (!sheet) throw httpError(404, "Timesheet not found.");
+  if (sheet.in_house_foreman !== 1) throw httpError(403, "Only an Airmazterz foreman sheet can be approved here.");
+  if (sheet.approved_at) throw httpError(409, "This timesheet is already approved.");
+  const adminRow = db.prepare("SELECT id, display_name, password_hash FROM employees WHERE id = ?").get(admin.id);
+  const supplied = typeof password === "string" ? password : "";
+  const match = supplied.length > 0 && supplied.length <= 72 && (await bcrypt.compare(supplied, adminRow.password_hash));
+  if (!match) throw httpError(400, "Password is wrong.");
+  const approvedAt = now.toISOString();
+  db.transaction(() => {
+    const changed = db
+      .prepare(
+        `UPDATE timesheets
+         SET approved_at = ?, approved_admin_id = ?, approved_admin_name = ?
+         WHERE id = ? AND approved_at IS NULL`,
+      )
+      .run(approvedAt, adminRow.id, adminRow.display_name, sheet.id);
+    if (changed.changes !== 1) throw httpError(409, "This timesheet is already approved.");
+    recordAdminAudit(db, {
+      actor: adminActor(admin),
+      action: "timesheet.approve",
+      targetType: "timesheet",
+      targetId: sheet.id,
+      before: { name: sheet.worker_name, approved: false },
+      after: { name: sheet.worker_name, approvedBy: adminRow.display_name },
+      now,
+    });
+  })();
+  return {
+    id: sheet.id,
+    workerName: sheet.worker_name,
+    approvedBy: adminRow.display_name,
+    approvedAt,
+  };
+}
+
+export function correctWorkerPunch(db, admin, punchId, body, now = new Date()) {
+  const punch = db
+    .prepare(
+      `SELECT p.id, p.employee_id, p.project_id, p.clock_in_at, p.clock_out_at, e.display_name AS worker_name
+       FROM punches p
+       JOIN employees e ON e.id = p.employee_id
+       WHERE p.id = ?`,
+    )
+    .get(punchId);
+  if (!punch) throw httpError(404, "Punch not found.");
+  const result = correctPunch(db, {
+    punchId,
+    clockInAt: body?.clockInAt,
+    clockOutAt: body?.clockOutAt,
+    reason: body?.reason,
+  });
+  const updated = db.prepare("SELECT clock_in_at, clock_out_at, original_clock_in_at, original_clock_out_at FROM punches WHERE id = ?").get(punchId);
+  const weeks = new Set([
+    snapToSunday(chicagoDate(punch.clock_in_at)),
+    snapToSunday(chicagoDate(updated.clock_in_at)),
+  ]);
+  let resigned = false;
+  const nowIso = now.toISOString();
+  db.transaction(() => {
+    for (const weekEnding of weeks) {
+      if (clearWeekPaper(db, punch.employee_id, punch.project_id, weekEnding, nowIso)) resigned = true;
+    }
+    recordAdminAudit(db, {
+      actor: adminActor(admin),
+      action: "punch.correct",
+      targetType: "punch",
+      targetId: punch.id,
+      before: { name: punch.worker_name, clockInAt: punch.clock_in_at, clockOutAt: punch.clock_out_at },
+      after: {
+        name: punch.worker_name,
+        clockInAt: updated.clock_in_at,
+        clockOutAt: updated.clock_out_at,
+        reason: body.reason.trim(),
+      },
+      now,
+    });
+  })();
+  return { ...result, originalClockInAt: updated.original_clock_in_at, originalClockOutAt: updated.original_clock_out_at, resigned };
 }

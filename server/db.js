@@ -188,8 +188,11 @@ function migrate(db) {
   ensureColumn(db, "punches", "corrected_at", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "projects", "po_number", "TEXT");
+  ensureColumn(db, "projects", "label_mode", "TEXT NOT NULL DEFAULT 'address'");
   ensureColumn(db, "employees", "assigned_project_id", "TEXT REFERENCES projects(id)");
   ensureColumn(db, "employees", "assigned_foreman", "TEXT");
+  ensureColumn(db, "employees", "in_house_foreman", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "companies", "portal_username", "TEXT");
   ensureColumn(db, "companies", "portal_pin_hash", "TEXT");
   ensureColumn(db, "companies", "portal_active", "INTEGER NOT NULL DEFAULT 0");
@@ -197,6 +200,8 @@ function migrate(db) {
   ensureColumn(db, "timesheets", "approved_company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "timesheets", "approved_company_name", "TEXT");
   ensureColumn(db, "timesheets", "approved_foreman_name", "TEXT");
+  ensureColumn(db, "timesheets", "approved_admin_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "timesheets", "approved_admin_name", "TEXT");
   db.exec(`
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
@@ -226,6 +231,14 @@ function migrate(db) {
       UNIQUE (employee_id, project_id, week_ending)
     );
 
+    CREATE TABLE IF NOT EXISTS hour_resets (
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      week_ending TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (employee_id, project_id, week_ending)
+    );
+
     CREATE TRIGGER IF NOT EXISTS timesheets_lock_approved
     BEFORE UPDATE ON timesheets
     WHEN OLD.approved_at IS NOT NULL
@@ -240,6 +253,7 @@ function migrate(db) {
       SELECT RAISE(ABORT, 'approved timesheet is locked');
     END;
   `);
+  ensureColumn(db, "timesheet_flags", "kind", "TEXT NOT NULL DEFAULT 'flag'");
 }
 
 function ensureColumn(db, table, name, definition) {

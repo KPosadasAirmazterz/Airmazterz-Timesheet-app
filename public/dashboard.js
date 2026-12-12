@@ -194,7 +194,8 @@ function renderSite(site, companyId, payload) {
   const block = el("div", "site");
   block.dataset.siteId = site.id;
   block.dataset.siteName = site.name;
-  block.append(el("h3", null, site.name));
+  block.append(el("h3", null, site.label || site.name));
+  if (site.label && site.label !== site.name) block.append(el("p", "hint", site.name));
   block.append(el("p", "hint", site.active ? "Active job site" : "Inactive job site"));
   block.append(el("p", "detail", `Owner: ${ownerText(site.owner)}`));
 
@@ -217,7 +218,34 @@ function renderSite(site, companyId, payload) {
   ownerButton.dataset.saveProjectOwner = site.id;
   owner.append(field("Owner", ownerSelect), ownerButton);
 
-  block.append(move, owner);
+  const labelPair = el("div", "dash-pair");
+  const po = document.createElement("input");
+  po.className = "site-po";
+  po.maxLength = 40;
+  po.autocomplete = "off";
+  po.value = site.poNumber || "";
+  const mode = selectEl(
+    [
+      { value: "address", label: "Company and address" },
+      { value: "po", label: "PO number" },
+    ],
+    site.labelMode === "po" ? "po" : "address",
+  );
+  mode.className = "site-label-mode";
+  const poOption = mode.querySelector('option[value="po"]');
+  const syncPo = () => {
+    const hasPo = po.value.trim().length > 0;
+    poOption.disabled = !hasPo;
+    if (!hasPo) mode.value = "address";
+  };
+  po.addEventListener("input", syncPo);
+  syncPo();
+  const saveLabel = el("button", "ghost", "Save label");
+  saveLabel.type = "button";
+  saveLabel.dataset.saveProjectLabel = site.id;
+  labelPair.append(field("PO number", po), field("Label", mode), saveLabel);
+
+  block.append(move, owner, labelPair);
   return block;
 }
 
@@ -373,11 +401,17 @@ function renderAssignments(assignments) {
     foreman.maxLength = 80;
     foreman.value = worker.foreman || "";
     foreman.autocomplete = "off";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "assign-in-house";
+    box.checked = Boolean(worker.inHouseForeman);
+    const boxLabel = el("label");
+    boxLabel.append(box, " Airmazterz foreman");
     const button = el("button", "primary-dark", "Save");
     button.type = "button";
     button.dataset.saveAssignment = worker.id;
     const pair = el("div", "dash-pair");
-    pair.append(field("Project", projectSelect), field("Foreman", foreman), button);
+    pair.append(field("Project", projectSelect), field("Foreman", foreman), boxLabel, button);
     block.append(pair);
     card.append(block);
   }
@@ -742,13 +776,29 @@ function bind() {
       const block = button.closest("[data-worker-id]");
       const projectId = block.querySelector(".assign-project").value || null;
       const foreman = block.querySelector(".assign-foreman").value;
+      const inHouseForeman = block.querySelector(".assign-in-house").checked;
       guard(async () => {
         await api(`/api/admin/employees/${button.dataset.saveAssignment}/assignment`, {
           method: "POST",
-          body: { projectId, foreman },
+          body: { projectId, foreman, inHouseForeman },
         });
         await loadCompanies();
         setStatus(`Saved assignment for ${block.dataset.workerName}.`);
+      });
+      return;
+    }
+    if (button.dataset.saveProjectLabel) {
+      const site = button.closest("[data-site-id]");
+      guard(async () => {
+        await api(`/api/admin/projects/${button.dataset.saveProjectLabel}/label`, {
+          method: "POST",
+          body: {
+            poNumber: site.querySelector(".site-po").value,
+            labelMode: site.querySelector(".site-label-mode").value,
+          },
+        });
+        await loadCompanies();
+        setStatus("Saved the project label.");
       });
       return;
     }

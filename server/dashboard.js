@@ -8,6 +8,7 @@ import {
   updateCompany,
 } from "./companies.js";
 import { hoursBetween } from "./hours.js";
+import { projectLabel, setProjectLabel } from "./labels.js";
 import { setCompanyPortal } from "./portal.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
@@ -74,10 +75,10 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
          e.id AS employee_id,
          e.display_name AS employee_name,
          pr.id AS project_id,
-         pr.name AS project_name,
+         pr.name AS project_name, pr.po_number, pr.label_mode,
          pr.owner_id AS project_owner_id,
          pr.company_id,
-         c.name AS company_name,
+         c.name AS company_name, c.address AS company_address, c.city AS company_city,
          c.owner_id AS company_owner_id
        FROM punches p
        JOIN employees e ON e.id = p.employee_id
@@ -108,7 +109,14 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
     if (!group.sites.has(row.project_id)) {
       group.sites.set(row.project_id, {
         projectId: row.project_id,
-        projectName: row.project_name,
+        projectName: projectLabel({
+          name: row.project_name,
+          poNumber: row.po_number,
+          labelMode: row.label_mode,
+          companyName: row.company_name,
+          companyAddress: row.company_address,
+          companyCity: row.company_city,
+        }),
         workers: [],
       });
     }
@@ -172,10 +180,20 @@ function ownerOf(row) {
   return { id: row.owner_id, name: row.owner_name, username: row.owner_username };
 }
 
-function siteOf(row) {
+function siteOf(row, company) {
   return {
     id: row.id,
     name: row.name,
+    label: projectLabel({
+      name: row.name,
+      poNumber: row.po_number,
+      labelMode: row.label_mode,
+      companyName: company?.name || null,
+      companyAddress: company?.address || null,
+      companyCity: company?.city || null,
+    }),
+    poNumber: row.po_number || "",
+    labelMode: row.label_mode || "address",
     active: row.active === 1,
     owner: ownerOf(row),
   };
@@ -202,7 +220,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
   const projectRows = db
     .prepare(
-      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id,
+      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id, p.po_number, p.label_mode,
               e.display_name AS owner_name, e.username AS owner_username
        FROM projects p
        LEFT JOIN employees e ON e.id = p.owner_id
@@ -217,7 +235,7 @@ export function companiesPage(db, { scope, viewerId }) {
     const sites = projectRows
       .filter((project) => project.company_id === company.id)
       .filter((project) => !mine || ownsCompany || project.owner_id === viewerId)
-      .map(siteOf);
+      .map((project) => siteOf(project, company));
     if (mine && !ownsCompany && sites.length === 0) continue;
     companies.push({
       id: company.id,
@@ -237,7 +255,7 @@ export function companiesPage(db, { scope, viewerId }) {
   const unassigned = projectRows
     .filter((project) => !project.company_id)
     .filter((project) => !mine || project.owner_id === viewerId)
-    .map(siteOf);
+    .map((project) => siteOf(project, null));
 
   return {
     scope,
@@ -305,6 +323,12 @@ export async function setCompanyPortalFromBody(db, employee, companyId, body) {
   return setCompanyPortal(db, companyId, input, adminActor(employee));
 }
 
+export function setProjectLabelFromBody(db, employee, projectId, body) {
+  const input = pick(body, ["poNumber", "labelMode"]);
+  if (!Object.hasOwn(input, "labelMode")) fail(400, "labelMode is required.");
+  return setProjectLabel(db, projectId, input, adminActor(employee));
+}
+
 export function setProjectOwnerFromBody(db, employee, projectId, body) {
   const input = pick(body, ["ownerId"]);
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
@@ -314,7 +338,7 @@ export function assignmentPage(db) {
   const workers = db
     .prepare(
       `SELECT e.id, e.username, e.display_name AS name, e.assigned_project_id AS project_id,
-              e.assigned_foreman AS foreman, p.name AS project_name, p.active AS project_active
+              e.assigned_foreman AS foreman, e.in_house_foreman, p.name AS project_name, p.active AS project_active
        FROM employees e
        LEFT JOIN projects p ON p.id = e.assigned_project_id
        WHERE e.role = 'employee' AND e.active = 1
@@ -333,6 +357,7 @@ export function assignmentPage(db) {
       projectName: worker.project_name,
       projectActive: worker.project_active == null ? null : worker.project_active === 1,
       foreman: worker.foreman || "",
+      inHouseForeman: worker.in_house_foreman === 1,
     })),
     projects,
   };

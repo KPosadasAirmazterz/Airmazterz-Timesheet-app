@@ -45,7 +45,53 @@ function dayTable(days) {
   return table;
 }
 
-function punchItem(punch) {
+function chicagoWall(iso) {
+  if (!iso) return "";
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = {};
+  for (const part of fmt.formatToParts(new Date(iso))) {
+    if (part.type !== "literal") parts[part.type] = part.value;
+  }
+  if (parts.hour === "24") parts.hour = "00";
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+export function chicagoWallToIso(wall) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(wall || "");
+  if (!match) return null;
+  const desired = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]));
+  let guess = desired;
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  for (let step = 0; step < 4; step += 1) {
+    const parts = {};
+    for (const part of fmt.formatToParts(new Date(guess))) {
+      if (part.type !== "literal") parts[part.type] = part.value;
+    }
+    const hour = parts.hour === "24" ? 0 : Number(parts.hour);
+    const got = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), hour, Number(parts.minute));
+    if (got === desired) break;
+    guess += desired - got;
+  }
+  return new Date(guess).toISOString();
+}
+
+function punchItem(punch, actions) {
   const item = document.createElement("li");
   item.className = "punch";
   const when = document.createElement("p");
@@ -61,10 +107,38 @@ function punchItem(punch) {
   clockOut.className = "loc-line";
   clockOut.textContent = `Out: ${formatPlace(punch.clockOutLocation)}`;
   item.append(when, hours, clockIn, clockOut);
+  if (!actions?.correct) return item;
+  const inn = document.createElement("input");
+  inn.type = "datetime-local";
+  inn.className = "correct-in";
+  inn.value = chicagoWall(punch.clockInAt);
+  const out = document.createElement("input");
+  out.type = "datetime-local";
+  out.className = "correct-out";
+  out.value = chicagoWall(punch.clockOutAt);
+  const reason = document.createElement("input");
+  reason.className = "correct-reason";
+  reason.maxLength = 500;
+  reason.placeholder = "Reason required";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "ghost";
+  save.textContent = "Save correction";
+  save.dataset.correctPunch = punch.id;
+  const inLabel = document.createElement("label");
+  inLabel.textContent = "Clock in";
+  inLabel.append(inn);
+  const outLabel = document.createElement("label");
+  outLabel.textContent = "Clock out";
+  outLabel.append(out);
+  const reasonLabel = document.createElement("label");
+  reasonLabel.textContent = "Reason";
+  reasonLabel.append(reason);
+  item.append(inLabel, outLabel, reasonLabel, save);
   return item;
 }
 
-export function renderAdminBoard(root, empty, payload) {
+export function renderAdminBoard(root, empty, payload, actions) {
   root.replaceChildren();
   const employees = payload?.employees || [];
   empty.hidden = employees.length > 0;
@@ -91,6 +165,8 @@ export function renderAdminBoard(root, empty, payload) {
       } else if (state === "flagged") {
         approval.className = "form-error";
         approval.textContent = `Flagged by ${project.approval.companyName} on ${formatWhen(project.approval.flaggedAt)}. ${project.approval.note}`;
+      } else if (state === "needs_signature") {
+        approval.textContent = "The office changed these hours. A new signature is needed.";
       } else if (state === "waiting") {
         approval.textContent = "Approval: waiting";
       } else {
@@ -101,8 +177,23 @@ export function renderAdminBoard(root, empty, payload) {
       totals.textContent = `Regular ${formatHours(project.regular)} · Overtime ${formatHours(project.overtime)} · Total ${formatHours(project.total)}`;
       const list = document.createElement("ul");
       list.className = "punch-log";
-      for (const punch of project.punches) list.append(punchItem(punch));
+      for (const punch of project.punches) list.append(punchItem(punch, actions));
       block.append(title, foreman, approval, dayTable(project.days), totals, list);
+      if (actions?.approve && project.inHouse && state === "waiting" && project.timesheetId) {
+        const password = document.createElement("input");
+        password.type = "password";
+        password.className = "approve-password";
+        password.autocomplete = "current-password";
+        const label = document.createElement("label");
+        label.textContent = "Admin password";
+        label.append(password);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "primary-dark";
+        button.textContent = "Approve";
+        button.dataset.approveSheet = project.timesheetId;
+        block.append(label, button);
+      }
       section.append(block);
     }
     root.append(section);

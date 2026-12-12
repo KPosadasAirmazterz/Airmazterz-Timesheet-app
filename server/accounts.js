@@ -113,10 +113,10 @@ function cleanAssignedForeman(value) {
   return cleaned || null;
 }
 
-export function setWorkerAssignment(db, workerId, { projectId, foreman }, actor) {
+export function setWorkerAssignment(db, workerId, { projectId, foreman, inHouseForeman }, actor) {
   const employee = db
     .prepare(
-      `SELECT id, username, display_name, role, active, assigned_project_id, assigned_foreman
+      `SELECT id, username, display_name, role, active, assigned_project_id, assigned_foreman, in_house_foreman
        FROM employees WHERE id = ?`,
     )
     .get(workerId);
@@ -131,6 +131,10 @@ export function setWorkerAssignment(db, workerId, { projectId, foreman }, actor)
     if (!nextProject || nextProject.active !== 1) throw httpError(400, "Choose an active project.");
   }
   const nextForeman = cleanAssignedForeman(foreman);
+  if (inHouseForeman != null && typeof inHouseForeman !== "boolean") {
+    throw httpError(400, "inHouseForeman must be true or false.");
+  }
+  const nextInHouse = typeof inHouseForeman === "boolean" ? inHouseForeman : employee.in_house_foreman === 1;
 
   const beforeProject = employee.assigned_project_id
     ? db.prepare("SELECT id, name FROM projects WHERE id = ?").get(employee.assigned_project_id)
@@ -141,20 +145,20 @@ export function setWorkerAssignment(db, workerId, { projectId, foreman }, actor)
     username: employee.username,
     projectName: beforeProject?.name ?? null,
     foreman: cleanForemanOrNull(employee.assigned_foreman),
+    inHouseForeman: employee.in_house_foreman === 1,
   };
   const after = {
     ...before,
     projectName: nextProject?.name ?? null,
     foreman: nextForeman,
+    inHouseForeman: nextInHouse,
   };
   if (JSON.stringify(before) === JSON.stringify(after)) return after;
 
   db.transaction(() => {
-    db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(
-      nextProject?.id ?? null,
-      nextForeman,
-      employee.id,
-    );
+    db.prepare(
+      "UPDATE employees SET assigned_project_id = ?, assigned_foreman = ?, in_house_foreman = ? WHERE id = ?",
+    ).run(nextProject?.id ?? null, nextForeman, nextInHouse ? 1 : 0, employee.id);
     recordAdminAudit(db, {
       actor: actor || "cli",
       action: "employee.assign",
