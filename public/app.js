@@ -1,4 +1,4 @@
-import { renderAdminBoard } from "./admin.js";
+import { chicagoWallToIso, renderAdminBoard } from "./admin.js";
 import { snapToSunday, isValidISODate } from "./shared/dates.js";
 import { captureLocation, GPS_OPTIONS } from "./location.js";
 
@@ -346,6 +346,9 @@ function applyWeek(week) {
   } else if (week.submission) {
     approvalStatus.hidden = false;
     approvalStatus.textContent = "Waiting for approval";
+  } else if (week.reset) {
+    approvalStatus.hidden = false;
+    approvalStatus.textContent = "The office changed your hours. You'll need to sign again.";
   } else if (week.flag) {
     approvalStatus.hidden = false;
     approvalStatus.textContent = "Your foreman flagged this week. The office will review it; you'll need to sign again.";
@@ -427,8 +430,59 @@ async function loadAdminWeek() {
   const payload = await api(query ? `/api/admin/week?${query}` : "/api/admin/week");
   if (adminWeekInput.value !== payload.weekEnding) adminWeekInput.value = payload.weekEnding;
   adminWeekHelp.textContent = `Monday ${formatCalendar(payload.weekStart)} through Sunday ${formatCalendar(payload.weekEnding)}, Central Time.`;
-  renderAdminBoard(adminRows, adminEmpty, payload);
+  renderAdminBoard(adminRows, adminEmpty, payload, {
+    async approve(id, password) {
+      await api(`/api/admin/timesheets/${id}/approve`, { method: "POST", body: { password } });
+      await loadAdminWeek();
+    },
+    async correct(id, body) {
+      await api(`/api/admin/punches/${id}/correct`, { method: "POST", body });
+      await loadAdminWeek();
+    },
+  });
 }
+
+adminRows.addEventListener("click", (event) => {
+  const approve = event.target.closest("[data-approve-sheet]");
+  const correct = event.target.closest("[data-correct-punch]");
+  const confirmFix = event.target.closest("[data-confirm-punch]");
+  if (!approve && !correct && !confirmFix) return;
+  if (correct) {
+    const punch = correct.closest(".punch");
+    const reason = punch.querySelector(".correct-reason").value.trim();
+    if (!reason) {
+      adminError.hidden = false;
+      adminError.textContent = "Enter a reason before fixing the hours.";
+      return;
+    }
+    adminError.hidden = true;
+    correct.dataset.confirmPunch = correct.dataset.correctPunch;
+    delete correct.dataset.correctPunch;
+    correct.textContent = "Confirm";
+    return;
+  }
+  const run = approve
+    ? api(`/api/admin/timesheets/${approve.dataset.approveSheet}/approve`, {
+        method: "POST",
+        body: { password: approve.parentElement.querySelector(".approve-password")?.value || "" },
+      })
+    : api(`/api/admin/punches/${confirmFix.dataset.confirmPunch}/correct`, {
+        method: "POST",
+        body: {
+          clockInAt: chicagoWallToIso(confirmFix.closest(".punch").querySelector(".correct-in").value),
+          clockOutAt: chicagoWallToIso(confirmFix.closest(".punch").querySelector(".correct-out").value),
+          reason: confirmFix.closest(".punch").querySelector(".correct-reason").value.trim(),
+        },
+      });
+  run
+    .then(() => loadAdminWeek())
+    .catch((error) => {
+      if (error.status !== 401) {
+        adminError.hidden = false;
+        adminError.textContent = error.message;
+      }
+    });
+});
 
 async function onAdminWeekChange() {
   if (adminWeekInput.value && isValidISODate(adminWeekInput.value)) {

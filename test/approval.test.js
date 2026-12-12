@@ -238,7 +238,7 @@ test("company portal approves with the right PIN and flags a sheet back to the w
     const flaggedReview = await request(base, "/api/admin/week", { token: adminToken });
     const flaggedProject = flaggedReview.data.employees
       .find((person) => person.name === "Crew One")
-      .projects.find((item) => item.projectName === "ZZ Demo Yard");
+      .projects.find((item) => item.projectName.includes("ZZ Demo Yard"));
     assert.equal(flaggedProject.approval.status, "flagged");
     assert.equal(flaggedProject.approval.note, "Hours look short.");
 
@@ -286,7 +286,7 @@ test("company portal approves with the right PIN and flags a sheet back to the w
     const review = await request(base, "/api/admin/week", { token: adminToken });
     const seen = review.data.employees
       .find((person) => person.name === "Crew One")
-      .projects.find((item) => item.projectName === "ZZ Demo Yard");
+      .projects.find((item) => item.projectName.includes("ZZ Demo Yard"));
     assert.equal(seen.approval.status, "approved");
     assert.equal(seen.approval.companyName, "ZZ Demo Co");
     const empty = await request(base, "/api/portal/timesheets", { token: companyToken });
