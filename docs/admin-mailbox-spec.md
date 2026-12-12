@@ -36,8 +36,12 @@ No new owner column is needed. The mailbox filters on the current `projects.owne
 
 `companies.owner_id` is a different field. Every company has one, and it is required. It is not the mailbox filter. A company owner does not see a project's mail unless that same admin is also `projects.owner_id`.
 
-A project with an empty `owner_id` has no admin in charge, so nobody sees its items until an admin uses the existing **Save owner** button. Those items are still kept, keyed to the project, and they show up for the owner once one is saved.
+A job with an empty `projects.owner_id` has no owner. Nothing fills that field in. A flag or an hours edit does not write a default owner, and it does not copy the company owner onto the job.
+
+Mail for that unowned job goes to Patrick Mireles, the admin with username `p.mireles`. The fallback is that username on `employees.username` (the same case-insensitive username the app already uses). There is no settings table and no mailbox setting, so the name is not stored anywhere else. Renaming the account would make this lookup miss until the username in this note is changed.
+
+`p.mireles` receives the item only when that row exists, the role is admin, and the account is active. If the account is missing or disabled, the item is still stored on the project and no other admin receives it. It shows in that mailbox if the account is later created or turned back on. Once an owner is saved on the job, the current `projects.owner_id` rule applies and the fallback stops for that job.
 
 ## What still has to be added
 
-There is no mailbox table and no mailbox screen. Building this later means a place to store the items above, a dashboard **Mailbox** button that lists only the signed-in admin's projects, and a write at flag time and at **Fix hours** time. **Fix hours** itself is not on main yet.
+There is no mailbox table and no mailbox screen. Building this later means a place to store the items above, a dashboard **Mailbox** button, and a write at flag time and at **Fix hours** time. The button lists the signed-in admin's projects. It also lists unowned jobs when that admin is the active `p.mireles` account. **Fix hours** itself is not on main yet.
