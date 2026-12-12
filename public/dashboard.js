@@ -387,15 +387,80 @@ function renderAssignments(assignments) {
     rate.step = "0.01";
     rate.autocomplete = "off";
     rate.value = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
-    const rateButton = el("button", "primary-dark", "Save rate");
-    rateButton.type = "button";
-    rateButton.dataset.savePayRate = worker.id;
+    rate.dataset.saved = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
+    const rateStatus = el("span", "hint assign-rate-status", "");
     const ratePair = el("div", "dash-pair");
-    ratePair.append(field("Hourly rate", rate), rateButton);
+    ratePair.append(field("Hourly rate", rate), rateStatus);
+    rate.addEventListener("input", () => scheduleRateSave(block));
+    rate.addEventListener("blur", () => {
+      clearTimeout(rateTimers.get(block.dataset.workerId));
+      saveRate(block, rateEpoch.get(block.dataset.workerId));
+    });
     block.append(pair, ratePair);
     card.append(block);
   }
   return card;
+}
+
+const rateTimers = new Map();
+const rateEpoch = new Map();
+const rateSaving = new Map();
+
+function rateAmount(raw) {
+  if (!raw) return null;
+  const amount = Number(raw);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 500) return undefined;
+  return Math.round(amount * 100) / 100;
+}
+
+function showRateStatus(block, text, error) {
+  const status = block.querySelector(".assign-rate-status");
+  status.textContent = text;
+  status.className = error ? "form-error assign-rate-status" : "hint assign-rate-status";
+}
+
+function scheduleRateSave(block) {
+  const id = block.dataset.workerId;
+  const epoch = (rateEpoch.get(id) || 0) + 1;
+  rateEpoch.set(id, epoch);
+  clearTimeout(rateTimers.get(id));
+  rateTimers.set(id, setTimeout(() => saveRate(block, epoch), 1000));
+}
+
+async function saveRate(block, epoch) {
+  const id = block.dataset.workerId;
+  if (epoch == null || rateEpoch.get(id) !== epoch || rateSaving.get(id) === epoch) return;
+  const input = block.querySelector(".assign-rate");
+  const amount = rateAmount(input.value.trim());
+  if (amount === null) {
+    showRateStatus(block, input.dataset.saved ? "Enter an hourly rate greater than 0 and at most 500." : "", Boolean(input.dataset.saved));
+    return;
+  }
+  if (amount === undefined) {
+    showRateStatus(block, "Enter an hourly rate greater than 0 and at most 500.", true);
+    return;
+  }
+  const saved = input.dataset.saved === "" ? null : Number(input.dataset.saved);
+  if (saved != null && amount === saved) {
+    showRateStatus(block, "Saved", false);
+    return;
+  }
+  rateSaving.set(id, epoch);
+  showRateStatus(block, "Saving...", false);
+  try {
+    const data = await api(`/api/admin/employees/${id}/pay-rate`, {
+      method: "POST",
+      body: { hourlyRate: amount },
+    });
+    if (rateEpoch.get(id) !== epoch) return;
+    input.dataset.saved = String(data.hourlyRate);
+    showRateStatus(block, "Saved", false);
+  } catch (error) {
+    if (rateEpoch.get(id) !== epoch) return;
+    if (!error?.redirect) showRateStatus(block, error.message || "Enter an hourly rate greater than 0 and at most 500.", true);
+  } finally {
+    if (rateSaving.get(id) === epoch) rateSaving.delete(id);
+  }
 }
 
 function renderCompanies(payload, assignments) {
@@ -749,24 +814,6 @@ function bind() {
         });
         await loadCompanies();
         setStatus("Updated the company owner.");
-      });
-      return;
-    }
-    if (button.dataset.savePayRate) {
-      const block = button.closest("[data-worker-id]");
-      const raw = block.querySelector(".assign-rate").value.trim();
-      if (!raw) {
-        setError("Enter an hourly rate.");
-        return;
-      }
-      const hourlyRate = Number(raw);
-      guard(async () => {
-        await api(`/api/admin/employees/${button.dataset.savePayRate}/pay-rate`, {
-          method: "POST",
-          body: { hourlyRate },
-        });
-        await loadCompanies();
-        setStatus(`Saved the hourly rate for ${block.dataset.workerName}.`);
       });
       return;
     }

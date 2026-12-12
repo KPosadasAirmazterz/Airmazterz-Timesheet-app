@@ -173,8 +173,9 @@ test("an admin saves an hourly rate from the dashboard and a worker never sees i
     assertNoRate(page);
     assertNoRate(script);
     const dashboard = fs.readFileSync(new URL("../public/dashboard.js", import.meta.url), "utf8");
-    assert.match(dashboard, /Save rate/);
-    assert.match(dashboard, /\/api\/admin\/employees\/\$\{button\.dataset\.savePayRate\}\/pay-rate/);
+    assert.equal(dashboard.includes("Save rate"), false);
+    assert.match(dashboard, /setTimeout\(\(\) => saveRate\(block, epoch\), 1000\)/);
+    assert.match(dashboard, /\/api\/admin\/employees\/\$\{id\}\/pay-rate/);
     assert.equal(dashboard.includes("/api/agent/commands"), false);
   } finally {
     await harness.close();
