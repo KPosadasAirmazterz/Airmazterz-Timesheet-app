@@ -2,41 +2,26 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { assertUsername, BCRYPT_COST, normalizeUsername } from "./accounts.js";
 import { recordAdminAudit } from "./audit.js";
-import { hashToken, SESSION_HOURS } from "./auth.js";
+import {
+  dummyPasswordHash,
+  hashToken,
+  lockoutResult,
+  noteCredentialAttempt,
+  rejectIfLocked,
+  SESSION_HOURS,
+  verifyStoredSecret,
+} from "./auth.js";
 import { projectLabel } from "./labels.js";
 import { weekStartMonday } from "./time.js";
 
 const PIN_RE = /^\d{6,8}$/;
 const NOTE_MAX = 500;
-const LOCK_MS = 15 * 60 * 1000;
-const MAX_FAILURES = 5;
+const PORTAL_SCOPE = "portal";
 
 function fail(status, message) {
   const error = new Error(message);
   error.status = status;
   return error;
-}
-
-function portalKey(username) {
-  return `portal:${username}`;
-}
-
-function failureCount(db, username, now) {
-  const since = new Date(now.getTime() - LOCK_MS).toISOString();
-  return db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM login_attempts
-       WHERE username = ? AND success = 0 AND created_at > ?`,
-    )
-    .get(portalKey(username), since).n;
-}
-
-function recordFailure(db, username, now) {
-  db.prepare(
-    `INSERT INTO login_attempts (username, employee_id, client_key, success, user_agent, created_at)
-     VALUES (?, NULL, ?, 0, NULL, ?)`,
-  ).run(portalKey(username), portalKey(username), now.toISOString());
-  return failureCount(db, username, now) >= MAX_FAILURES;
 }
 
 function assertPin(pin) {
@@ -51,11 +36,6 @@ function cleanNote(note) {
   if (!cleaned) throw fail(400, "A note is required.");
   if (cleaned.length > NOTE_MAX) throw fail(400, `Note must be ${NOTE_MAX} characters or fewer.`);
   return cleaned;
-}
-
-async function pinMatches(hash, pin) {
-  if (typeof pin !== "string" || !PIN_RE.test(pin) || !hash) return false;
-  return bcrypt.compare(pin, hash);
 }
 
 function daysOf(json) {
@@ -164,39 +144,60 @@ export async function setCompanyPortal(db, companyId, { username, pin, active },
   return { id: company.id, name: company.name, username: nextUsername, active };
 }
 
-export async function portalLogin(db, body, now = new Date()) {
+export async function portalLogin(db, req, now = new Date()) {
+  const body = req.body;
   const username = normalizeUsername(body?.username);
   const pin = body?.pin;
   if (!username || typeof pin !== "string" || !pin) {
     return { status: 400, body: { error: "Enter a username and PIN." } };
   }
-  if (failureCount(db, username, now) >= MAX_FAILURES) {
-    return { status: 429, retryAfter: 60, body: { error: "Too many attempts. Try again in 15 minutes." } };
+  if (username.length > 40 || pin.length > 200) {
+    return { status: 401, body: { error: "Invalid username or PIN." } };
   }
+  const locked = rejectIfLocked(db, req, username, now, PORTAL_SCOPE);
+  if (locked) return locked;
   const company = db
     .prepare(
       `SELECT id, name, portal_pin_hash, portal_active
        FROM companies WHERE portal_username = ?`,
     )
     .get(username);
-  const ok =
-    company &&
-    company.portal_active === 1 &&
-    (await pinMatches(company.portal_pin_hash, pin));
+  const stored = company?.portal_pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(pin, stored);
+  const ok = Boolean(company && company.portal_active === 1 && company.portal_pin_hash && verdict.ok);
   if (!ok) {
-    const locked = recordFailure(db, username, now);
-    if (locked) {
-      return { status: 429, retryAfter: 60, body: { error: "Too many attempts. Try again in 15 minutes." } };
-    }
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) return lockoutResult(lockedUntil, now);
     return { status: 401, body: { error: "Invalid username or PIN." } };
   }
   const token = crypto.randomBytes(32).toString("base64url");
   const createdAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
-  db.prepare(
-    `INSERT INTO company_sessions (id, token_hash, company_id, created_at, expires_at, revoked_at)
-     VALUES (?, ?, ?, ?, ?, NULL)`,
-  ).run(crypto.randomUUID(), hashToken(token), company.id, createdAt, expiresAt);
+  db.transaction(() => {
+    noteCredentialAttempt(db, req, {
+      username,
+      success: true,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (verdict.upgradeHash) {
+      db.prepare("UPDATE companies SET portal_pin_hash = ? WHERE id = ? AND portal_pin_hash = ?").run(
+        verdict.upgradeHash,
+        company.id,
+        company.portal_pin_hash,
+      );
+    }
+    revokeCompanySessions(db, company.id, now);
+    db.prepare(
+      `INSERT INTO company_sessions (id, token_hash, company_id, created_at, expires_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, NULL)`,
+    ).run(crypto.randomUUID(), hashToken(token), company.id, createdAt, expiresAt);
+  })();
   return {
     status: 200,
     body: { token, expiresAt, company: { id: company.id, name: company.name } },
@@ -228,15 +229,43 @@ function assertCompanySheet(company, sheet) {
   }
 }
 
-async function assertActionPin(db, company, pin, now) {
-  const row = db.prepare("SELECT portal_pin_hash, portal_active, portal_username FROM companies WHERE id = ?").get(company.id);
-  if (!row || row.portal_active !== 1) throw fail(403, "Company login required.");
-  if (row.portal_username && failureCount(db, row.portal_username, now) >= MAX_FAILURES) {
-    throw fail(429, "Too many attempts. Try again in 15 minutes.");
-  }
-  if (!(await pinMatches(row.portal_pin_hash, pin))) {
-    if (row.portal_username) recordFailure(db, row.portal_username, now);
+function lockoutError(result) {
+  const error = fail(result.status, result.body.error);
+  error.retryAfter = result.retryAfter;
+  return error;
+}
+
+async function assertActionPin(db, company, pin, now, req) {
+  const row = db.prepare("SELECT id, portal_pin_hash, portal_active, portal_username FROM companies WHERE id = ?").get(company.id);
+  if (!row || row.portal_active !== 1 || !row.portal_username) throw fail(403, "Company login required.");
+  const locked = rejectIfLocked(db, req, row.portal_username, now, PORTAL_SCOPE);
+  if (locked) throw lockoutError(locked);
+  const supplied = typeof pin === "string" ? pin : "";
+  const stored = row.portal_pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(supplied, stored);
+  const ok = Boolean(row.portal_pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: row.portal_username,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) throw lockoutError(lockoutResult(lockedUntil, now));
     throw fail(400, "PIN is wrong.");
+  }
+  noteCredentialAttempt(db, req, {
+    username: row.portal_username,
+    success: true,
+    now,
+    scope: PORTAL_SCOPE,
+  });
+  if (verdict.upgradeHash) {
+    db.prepare("UPDATE companies SET portal_pin_hash = ? WHERE id = ? AND portal_pin_hash = ?").run(
+      verdict.upgradeHash,
+      row.id,
+      row.portal_pin_hash,
+    );
   }
 }
 
@@ -282,11 +311,11 @@ export function portalQueue(db, company) {
   };
 }
 
-export async function approveTimesheet(db, company, timesheetId, pin, now = new Date()) {
+export async function approveTimesheet(db, company, timesheetId, pin, now = new Date(), req = null) {
   const sheet = loadSheet(db, timesheetId);
   assertCompanySheet(company, sheet);
   if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
-  await assertActionPin(db, company, pin, now);
+  await assertActionPin(db, company, pin, now, req);
   const approvedAt = now.toISOString();
   const changed = db
     .prepare(
@@ -306,12 +335,12 @@ export async function approveTimesheet(db, company, timesheetId, pin, now = new 
   };
 }
 
-export async function flagTimesheet(db, company, timesheetId, { pin, note }, now = new Date()) {
+export async function flagTimesheet(db, company, timesheetId, { pin, note }, now = new Date(), req = null) {
   const cleaned = cleanNote(note);
   const sheet = loadSheet(db, timesheetId);
   assertCompanySheet(company, sheet);
   if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
-  await assertActionPin(db, company, pin, now);
+  await assertActionPin(db, company, pin, now, req);
   const flaggedAt = now.toISOString();
   const flagId = crypto.randomUUID();
   db.transaction(() => {
