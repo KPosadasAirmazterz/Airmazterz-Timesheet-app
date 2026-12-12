@@ -8,10 +8,10 @@ import {
   setProjectOwner,
   updateCompany,
 } from "./companies.js";
-import { hoursBetween } from "./hours.js";
+import { hoursBetween, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
 import { setCompanyPortal } from "./portal.js";
-import { todayChicago } from "./time.js";
+import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -65,7 +65,35 @@ function mapUrl(latitude, longitude) {
   return `https://www.google.com/maps?q=${latitude},${longitude}`;
 }
 
+/** Closed-punch weekly overtime for the current Monday–Sunday week. Open punches add nothing. */
+function weeklyOvertimeByEmployee(db, now = new Date()) {
+  const ending = weekEndingForInstant(now);
+  const weekStart = weekStartMonday(ending);
+  const rows = db
+    .prepare(
+      `SELECT id, employee_id, project_id, clock_in_at, clock_out_at, hours
+       FROM punches
+       WHERE clock_out_at IS NOT NULL
+         AND clock_in_at >= ?
+         AND clock_in_at < ?`,
+    )
+    .all(`${addDays(ending, -8)}T00:00:00.000Z`, `${addDays(ending, 2)}T00:00:00.000Z`);
+  const byEmployee = new Map();
+  for (const row of rows) {
+    const date = chicagoDate(row.clock_in_at);
+    if (date < weekStart || date > ending) continue;
+    if (!byEmployee.has(row.employee_id)) byEmployee.set(row.employee_id, []);
+    byEmployee.get(row.employee_id).push(row);
+  }
+  const overtime = new Map();
+  for (const [employeeId, punches] of byEmployee) {
+    overtime.set(employeeId, summarizePunches(punches, ending).overtime);
+  }
+  return overtime;
+}
+
 export function outNow(db, { scope, viewerId, now = new Date() }) {
+  const weeklyOvertime = weeklyOvertimeByEmployee(db, now);
   const rows = db
     .prepare(
       `SELECT
@@ -129,6 +157,7 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
       clockInAt: row.clock_in_at,
       clockInCentral: centralClockLabel(row.clock_in_at),
       hoursSoFar: hoursBetween(row.clock_in_at, now.toISOString()),
+      weeklyOvertime: weeklyOvertime.get(row.employee_id) || 0,
       longShift: Number.isFinite(elapsed) && elapsed > LONG_SHIFT_MS,
       location: {
         status: captured ? "captured" : "no_location",
@@ -338,6 +367,7 @@ function currentHourlyRate(db, employeeId, day) {
 
 export function assignmentPage(db, now = new Date()) {
   const today = todayChicago(now);
+  const weeklyOvertime = weeklyOvertimeByEmployee(db, now);
   const workers = db
     .prepare(
       `SELECT e.id, e.username, e.display_name AS name, e.assigned_project_id AS project_id,
@@ -367,6 +397,7 @@ export function assignmentPage(db, now = new Date()) {
       projectActive: worker.project_active == null ? null : worker.project_active === 1,
       foreman: worker.foreman || "",
       hourlyRate: worker.hourly_rate == null ? null : worker.hourly_rate,
+      weeklyOvertime: weeklyOvertime.get(worker.id) || 0,
       inHouseForeman: worker.in_house_foreman === 1,
     })),
     projects,

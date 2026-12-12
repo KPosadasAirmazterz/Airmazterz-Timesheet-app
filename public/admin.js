@@ -4,6 +4,13 @@ function formatHours(value) {
   return rounded.toFixed(2).replace(/\.?0+$/, "");
 }
 
+/** Badge text for weekly overtime hours. Empty when the week is not over 40. */
+export function overtimeBadgeLabel(overtimeHours) {
+  const rounded = Math.round((Number(overtimeHours) + Number.EPSILON) * 100) / 100;
+  if (!Number.isFinite(rounded) || rounded <= 0) return "";
+  return `Overtime ${formatHours(rounded)} h`;
+}
+
 function formatWhen(iso) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Chicago",
@@ -148,10 +155,19 @@ export function renderAdminBoard(root, empty, payload, actions) {
     section.className = "card";
     const heading = document.createElement("h2");
     heading.textContent = employee.name;
+    section.append(heading);
+    const badge = overtimeBadgeLabel(employee.overtime);
+    if (badge) {
+      const flag = document.createElement("p");
+      flag.className = "ot-flag";
+      flag.dataset.overtime = String(employee.overtime);
+      flag.textContent = badge;
+      section.append(flag);
+    }
     const person = document.createElement("p");
     person.className = "hint";
     person.textContent = `This person this week: regular ${formatHours(employee.regular)}, overtime ${formatHours(employee.overtime)}, total ${formatHours(employee.total)}.`;
-    section.append(heading, person);
+    section.append(person);
     for (const project of employee.projects) {
       const block = document.createElement("div");
       block.className = "admin-project";
