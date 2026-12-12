@@ -14,9 +14,18 @@ import {
   readScope,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
+  setCompanyPortalFromBody,
   setWorkerAssignmentFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
+import {
+  approveTimesheet,
+  flagTimesheet,
+  portalLogin,
+  portalQueue,
+  readCompanySession,
+  revokeCompanySession,
+} from "./portal.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -93,6 +102,20 @@ export function createApp(db, options = {}) {
     req.employee = result.employee;
     req.sessionId = result.sessionId;
     next();
+  }
+
+  function requireCompany(req, res, next) {
+    const token = bearerToken(req);
+    const company = token ? readCompanySession(db, token) : null;
+    if (company) {
+      req.company = company;
+      req.companySessionId = company.sessionId;
+      return next();
+    }
+    if (token && !readSession(db, token).error) {
+      return res.status(403).json({ error: "Company login required." });
+    }
+    return res.status(401).json({ error: "Company login required." });
   }
 
   function requireAdmin(req, res, next) {
@@ -223,6 +246,14 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post(
+    "/api/admin/companies/:id/portal",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await setCompanyPortalFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setCompanyOwnerFromBody(db, req.employee, req.params.id, req.body));
@@ -274,6 +305,44 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post(
+    "/api/portal/login",
+    asyncRoute(async (req, res) => {
+      const result = await portalLogin(db, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post("/api/portal/logout", requireCompany, (req, res) => {
+    revokeCompanySession(db, req.companySessionId);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalQueue(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/portal/timesheets/:id/approve",
+    requireCompany,
+    asyncRoute(async (req, res) => {
+      res.json(await approveTimesheet(db, req.company, req.params.id, req.body?.pin));
+    }),
+  );
+
+  app.post(
+    "/api/portal/timesheets/:id/flag",
+    requireCompany,
+    asyncRoute(async (req, res) => {
+      res.json(await flagTimesheet(db, req.company, req.params.id, req.body || {}));
+    }),
+  );
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
   });
@@ -282,6 +351,11 @@ export function createApp(db, options = {}) {
   // prove who is asking. This shell has no crew or company data. The page
   // script sends anyone who is not an admin back to /, and every /api/admin
   // route rejects a missing or non-admin session.
+  app.get("/portal", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "portal.html"));
+  });
+
   app.get("/admin", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "dashboard.html"));

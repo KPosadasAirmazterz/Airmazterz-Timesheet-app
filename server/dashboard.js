@@ -8,6 +8,7 @@ import {
   updateCompany,
 } from "./companies.js";
 import { hoursBetween } from "./hours.js";
+import { setCompanyPortal } from "./portal.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -192,6 +193,7 @@ export function companiesPage(db, { scope, viewerId }) {
   const companyRows = db
     .prepare(
       `SELECT c.id, c.name, c.contact_name, c.phone, c.city, c.address, c.active, c.owner_id,
+              c.portal_username, c.portal_active,
               e.display_name AS owner_name, e.username AS owner_username
        FROM companies c
        JOIN employees e ON e.id = c.owner_id
@@ -226,6 +228,8 @@ export function companiesPage(db, { scope, viewerId }) {
       address: company.address,
       active: company.active === 1,
       owner: { id: company.owner_id, name: company.owner_name, username: company.owner_username },
+      portalUsername: company.portal_username || "",
+      portalActive: company.portal_active === 1,
       sites,
     });
   }
@@ -293,6 +297,12 @@ export function assignProjectFromBody(db, employee, projectId, body) {
     fail(400, "companyId must be a company id or null.");
   }
   return assignProject(db, projectId, input.companyId ?? null, adminActor(employee));
+}
+
+export async function setCompanyPortalFromBody(db, employee, companyId, body) {
+  const input = pick(body, ["username", "pin", "active"]);
+  if (!Object.hasOwn(input, "active")) fail(400, "active must be true or false.");
+  return setCompanyPortal(db, companyId, input, adminActor(employee));
 }
 
 export function setProjectOwnerFromBody(db, employee, projectId, body) {

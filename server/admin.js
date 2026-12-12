@@ -47,9 +47,19 @@ export function adminWeek(db, weekEndingInput) {
   }
 
   const sheets = db
-    .prepare("SELECT employee_id, project_id, foreman FROM timesheets WHERE week_ending = ?")
+    .prepare(
+      `SELECT employee_id, project_id, foreman, approved_at, approved_company_name
+       FROM timesheets WHERE week_ending = ?`,
+    )
     .all(ending);
-  const foremanFor = new Map(sheets.map((sheet) => [`${sheet.employee_id}:${sheet.project_id}`, sheet.foreman]));
+  const sheetFor = new Map(sheets.map((sheet) => [`${sheet.employee_id}:${sheet.project_id}`, sheet]));
+  const flags = db
+    .prepare(
+      `SELECT employee_id, project_id, company_name, note, flagged_at
+       FROM timesheet_flags WHERE week_ending = ?`,
+    )
+    .all(ending);
+  const flagFor = new Map(flags.map((flag) => [`${flag.employee_id}:${flag.project_id}`, flag]));
 
   const employees = [...byEmployee.values()]
     .map((employee) => {
@@ -63,10 +73,31 @@ export function adminWeek(db, weekEndingInput) {
         const projectPunches = employee.punches
           .filter((row) => row.project_id === punch.project_id)
           .map(mapPunch);
+        const key = `${employee.id}:${punch.project_id}`;
+        const sheet = sheetFor.get(key);
+        const flag = flagFor.get(key);
+        let approval = { status: "not_submitted" };
+        if (sheet?.approved_at) {
+          approval = {
+            status: "approved",
+            companyName: sheet.approved_company_name,
+            approvedAt: sheet.approved_at,
+          };
+        } else if (sheet) {
+          approval = { status: "waiting" };
+        } else if (flag) {
+          approval = {
+            status: "flagged",
+            companyName: flag.company_name,
+            note: flag.note,
+            flaggedAt: flag.flagged_at,
+          };
+        }
         projects.push({
           projectId: punch.project_id,
           projectName: punch.project_name,
-          foreman: foremanFor.get(`${employee.id}:${punch.project_id}`) ?? null,
+          foreman: sheet?.foreman ?? null,
+          approval,
           days: projectSummary.days,
           regular: projectSummary.regular,
           overtime: projectSummary.overtime,

@@ -190,6 +190,8 @@ test("an existing database gains companies and an append-only audit log without 
     const kept = db.prepare("SELECT assigned_project_id, assigned_foreman FROM employees WHERE id = 'emp-1'").get();
     assert.equal(kept.assigned_project_id, null);
     assert.equal(kept.assigned_foreman, null);
+    assert.equal(db.prepare("SELECT approved_at FROM timesheets WHERE id = 'sheet-1'").get().approved_at, null);
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'timesheet_flags'").get());
     const columns = db.prepare("PRAGMA table_info(projects)").all().map((column) => column.name);
     assert.ok(columns.includes("company_id"));
     assert.ok(columns.includes("owner_id"));

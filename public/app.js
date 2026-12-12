@@ -47,6 +47,7 @@ const signatureInput = document.querySelector("#signature");
 const signatureDateInput = document.querySelector("#signature-date");
 const timesheetForm = document.querySelector("#timesheet-form");
 const submitButton = document.querySelector("#submit-timesheet");
+const approvalStatus = document.querySelector("#approval-status");
 const banner = document.querySelector("#form-banner");
 
 const state = {
@@ -339,6 +340,19 @@ function applyWeek(week) {
   weekHelp.textContent = `Monday ${formatCalendar(week.weekStart)} through Sunday ${formatCalendar(week.weekEnding)}, Central Time.`;
   showAssignment(projectName, noProject, week.projectName);
   showAssignment(foremanName, noForeman, week.foreman);
+  if (week.submission?.approvedAt) {
+    approvalStatus.hidden = false;
+    approvalStatus.textContent = `Approved by ${week.submission.approvedBy} on ${formatWhen(week.submission.approvedAt)}.`;
+  } else if (week.submission) {
+    approvalStatus.hidden = false;
+    approvalStatus.textContent = "Waiting for approval";
+  } else if (week.flag) {
+    approvalStatus.hidden = false;
+    approvalStatus.textContent = "Your foreman flagged this week. The office will review it; you'll need to sign again.";
+  } else {
+    approvalStatus.hidden = true;
+    approvalStatus.textContent = "";
+  }
   dayList.hidden = false;
   hourMetrics.hidden = false;
   renderDays(week.days);

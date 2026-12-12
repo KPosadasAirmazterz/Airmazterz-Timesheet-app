@@ -1,0 +1,251 @@
+import { isValidISODate } from "./shared/dates.js";
+
+const TOKEN_KEY = "airmazterz.portal";
+
+const loginView = document.querySelector("#login-view");
+const appView = document.querySelector("#app-view");
+const loginForm = document.querySelector("#login-form");
+const loginUsername = document.querySelector("#login-username");
+const loginPin = document.querySelector("#login-pin");
+const loginError = document.querySelector("#login-error");
+const loginSubmit = document.querySelector("#login-submit");
+const logoutButton = document.querySelector("#logout");
+const sessionName = document.querySelector("#session-name");
+const queue = document.querySelector("#queue");
+const queueEmpty = document.querySelector("#queue-empty");
+const queueError = document.querySelector("#queue-error");
+
+const state = {
+  token: sessionStorage.getItem(TOKEN_KEY) || "",
+  company: null,
+};
+
+function formatCalendar(iso) {
+  if (!isValidISODate(iso)) return iso || "";
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function formatWhen(iso) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
+function formatHours(value) {
+  const rounded = Math.round(Number(value) * 100) / 100;
+  if (!Number.isFinite(rounded)) return "0";
+  return rounded.toFixed(2).replace(/\.?0+$/, "");
+}
+
+async function api(path, { method = "GET", body } = {}) {
+  const headers = {};
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || "Request failed.");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function showLogin(message) {
+  appView.hidden = true;
+  loginView.hidden = false;
+  loginError.hidden = !message;
+  loginError.textContent = message || "";
+  loginSubmit.disabled = false;
+  loginSubmit.textContent = "Log in";
+}
+
+function weekLine(sheet) {
+  return `Monday ${formatCalendar(sheet.weekStart)} through Sunday ${formatCalendar(sheet.weekEnding)}, Central Time.`;
+}
+
+function dayList(days) {
+  const list = document.createElement("ul");
+  list.className = "days";
+  for (const day of days || []) {
+    const item = document.createElement("li");
+    item.className = "day";
+    const label = document.createElement("span");
+    label.className = "day-label";
+    label.textContent = day.day;
+    const hours = document.createElement("span");
+    hours.className = "day-hours";
+    hours.textContent = formatHours(day.hours);
+    item.append(label, hours);
+    list.append(item);
+  }
+  return list;
+}
+
+function renderSheet(sheet) {
+  const card = document.createElement("section");
+  card.className = "card";
+  card.dataset.sheetId = sheet.id;
+  const title = document.createElement("h2");
+  title.textContent = sheet.workerName;
+  const project = document.createElement("p");
+  project.textContent = sheet.projectName;
+  const foreman = document.createElement("p");
+  foreman.textContent = `Foreman: ${sheet.foreman}`;
+  const week = document.createElement("p");
+  week.className = "hint";
+  week.textContent = weekLine(sheet);
+  const pinLabel = document.createElement("label");
+  pinLabel.textContent = "PIN";
+  const pin = document.createElement("input");
+  pin.type = "password";
+  pin.inputMode = "numeric";
+  pin.maxLength = 8;
+  pin.autocomplete = "current-password";
+  pin.className = "sheet-pin";
+  const noteLabel = document.createElement("label");
+  noteLabel.textContent = "Note";
+  const note = document.createElement("textarea");
+  note.className = "sheet-note";
+  note.maxLength = 500;
+  note.placeholder = "Required to flag a problem";
+  const error = document.createElement("p");
+  error.className = "form-error";
+  error.hidden = true;
+  const row = document.createElement("div");
+  row.className = "button-row";
+  const approve = document.createElement("button");
+  approve.type = "button";
+  approve.className = "primary-dark";
+  approve.textContent = "Approve";
+  approve.dataset.approve = sheet.id;
+  const flag = document.createElement("button");
+  flag.type = "button";
+  flag.className = "ghost";
+  flag.textContent = "Flag a problem";
+  flag.dataset.flag = sheet.id;
+  row.append(approve, flag);
+  card.append(title, project, foreman, week, dayList(sheet.days), pinLabel, pin, noteLabel, note, error, row);
+  return card;
+}
+
+function finishCard(card, text) {
+  card.replaceChildren();
+  const done = document.createElement("p");
+  done.textContent = text;
+  card.append(done);
+}
+
+async function loadQueue() {
+  queueError.hidden = true;
+  const payload = await api("/api/portal/timesheets");
+  state.company = payload.company;
+  sessionName.textContent = payload.company.name;
+  queue.replaceChildren();
+  const sheets = payload.timesheets || [];
+  queueEmpty.hidden = sheets.length > 0;
+  for (const sheet of sheets) queue.append(renderSheet(sheet));
+  loginView.hidden = true;
+  appView.hidden = false;
+}
+
+async function onLogin(event) {
+  event.preventDefault();
+  loginError.hidden = true;
+  loginSubmit.disabled = true;
+  loginSubmit.textContent = "Logging in…";
+  try {
+    const data = await api("/api/portal/login", {
+      method: "POST",
+      body: { username: loginUsername.value.trim(), pin: loginPin.value },
+    });
+    state.token = data.token;
+    sessionStorage.setItem(TOKEN_KEY, data.token);
+    loginPin.value = "";
+    await loadQueue();
+  } catch (error) {
+    loginError.hidden = false;
+    loginError.textContent = error.message || "Login failed.";
+    loginSubmit.disabled = false;
+    loginSubmit.textContent = "Log in";
+  }
+}
+
+async function onLogout() {
+  const token = state.token;
+  state.token = "";
+  state.company = null;
+  sessionStorage.removeItem(TOKEN_KEY);
+  showLogin("");
+  if (!token) return;
+  try {
+    await fetch("/api/portal/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    // The local session is already gone.
+  }
+}
+
+async function onQueueClick(event) {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const card = button.closest("[data-sheet-id]");
+  if (!card) return;
+  const pin = card.querySelector(".sheet-pin")?.value || "";
+  const error = card.querySelector(".form-error");
+  const approveId = button.dataset.approve;
+  const flagId = button.dataset.flag;
+  if (!approveId && !flagId) return;
+  if (error) {
+    error.hidden = true;
+    error.textContent = "";
+  }
+  button.disabled = true;
+  try {
+    if (approveId) {
+      const result = await api(`/api/portal/timesheets/${approveId}/approve`, {
+        method: "POST",
+        body: { pin },
+      });
+      finishCard(card, `Approved by ${result.companyName} on ${formatWhen(result.approvedAt)}.`);
+      return;
+    }
+    const note = card.querySelector(".sheet-note").value;
+    const result = await api(`/api/portal/timesheets/${flagId}/flag`, {
+      method: "POST",
+      body: { pin, note },
+    });
+    finishCard(card, `Flagged for ${result.workerName}. The office will review it.`);
+  } catch (caught) {
+    if (error) {
+      error.hidden = false;
+      error.textContent = caught.message || "Could not save that.";
+    }
+    button.disabled = false;
+  }
+}
+
+loginForm.addEventListener("submit", onLogin);
+logoutButton.addEventListener("click", onLogout);
+queue.addEventListener("click", onQueueClick);
+
+if (state.token) {
+  loadQueue().catch((error) => {
+    state.token = "";
+    sessionStorage.removeItem(TOKEN_KEY);
+    showLogin(error.status === 401 || error.status === 403 ? "" : error.message);
+  });
+}

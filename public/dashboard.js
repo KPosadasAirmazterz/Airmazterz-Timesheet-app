@@ -247,7 +247,7 @@ function renderCompanyCard(company, payload) {
   ownerButton.type = "button";
   ownerButton.dataset.saveCompanyOwner = company.id;
   ownerPair.append(field("Change owner", ownerSelect), ownerButton);
-  view.append(ownerPair);
+  view.append(ownerPair, renderPortal(company));
 
   if (company.sites.length === 0) view.append(el("p", "hint", "No job sites yet."));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
@@ -309,6 +309,39 @@ function renderCompanyCard(company, payload) {
 
   card.append(view, form);
   return card;
+}
+
+function renderPortal(company) {
+  const block = el("div", "site");
+  block.append(el("h3", null, "Company login"));
+  block.append(el("p", "hint", "Foremen at this company share this login."));
+  const username = document.createElement("input");
+  username.className = "portal-username";
+  username.maxLength = 40;
+  username.autocomplete = "off";
+  username.value = company.portalUsername || "";
+  const pin = document.createElement("input");
+  pin.className = "portal-pin";
+  pin.type = "password";
+  pin.inputMode = "numeric";
+  pin.maxLength = 8;
+  pin.autocomplete = "new-password";
+  if (company.portalUsername) pin.placeholder = "New PIN";
+  const active = selectEl(
+    [
+      { value: "yes", label: "On" },
+      { value: "no", label: "Off" },
+    ],
+    company.portalActive ? "yes" : "no",
+  );
+  active.className = "portal-active";
+  const button = el("button", "primary-dark", "Save login");
+  button.type = "button";
+  button.dataset.savePortal = company.id;
+  const pair = el("div", "dash-pair");
+  pair.append(field("Username", username), field("PIN", pin), field("Login", active), button);
+  block.append(pair);
+  return block;
 }
 
 function renderAssignments(assignments) {
@@ -672,6 +705,20 @@ function bind() {
         });
         await loadCompanies();
         setStatus("Moved the job site.");
+      });
+      return;
+    }
+    if (button.dataset.savePortal && card) {
+      const username = card.querySelector(".portal-username").value;
+      const pin = card.querySelector(".portal-pin").value;
+      const active = card.querySelector(".portal-active").value === "yes";
+      guard(async () => {
+        await api(`/api/admin/companies/${button.dataset.savePortal}/portal`, {
+          method: "POST",
+          body: { username, pin, active },
+        });
+        await loadCompanies();
+        setStatus(`Saved the company login for ${card.dataset.companyName}.`);
       });
       return;
     }

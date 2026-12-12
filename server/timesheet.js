@@ -153,11 +153,21 @@ export function weekPayload(db, employeeId) {
     .map(mapPunch);
   const submission = db
     .prepare(
-      `SELECT id, submitted_at, foreman, signature, regular_hours, overtime_hours, total_hours
+      `SELECT id, submitted_at, foreman, signature, regular_hours, overtime_hours, total_hours,
+              approved_at, approved_company_name
        FROM timesheets
        WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
     )
     .get(employeeId, project.id, ending);
+  const flag = submission
+    ? null
+    : db
+        .prepare(
+          `SELECT company_name, note, flagged_at
+           FROM timesheet_flags
+           WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
+        )
+        .get(employeeId, project.id, ending);
 
   return {
     ...base,
@@ -167,6 +177,9 @@ export function weekPayload(db, employeeId) {
     overtime: summary.overtime,
     total: summary.total,
     punches: visible,
+    flag: flag
+      ? { companyName: flag.company_name, note: flag.note, flaggedAt: flag.flagged_at }
+      : null,
     submission: submission
       ? {
           id: submission.id,
@@ -176,6 +189,8 @@ export function weekPayload(db, employeeId) {
           regular: submission.regular_hours,
           overtime: submission.overtime_hours,
           total: submission.total_hours,
+          approvedAt: submission.approved_at,
+          approvedBy: submission.approved_company_name,
         }
       : null,
   };
@@ -322,6 +337,9 @@ export function submitTimesheet(db, employee, body) {
       }
       throw error;
     }
+    db.prepare(
+      "DELETE FROM timesheet_flags WHERE employee_id = ? AND project_id = ? AND week_ending = ?",
+    ).run(employee.id, project.id, weekEnding);
 
     return {
       id,
