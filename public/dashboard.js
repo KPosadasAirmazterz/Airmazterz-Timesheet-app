@@ -1,4 +1,5 @@
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
+import { onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -59,13 +60,13 @@ function formatHours(value) {
 }
 
 function ownerText(owner) {
-  if (!owner) return "No owner yet";
+  if (!owner) return t("No owner yet");
   return owner.username ? `${owner.name} (${owner.username})` : owner.name;
 }
 
 function setError(message) {
   dashError.hidden = !message;
-  dashError.textContent = message || "";
+  dashError.textContent = message ? translateError(message) : "";
 }
 
 function setStatus(message) {
@@ -126,18 +127,18 @@ function renderOut(payload) {
   panels.out.replaceChildren();
   const meta = el("p", "hint");
   const bits = [
-    payload.scope === "mine" ? "Mine" : "All",
-    `${payload.openCount} clocked in`,
-    `Updated ${payload.asOfCentral}`,
-    "Refreshes every 60 seconds.",
+    payload.scope === "mine" ? t("Mine") : t("All"),
+    t("{count} clocked in", { count: payload.openCount }),
+    t("Updated {time}", { time: translateClockLabel(payload.asOfCentral) }),
+    t("Refreshes every 60 seconds."),
   ];
   if (payload.longCount > 0) {
-    bits.splice(2, 0, `${payload.longCount} open more than 12 hours`);
+    bits.splice(2, 0, t("{count} open more than 12 hours", { count: payload.longCount }));
   }
   meta.textContent = bits.join(" · ");
   const columns = el("div", "dash-columns");
   if (!payload.groups.length) {
-    columns.append(el("p", "empty-copy", "Nobody is clocked in."));
+    columns.append(el("p", "empty-copy", t("Nobody is clocked in.")));
   }
   for (const group of payload.groups) {
     const card = el("section", "card");
@@ -150,17 +151,17 @@ function renderOut(payload) {
         person.dataset.workerName = worker.name;
         if (worker.longShift) person.dataset.longShift = "true";
         person.append(el("h3", null, worker.name));
-        person.append(el("p", null, `In ${worker.clockInCentral}`));
-        person.append(el("p", "hours", `${formatHours(worker.hoursSoFar)} hours so far`));
-        if (worker.longShift) person.append(el("p", "shift-flag", "Open more than 12 hours"));
+        person.append(el("p", null, t("In {time}", { time: translateClockLabel(worker.clockInCentral) })));
+        person.append(el("p", "hours", t("{hours} hours so far", { hours: formatHours(worker.hoursSoFar) })));
+        if (worker.longShift) person.append(el("p", "shift-flag", t("Open more than 12 hours")));
         if (worker.location?.mapUrl) {
-          const link = el("a", "map-link", "Map");
+          const link = el("a", "map-link", t("Map"));
           link.href = worker.location.mapUrl;
           link.target = "_blank";
           link.rel = "noopener noreferrer";
           person.append(link);
         } else {
-          person.append(el("p", "no-location", "no location"));
+          person.append(el("p", "no-location", t("no location")));
         }
         block.append(person);
       }
@@ -183,10 +184,10 @@ function ownerChoices(admins, current) {
   if (current && !choices.some((choice) => choice.value === current.id)) {
     choices.unshift({
       value: current.id,
-      label: `${current.name} (${current.username}) inactive`,
+      label: t("{name} ({username}) inactive", { name: current.name, username: current.username }),
     });
   }
-  if (!current) choices.unshift({ value: "", label: "Choose an admin" });
+  if (!current) choices.unshift({ value: "", label: t("Choose an admin") });
   return choices;
 }
 
@@ -196,27 +197,27 @@ function renderSite(site, companyId, payload) {
   block.dataset.siteName = site.name;
   block.append(el("h3", null, site.label || site.name));
   if (site.label && site.label !== site.name) block.append(el("p", "hint", site.name));
-  block.append(el("p", "hint", site.active ? "Active job site" : "Inactive job site"));
-  block.append(el("p", "detail", `Owner: ${ownerText(site.owner)}`));
+  block.append(el("p", "hint", site.active ? t("Active job site") : t("Inactive job site")));
+  block.append(el("p", "detail", t("Owner: {owner}", { owner: ownerText(site.owner) })));
 
   const move = el("div", "dash-pair");
   const moveSelect = selectEl(
-    [{ value: "", label: "Unassigned" }, ...payload.allCompanies.map((company) => ({ value: company.id, label: company.name }))],
+    [{ value: "", label: t("Unassigned") }, ...payload.allCompanies.map((company) => ({ value: company.id, label: company.name }))],
     companyId || "",
   );
   moveSelect.className = "move-company";
-  const moveButton = el("button", "primary-dark", "Move");
+  const moveButton = el("button", "primary-dark", t("Move"));
   moveButton.type = "button";
   moveButton.dataset.moveProject = site.id;
-  move.append(field("Company", moveSelect), moveButton);
+  move.append(field(t("Company"), moveSelect), moveButton);
 
   const owner = el("div", "dash-pair");
   const ownerSelect = selectEl(ownerChoices(payload.admins, site.owner), site.owner?.id || "");
   ownerSelect.className = "site-owner";
-  const ownerButton = el("button", "ghost", "Save owner");
+  const ownerButton = el("button", "ghost", t("Save owner"));
   ownerButton.type = "button";
   ownerButton.dataset.saveProjectOwner = site.id;
-  owner.append(field("Owner", ownerSelect), ownerButton);
+  owner.append(field(t("Owner"), ownerSelect), ownerButton);
 
   block.append(move, owner);
   return block;
@@ -229,14 +230,14 @@ function renderCompanyCard(company, payload) {
 
   const view = el("div", "company-view");
   view.append(el("h2", null, company.name));
-  const badge = el("p", company.active ? "badge" : "badge off", company.active ? "Active" : "Inactive");
+  const badge = el("p", company.active ? "badge" : "badge off", company.active ? t("Active") : t("Inactive"));
   view.append(badge);
-  view.append(detailLine("Contact", company.contactName));
-  view.append(detailLine("Phone", company.phone));
-  view.append(detailLine("City", company.city));
-  view.append(detailLine("Address", company.address));
-  view.append(detailLine("Owner", ownerText(company.owner)));
-  const edit = el("button", "ghost edit-button", "Edit");
+  view.append(detailLine(t("Contact"), company.contactName));
+  view.append(detailLine(t("Phone"), company.phone));
+  view.append(detailLine(t("City"), company.city));
+  view.append(detailLine(t("Address"), company.address));
+  view.append(detailLine(t("Owner"), ownerText(company.owner)));
+  const edit = el("button", "ghost edit-button", t("Edit"));
   edit.type = "button";
   edit.dataset.edit = "1";
   view.append(edit);
@@ -244,13 +245,13 @@ function renderCompanyCard(company, payload) {
   const ownerPair = el("div", "dash-pair");
   const ownerSelect = selectEl(ownerChoices(payload.admins, company.owner), company.owner.id);
   ownerSelect.className = "company-owner";
-  const ownerButton = el("button", "ghost", "Save owner");
+  const ownerButton = el("button", "ghost", t("Save owner"));
   ownerButton.type = "button";
   ownerButton.dataset.saveCompanyOwner = company.id;
-  ownerPair.append(field("Change owner", ownerSelect), ownerButton);
+  ownerPair.append(field(t("Change owner"), ownerSelect), ownerButton);
   view.append(ownerPair, renderPortal(company));
 
-  if (company.sites.length === 0) view.append(el("p", "hint", "No job sites yet."));
+  if (company.sites.length === 0) view.append(el("p", "hint", t("No job sites yet.")));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
 
   const form = el("form", "company-edit dash-form");
@@ -285,24 +286,24 @@ function renderCompanyCard(company, payload) {
   address.autocomplete = "off";
   const active = selectEl(
     [
-      { value: "yes", label: "Active" },
-      { value: "no", label: "Inactive" },
+      { value: "yes", label: t("Active") },
+      { value: "no", label: t("Inactive") },
     ],
     company.active ? "yes" : "no",
   );
   active.name = "active";
   form.append(
-    field("Company name", name, "span-2"),
-    field("Contact name", contact),
-    field("Phone", phone),
-    field("City", city),
-    field("Address", address),
-    field("Active", active),
+    field(t("Company name"), name, "span-2"),
+    field(t("Contact name"), contact),
+    field(t("Phone"), phone),
+    field(t("City"), city),
+    field(t("Address"), address),
+    field(t("Active"), active),
   );
   const actions = el("div", "dash-actions span-2");
-  const save = el("button", "primary-dark", "Save changes");
+  const save = el("button", "primary-dark", t("Save changes"));
   save.type = "submit";
-  const cancel = el("button", "ghost", "Cancel");
+  const cancel = el("button", "ghost", t("Cancel"));
   cancel.type = "button";
   cancel.dataset.cancelEdit = "1";
   actions.append(save, cancel);
@@ -314,8 +315,8 @@ function renderCompanyCard(company, payload) {
 
 function renderPortal(company) {
   const block = el("div", "site");
-  block.append(el("h3", null, "Company login"));
-  block.append(el("p", "hint", "Foremen at this company share this login."));
+  block.append(el("h3", null, t("Company login")));
+  block.append(el("p", "hint", t("Foremen at this company share this login.")));
   const username = document.createElement("input");
   username.className = "portal-username";
   username.maxLength = 40;
@@ -327,20 +328,20 @@ function renderPortal(company) {
   pin.inputMode = "numeric";
   pin.maxLength = 8;
   pin.autocomplete = "new-password";
-  if (company.portalUsername) pin.placeholder = "New PIN";
+  if (company.portalUsername) pin.placeholder = t("New PIN");
   const active = selectEl(
     [
-      { value: "yes", label: "On" },
-      { value: "no", label: "Off" },
+      { value: "yes", label: t("On") },
+      { value: "no", label: t("Off") },
     ],
     company.portalActive ? "yes" : "no",
   );
   active.className = "portal-active";
-  const button = el("button", "primary-dark", "Save login");
+  const button = el("button", "primary-dark", t("Save login"));
   button.type = "button";
   button.dataset.savePortal = company.id;
   const pair = el("div", "dash-pair");
-  pair.append(field("Username", username), field("PIN", pin), field("Login", active), button);
+  pair.append(field(t("Username"), username), field(t("PIN"), pin), field(t("Login"), active), button);
   block.append(pair);
   return block;
 }
@@ -348,10 +349,10 @@ function renderPortal(company) {
 function renderAssignments(assignments) {
   const card = el("section", "card span-2");
   card.id = "crew-assignment";
-  card.append(el("h2", null, "Crew assignment"));
-  card.append(el("p", "hint", "Each worker has one project and one foreman."));
+  card.append(el("h2", null, t("Crew assignment")));
+  card.append(el("p", "hint", t("Each worker has one project and one foreman.")));
   if (!assignments.workers.length) {
-    card.append(el("p", "empty-copy", "No workers yet."));
+    card.append(el("p", "empty-copy", t("No workers yet.")));
     return card;
   }
   for (const worker of assignments.workers) {
@@ -363,10 +364,10 @@ function renderAssignments(assignments) {
     if (worker.projectId && !choices.some((choice) => choice.value === worker.projectId)) {
       choices.unshift({
         value: worker.projectId,
-        label: worker.projectName ? `${worker.projectName} (inactive)` : "Inactive project",
+        label: worker.projectName ? t("{name} (inactive)", { name: worker.projectName }) : t("Inactive project"),
       });
     }
-    const projectSelect = selectEl([{ value: "", label: "No project" }, ...choices], worker.projectId || "");
+    const projectSelect = selectEl([{ value: "", label: t("No project") }, ...choices], worker.projectId || "");
     projectSelect.className = "assign-project";
     const foreman = document.createElement("input");
     foreman.className = "assign-foreman";
@@ -379,12 +380,12 @@ function renderAssignments(assignments) {
     box.className = "assign-in-house";
     box.checked = Boolean(worker.inHouseForeman);
     const boxLabel = el("label");
-    boxLabel.append(box, " Airmazterz foreman");
-    const button = el("button", "primary-dark", "Save");
+    boxLabel.append(box, ` ${t("Airmazterz foreman")}`);
+    const button = el("button", "primary-dark", t("Save"));
     button.type = "button";
     button.dataset.saveAssignment = worker.id;
     const pair = el("div", "dash-pair");
-    pair.append(field("Project", projectSelect), field("Foreman", foreman), boxLabel, button);
+    pair.append(field(t("Project"), projectSelect), field(t("Foreman"), foreman), boxLabel, button);
     const rate = document.createElement("input");
     rate.className = "assign-rate";
     rate.type = "number";
@@ -397,7 +398,7 @@ function renderAssignments(assignments) {
     rate.dataset.saved = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
     const rateStatus = el("span", "hint assign-rate-status", "");
     const ratePair = el("div", "dash-pair");
-    ratePair.append(field("Hourly rate", rate), rateStatus);
+    ratePair.append(field(t("Hourly rate"), rate), rateStatus);
     rate.addEventListener("input", () => scheduleRateSave(block));
     rate.addEventListener("blur", () => {
       clearTimeout(rateTimers.get(block.dataset.workerId));
@@ -440,20 +441,20 @@ async function saveRate(block, epoch) {
   const input = block.querySelector(".assign-rate");
   const amount = rateAmount(input.value.trim());
   if (amount === null) {
-    showRateStatus(block, input.dataset.saved ? "Enter an hourly rate greater than 0 and at most 500." : "", Boolean(input.dataset.saved));
+    showRateStatus(block, input.dataset.saved ? t("Enter an hourly rate greater than 0 and at most 500.") : "", Boolean(input.dataset.saved));
     return;
   }
   if (amount === undefined) {
-    showRateStatus(block, "Enter an hourly rate greater than 0 and at most 500.", true);
+    showRateStatus(block, t("Enter an hourly rate greater than 0 and at most 500."), true);
     return;
   }
   const saved = input.dataset.saved === "" ? null : Number(input.dataset.saved);
   if (saved != null && amount === saved) {
-    showRateStatus(block, "Saved", false);
+    showRateStatus(block, t("Saved"), false);
     return;
   }
   rateSaving.set(id, epoch);
-  showRateStatus(block, "Saving...", false);
+  showRateStatus(block, t("Saving..."), false);
   try {
     const data = await api(`/api/admin/employees/${id}/pay-rate`, {
       method: "POST",
@@ -461,10 +462,10 @@ async function saveRate(block, epoch) {
     });
     if (rateEpoch.get(id) !== epoch) return;
     input.dataset.saved = String(data.hourlyRate);
-    showRateStatus(block, "Saved", false);
+    showRateStatus(block, t("Saved"), false);
   } catch (error) {
     if (rateEpoch.get(id) !== epoch) return;
-    if (!error?.redirect) showRateStatus(block, error.message || "Enter an hourly rate greater than 0 and at most 500.", true);
+    if (!error?.redirect) showRateStatus(block, translateError(error.message || "Enter an hourly rate greater than 0 and at most 500."), true);
   } finally {
     if (rateSaving.get(id) === epoch) rateSaving.delete(id);
   }
@@ -475,11 +476,11 @@ function renderCompanies(payload, assignments) {
   const intro = el(
     "p",
     "hint",
-    payload.scope === "mine" ? "Mine · companies and job sites you own." : "All · every company and job site.",
+    payload.scope === "mine" ? t("Mine · companies and job sites you own.") : t("All · every company and job site."),
   );
   const columns = el("div", "dash-columns");
   const createCard = el("section", "card span-2");
-  createCard.append(el("h2", null, "New company"));
+  createCard.append(el("h2", null, t("New company")));
   const form = el("form", "dash-form");
   form.id = "create-company";
   const name = document.createElement("input");
@@ -509,37 +510,37 @@ function renderCompanies(payload, assignments) {
   owner.required = true;
   const active = selectEl(
     [
-      { value: "yes", label: "Active" },
-      { value: "no", label: "Inactive" },
+      { value: "yes", label: t("Active") },
+      { value: "no", label: t("Inactive") },
     ],
     "yes",
   );
   active.name = "active";
-  const submit = el("button", "primary-dark span-2", "Create company");
+  const submit = el("button", "primary-dark span-2", t("Create company"));
   submit.type = "submit";
   form.append(
-    field("Company name", name, "span-2"),
-    field("Contact name", contact),
-    field("Phone", phone),
-    field("City", city),
-    field("Address", address),
-    field("Owner", owner),
-    field("Active", active),
+    field(t("Company name"), name, "span-2"),
+    field(t("Contact name"), contact),
+    field(t("Phone"), phone),
+    field(t("City"), city),
+    field(t("Address"), address),
+    field(t("Owner"), owner),
+    field(t("Active"), active),
     submit,
   );
   createCard.append(form);
   columns.append(renderAssignments(assignments), createCard);
 
   if (payload.companies.length === 0 && payload.unassigned.length === 0) {
-    columns.append(el("p", "empty-copy", payload.scope === "mine" ? "No companies in Mine." : "No companies yet."));
+    columns.append(el("p", "empty-copy", payload.scope === "mine" ? t("No companies in Mine.") : t("No companies yet.")));
   }
   for (const company of payload.companies) columns.append(renderCompanyCard(company, payload));
 
   if (payload.unassigned.length) {
     const loose = el("section", "card");
     loose.dataset.companyName = "Unassigned";
-    loose.append(el("h2", null, "Unassigned"));
-    loose.append(el("p", "hint", "Job sites with no company. Existing projects stay here until you assign them."));
+    loose.append(el("h2", null, t("Unassigned")));
+    loose.append(el("p", "hint", t("Job sites with no company. Existing projects stay here until you assign them.")));
     for (const site of payload.unassigned) loose.append(renderSite(site, "", payload));
     columns.append(loose);
   }
@@ -549,9 +550,9 @@ function renderCompanies(payload, assignments) {
 function renderActivity(payload, directory) {
   const names = nameIndex(directory);
   panels.activity.replaceChildren();
-  const intro = el("p", "hint", "Newest first. This log is append-only.");
+  const intro = el("p", "hint", t("Newest first. This log is append-only."));
   const stack = el("div", "stack");
-  if (!payload.entries.length) stack.append(el("p", "empty-copy", "No activity yet."));
+  if (!payload.entries.length) stack.append(el("p", "empty-copy", t("No activity yet.")));
   for (const entry of payload.entries) {
     const summary = activitySummary(entry, names);
     const card = el("article", "card");
@@ -561,19 +562,19 @@ function renderActivity(payload, directory) {
     head.append(el("p", "audit-meta", summary.meta));
     card.append(head);
     if (summary.lines.length === 0) {
-      card.append(el("p", "audit-change", "No field changes."));
+      card.append(el("p", "audit-change", t("No field changes.")));
     } else {
       const list = el("ul", "audit-changes");
       for (const line of summary.lines) list.append(el("li", "audit-change", line));
       card.append(list);
     }
     const details = el("div", "audit-details");
-    const toggle = el("button", "audit-toggle", "Show details");
+    const toggle = el("button", "audit-toggle", t("Show details"));
     toggle.type = "button";
     toggle.setAttribute("aria-expanded", "false");
     const raw = el("div", "audit-json audit-raw");
     raw.hidden = true;
-    raw.append(jsonBlock("Before", redactRecord(entry.before)), jsonBlock("After", redactRecord(entry.after)));
+    raw.append(jsonBlock(t("Before"), redactRecord(entry.before)), jsonBlock(t("After"), redactRecord(entry.after)));
     details.append(toggle, raw);
     card.append(details);
     stack.append(card);
@@ -584,7 +585,8 @@ function renderActivity(payload, directory) {
 function jsonBlock(label, value) {
   const wrap = el("div");
   wrap.append(el("p", "hint", label));
-  const pre = el("pre", "dash-json", value == null ? "—" : JSON.stringify(value, null, 2));
+  const raw = value == null ? "—" : JSON.stringify(value, null, 2).replaceAll("[redacted]", t("[redacted]"));
+  const pre = el("pre", "dash-json", raw);
   wrap.append(pre);
   return wrap;
 }
@@ -674,7 +676,7 @@ function bind() {
       setPasswordFeedback("", "");
       submit.disabled = true;
       const label = submit.textContent;
-      submit.textContent = "Changing…";
+      submit.textContent = t("Changing…");
       try {
         const result = await api("/api/admin/password", {
           method: "POST",
@@ -687,11 +689,11 @@ function bind() {
         form.reset();
         setPasswordFeedback(
           "",
-          result.message || "Password changed. This browser stays signed in. Other sessions were signed out.",
+          translateError(result.message || "Password changed. This browser stays signed in. Other sessions were signed out."),
         );
       } catch (error) {
         if (error?.redirect) throw error;
-        setPasswordFeedback(error.message || "Could not change the password.", "");
+        setPasswordFeedback(translateError(error.message || "Could not change the password."), "");
       } finally {
         submit.disabled = false;
         submit.textContent = label;
@@ -735,7 +737,7 @@ function bind() {
           },
         });
         await loadCompanies();
-        setStatus(`Created ${created.name}.`);
+        setStatus(t("Created {name}.", { name: created.name }));
         return;
       }
       if (form.dataset.editCompany) {
@@ -752,7 +754,7 @@ function bind() {
           },
         });
         await loadCompanies();
-        setStatus(`Saved ${saved.name}.`);
+        setStatus(t("Saved {name}.", { name: saved.name }));
       }
     });
   });
@@ -763,7 +765,7 @@ function bind() {
     const raw = button.parentElement.querySelector(".audit-raw");
     const open = raw.hidden;
     raw.hidden = !open;
-    button.textContent = open ? "Hide details" : "Show details";
+    button.textContent = open ? t("Hide details") : t("Show details");
     button.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
@@ -790,7 +792,7 @@ function bind() {
           body: { companyId },
         });
         await loadCompanies();
-        setStatus("Moved the job site.");
+        setStatus(t("Moved the job site."));
       });
       return;
     }
@@ -804,7 +806,7 @@ function bind() {
           body: { username, pin, active },
         });
         await loadCompanies();
-        setStatus(`Saved the company login for ${card.dataset.companyName}.`);
+        setStatus(t("Saved the company login for {name}.", { name: card.dataset.companyName }));
       });
       return;
     }
@@ -820,7 +822,7 @@ function bind() {
           body: { ownerId },
         });
         await loadCompanies();
-        setStatus("Updated the company owner.");
+        setStatus(t("Updated the company owner."));
       });
       return;
     }
@@ -835,7 +837,7 @@ function bind() {
           body: { projectId, foreman, inHouseForeman },
         });
         await loadCompanies();
-        setStatus(`Saved assignment for ${block.dataset.workerName}.`);
+        setStatus(t("Saved assignment for {name}.", { name: block.dataset.workerName }));
       });
       return;
     }
@@ -852,7 +854,7 @@ function bind() {
           body: { ownerId },
         });
         await loadCompanies();
-        setStatus("Updated the job site owner.");
+        setStatus(t("Updated the job site owner."));
       });
     }
   });
@@ -875,7 +877,7 @@ async function boot() {
     return;
   }
   state.me = me;
-  who.textContent = `Signed in as ${me.name}`;
+  who.textContent = t("Signed in as {name}", { name: me.name });
   gate.hidden = true;
   dash.hidden = false;
   bind();
@@ -884,6 +886,15 @@ async function boot() {
   } catch (error) {
     if (!error?.redirect) setError(error.message || "Could not load the dashboard.");
   }
+  onLanguageChange(() => {
+    if (!state.me) return;
+    who.textContent = t("Signed in as {name}", { name: state.me.name });
+    setStatus("");
+    setError("");
+    guard(async () => {
+      await showTab(state.tab);
+    });
+  });
 }
 
 boot();
