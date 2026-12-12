@@ -1,0 +1,559 @@
+/**
+ * English / Spanish copy for the crew, admin, and company screens.
+ * Keys are the English strings. Names, addresses, and reasons the user typed
+ * are never keys. Server errors stay English and are mapped here at display time.
+ */
+
+const STORAGE_KEY = "airmazterz.lang";
+
+const spanish = {
+  "Log in": "Entrar",
+  "Log out": "Salir",
+  "Logging in…": "Entrando…",
+  "Username": "Usuario",
+  "PIN": "PIN",
+  "Weekly Timesheet": "Hoja de horas",
+  "Airmazterz Weekly Timesheet": "Airmazterz — Hoja de horas",
+  "Anything is possible when you have the right talent.": "Todo es posible cuando tienes al talento adecuado.",
+  "Your PIN is stored only as a hash. Location is saved with clock in and clock out.":
+    "Tu PIN solo se guarda cifrado. La ubicación se guarda al marcar entrada y al marcar salida.",
+  "Signed in": "Sesión iniciada",
+  "Signed in as {name}": "Sesión de {name}",
+  "This job": "Este trabajo",
+  "No project assigned yet. Contact the office.": "Todavía no tienes proyecto. Llama a la oficina.",
+  "No foreman assigned yet. Contact the office.": "Todavía no tienes encargado. Llama a la oficina.",
+  "Time clock": "Reloj",
+  "Central Time": "Hora del centro",
+  "You are clocked out.": "No has marcado entrada.",
+  "Location is captured on clock in and clock out. If GPS fails, the punch still saves.":
+    "La ubicación se guarda al marcar entrada y salida. Si el GPS falla, el registro se guarda igual.",
+  "Clock in": "Marcar entrada",
+  "Clock out": "Marcar salida",
+  "Retry GPS": "Reintentar GPS",
+  "Punches this week": "Registros de esta semana",
+  "Hours this week": "Horas de esta semana",
+  "Regular": "Regular",
+  "Overtime": "Tiempo extra",
+  "Total": "Total",
+  "Overtime is time after 40 hours across all of your projects this week. It stays on the job you were on when you passed 40. Hours come from real punches and land on the clock-in day.":
+    "El tiempo extra es lo que pasa de 40 horas en todos tus trabajos de esta semana. Se queda en el trabajo donde pasaste de 40. Las horas salen de entradas y salidas reales y se cuentan el día de la entrada.",
+  "Notes": "Notas",
+  "Notes, optional": "Notas, opcionales",
+  "Optional notes about the week": "Notas de la semana, si quieres",
+  "Foreman signature": "Firma del encargado",
+  "Typed signature": "Firma escrita",
+  "Signature date": "Fecha de la firma",
+  "The submission date is today, Central Time, and is set by the server.":
+    "La fecha de envío es hoy, hora del centro, y la marca el sistema.",
+  "Submit timesheet": "Enviar hoja de horas",
+  "Week review": "Revisión de la semana",
+  "Dashboard": "Panel",
+  "Week ending": "Semana que termina",
+  "Monday through Sunday, Central Time. The date snaps to Sunday.":
+    "De lunes a domingo, hora del centro. La fecha se ajusta al domingo.",
+  "No punches for this week.": "No hay registros esta semana.",
+  "Turn on JavaScript to use the timesheet.": "Activa JavaScript para usar la hoja de horas.",
+  "Turn on JavaScript to use the admin dashboard.": "Activa JavaScript para usar el panel de administración.",
+  "Getting a GPS fix… (try {attempt} of 2)": "Buscando el GPS… (intento {attempt} de 2)",
+  "Using a recent fix": "Usando una ubicación reciente",
+  "GPS ready": "GPS listo",
+  "Using a recent fix: {fix}": "Usando una ubicación reciente: {fix}",
+  "GPS ready: {fix}": "GPS listo: {fix}",
+  "No location": "Sin ubicación",
+  "No location: {reason}": "Sin ubicación: {reason}",
+  "{label}: No location{reason}": "{label}: Sin ubicación{reason}",
+  "Map": "Mapa",
+  "still in": "sigue adentro",
+  "In": "Entrada",
+  "Out": "Salida",
+  "Monday {start} through Sunday {end}, Central Time.": "Del lunes {start} al domingo {end}, hora del centro.",
+  "Approved by {name} on {when}.": "Aprobado por {name} el {when}.",
+  "Waiting for approval": "Esperando aprobación",
+  "The office changed your hours. You'll need to sign again.": "La oficina cambió tus horas. Tienes que firmar otra vez.",
+  "Your foreman flagged this week. The office will review it; you'll need to sign again.":
+    "Tu encargado marcó un problema esta semana. La oficina lo va a revisar; tienes que firmar otra vez.",
+  "Clocked in since {when} on {project}.": "Entrada desde {when} en {project}.",
+  "These hours are added to the week when you clock out.": "Estas horas se suman a la semana cuando marques salida.",
+  "This open punch started before this week. Clock out still saves it.":
+    "Esta entrada empezó antes de esta semana. Al marcar salida se guarda igual.",
+  "Timesheet already submitted": "Hoja de horas ya enviada",
+  "Submission ID {id}. Regular {regular}, overtime {overtime}, total {total}.":
+    "Folio {id}. Regular {regular}, tiempo extra {overtime}, total {total}.",
+  "Enter a reason before fixing the hours.": "Escribe el motivo antes de corregir las horas.",
+  "Confirm": "Confirmar",
+  "Clock in failed": "No se pudo marcar la entrada",
+  "Clock out failed": "No se pudo marcar la salida",
+  "Location saved ({fix}).": "Ubicación guardada ({fix}).",
+  "Saved with no location: {reason}": "Se guardó sin ubicación: {reason}",
+  "Clocked in. {saved}": "Entrada marcada. {saved}",
+  "Clocked out. {saved}": "Salida marcada. {saved}",
+  "Signature is required.": "La firma es obligatoria.",
+  "This week has no hours for that project. Clock in and out before submitting.":
+    "Esta semana no tiene horas en ese proyecto. Marca entrada y salida antes de enviar.",
+  "Timesheet was not submitted": "No se envió la hoja de horas",
+  "Timesheet submitted": "Hoja de horas enviada",
+  "Login failed.": "No se pudo entrar.",
+  "Login required.": "Tienes que entrar.",
+  "Could not reach the server.": "No se pudo conectar con el servidor.",
+  "Request failed.": "No se pudo completar la solicitud.",
+  "Failed to fetch": "No se pudo conectar con el servidor.",
+  "Switch to Spanish": "Cambiar a español",
+  "Switch to English": "Cambiar a inglés",
+  "GPS permission was denied.": "No se dio permiso para el GPS.",
+  "GPS location is unavailable.": "El GPS no tiene ubicación.",
+  "GPS request timed out.": "El GPS tardó demasiado.",
+  "Mon": "Lun",
+  "Tue": "Mar",
+  "Wed": "Mié",
+  "Thu": "Jue",
+  "Fri": "Vie",
+  "Sat": "Sáb",
+  "Sun": "Dom",
+  "This person this week: regular {regular}, overtime {overtime}, total {total}.":
+    "Esta persona esta semana: regular {regular}, tiempo extra {overtime}, total {total}.",
+  "Foreman: {name}": "Encargado: {name}",
+  "Foreman: not submitted": "Encargado: no enviado",
+  "Flagged by {company} on {when}. {note}": "Marcado por {company} el {when}. {note}",
+  "The office changed these hours. A new signature is needed.": "La oficina cambió estas horas. Hace falta una firma nueva.",
+  "Approval: waiting": "Aprobación: en espera",
+  "Approval: not submitted": "Aprobación: no enviada",
+  "Regular {regular} · Overtime {overtime} · Total {total}": "Regular {regular} · Tiempo extra {overtime} · Total {total}",
+  "Your password": "Tu contraseña",
+  "Approve": "Aprobar",
+  "Fix hours": "Corregir horas",
+  "Why this time changed": "Por qué cambió esta hora",
+  "{hours} h": "{hours} h",
+  "In: {place}": "Entrada: {place}",
+  "Out: {place}": "Salida: {place}",
+  "No location{reason}": "Sin ubicación{reason}",
+  "Approval": "Aprobación",
+  "Airmazterz Approval": "Airmazterz — Aprobación",
+  "Company foremen sign in here.": "Los encargados de la compañía entran aquí.",
+  "No timesheets are waiting.": "No hay hojas de horas en espera.",
+  "Required to flag a problem": "Obligatorio para marcar un problema",
+  "Flag a problem": "Marcar un problema",
+  "Flagged for {worker}. The office will review it.": "Se marcó el problema de {worker}. La oficina lo va a revisar.",
+  "Could not save that.": "No se pudo guardar.",
+  "Note": "Nota",
+  "Approved by {company} on {when}.": "Aprobado por {company} el {when}.",
+  "Checking login…": "Revisando la sesión…",
+  "Admin": "Administración",
+  "Airmazterz Admin": "Airmazterz — Administración",
+  "Out now": "En obra",
+  "Companies": "Compañías",
+  "Activity Log": "Actividad",
+  "Password": "Contraseña",
+  "Which records": "Qué registros",
+  "Mine": "Mías",
+  "All": "Todas",
+  "Change password": "Cambiar contraseña",
+  "At least 10 characters, including a letter, and different from the current password. This browser stays signed in. Other sessions are signed out.":
+    "Mínimo 10 caracteres, con una letra, y distinta de la contraseña actual. Este navegador sigue con la sesión abierta. Las otras sesiones se cierran.",
+  "Current password": "Contraseña actual",
+  "New password": "Contraseña nueva",
+  "Confirm new password": "Confirmar contraseña nueva",
+  "Changing…": "Cambiando…",
+  "Password changed. This browser stays signed in. Other sessions were signed out.":
+    "Contraseña cambiada. Este navegador sigue con la sesión abierta. Las otras sesiones se cerraron.",
+  "Could not change the password.": "No se pudo cambiar la contraseña.",
+  "Not allowed.": "No tienes permiso.",
+  "Something went wrong.": "Algo salió mal.",
+  "Could not refresh.": "No se pudo actualizar.",
+  "Could not load the dashboard.": "No se pudo cargar el panel.",
+  "{count} clocked in": "{count} con entrada",
+  "Updated {time}": "Actualizado {time}",
+  "Refreshes every 60 seconds.": "Se actualiza cada 60 segundos.",
+  "{count} open more than 12 hours": "{count} con más de 12 horas",
+  "Nobody is clocked in.": "Nadie ha marcado entrada.",
+  "In {time}": "Entrada {time}",
+  "{hours} hours so far": "{hours} horas hasta ahora",
+  "Open more than 12 hours": "Lleva más de 12 horas",
+  "no location": "sin ubicación",
+  "No owner yet": "Sin responsable todavía",
+  "{name} ({username}) inactive": "{name} ({username}) inactivo",
+  "Choose an admin": "Elige un administrador",
+  "Active job site": "Obra activa",
+  "Inactive job site": "Obra inactiva",
+  "Owner: {owner}": "Responsable: {owner}",
+  "Unassigned": "Sin asignar",
+  "Move": "Mover",
+  "Company": "Compañía",
+  "Save owner": "Guardar responsable",
+  "Owner": "Responsable",
+  "Active": "Activo",
+  "Inactive": "Inactivo",
+  "Contact": "Contacto",
+  "Phone": "Teléfono",
+  "City": "Ciudad",
+  "Address": "Dirección",
+  "Edit": "Editar",
+  "Change owner": "Cambiar responsable",
+  "No job sites yet.": "Todavía no hay obras.",
+  "Company name": "Nombre de la compañía",
+  "Contact name": "Nombre del contacto",
+  "Save changes": "Guardar cambios",
+  "Cancel": "Cancelar",
+  "Company login": "Acceso de la compañía",
+  "Foremen at this company share this login.": "Los encargados de esta compañía comparten este acceso.",
+  "New PIN": "PIN nuevo",
+  "On": "Activado",
+  "Off": "Apagado",
+  "Save login": "Guardar acceso",
+  "Login": "Acceso",
+  "Crew assignment": "Asignación de cuadrilla",
+  "Each worker has one project and one foreman.": "Cada trabajador tiene un proyecto y un encargado.",
+  "No workers yet.": "Todavía no hay trabajadores.",
+  "{name} (inactive)": "{name} (inactivo)",
+  "Inactive project": "Proyecto inactivo",
+  "No project": "Sin proyecto",
+  "Airmazterz foreman": "Encargado de Airmazterz",
+  "Save": "Guardar",
+  "Project": "Proyecto",
+  "Foreman": "Encargado",
+  "Hourly rate": "Pago por hora",
+  "Enter an hourly rate greater than 0 and at most 500.": "Escribe un pago por hora mayor que 0 y de 500 como máximo.",
+  "Enter an hourly rate.": "Escribe el pago por hora.",
+  "Saved": "Guardado",
+  "Saving...": "Guardando...",
+  "Mine · companies and job sites you own.": "Mías · compañías y obras a tu cargo.",
+  "All · every company and job site.": "Todas · cada compañía y cada obra.",
+  "New company": "Compañía nueva",
+  "Create company": "Crear compañía",
+  "No companies in Mine.": "No hay compañías en Mías.",
+  "No companies yet.": "Todavía no hay compañías.",
+  "Job sites with no company. Existing projects stay here until you assign them.":
+    "Obras sin compañía. Los proyectos que ya existen se quedan aquí hasta que los asignes.",
+  "Newest first. This log is append-only.": "Lo más nuevo primero. Este registro solo agrega, no se borra.",
+  "No activity yet.": "Todavía no hay actividad.",
+  "No field changes.": "No hay cambios en los datos.",
+  "Show details": "Ver detalles",
+  "Hide details": "Ocultar detalles",
+  "Before": "Antes",
+  "After": "Después",
+  "Created {name}.": "Se creó {name}.",
+  "Saved {name}.": "Se guardó {name}.",
+  "Moved the job site.": "Se movió la obra.",
+  "Saved the company login for {name}.": "Se guardó el acceso de {name}.",
+  "Choose an owner.": "Elige un responsable.",
+  "Updated the company owner.": "Se actualizó el responsable de la compañía.",
+  "Saved assignment for {name}.": "Se guardó la asignación de {name}.",
+  "Updated the job site owner.": "Se actualizó el responsable de la obra.",
+  "Created company": "Compañía creada",
+  "Edited company": "Compañía editada",
+  "Changed owner": "Cambió el responsable",
+  "Updated company login": "Actualizó el acceso de la compañía",
+  "Approved timesheet": "Aprobó la hoja de horas",
+  "Corrected hours": "Corrigió las horas",
+  "Added job site": "Agregó la obra",
+  "Moved job site": "Movió la obra",
+  "Updated assignment": "Actualizó la asignación",
+  "Saved hourly rate": "Guardó el pago por hora",
+  "Added worker": "Agregó al trabajador",
+  "Added admin": "Agregó un administrador",
+  "Deactivated worker": "Desactivó al trabajador",
+  "Deleted worker": "Eliminó al trabajador",
+  "Deactivated admin": "Desactivó al administrador",
+  "Deleted admin": "Eliminó al administrador",
+  "Deactivated job site": "Desactivó la obra",
+  "Deleted job site": "Eliminó la obra",
+  "Changed password": "Cambió la contraseña",
+  "Updated record": "Registro actualizado",
+  "Yes": "Sí",
+  "No": "No",
+  "Unknown company": "Compañía desconocida",
+  "No owner": "Sin responsable",
+  "Unknown admin": "Administrador desconocido",
+  "Field": "Campo",
+  "Name": "Nombre",
+  "Role": "Rol",
+  "Reason": "Motivo",
+  "Approved by": "Aprobado por",
+  "[redacted]": "[oculto]",
+  "Origin not allowed.": "Origen no permitido.",
+  "Company login required.": "Hay que entrar con la cuenta de la compañía.",
+  "Administrator login required.": "Hay que entrar como administrador.",
+  "Not found.": "No se encontró.",
+  "Invalid request.": "Solicitud no válida.",
+  "Request is too large.": "La solicitud es demasiado grande.",
+  "Session expired. Log in again.": "La sesión venció. Entra otra vez.",
+  "Enter a username and PIN.": "Escribe el usuario y el PIN.",
+  "Too many attempts. Try again in 15 minutes.": "Demasiados intentos. Espera 15 minutos.",
+  "Too many attempts. Try again in {count} minute.": "Demasiados intentos. Espera {count} minuto.",
+  "Too many attempts. Try again in {count} minutes.": "Demasiados intentos. Espera {count} minutos.",
+  "Invalid username or PIN.": "Usuario o PIN incorrecto.",
+  "Current password is wrong.": "La contraseña actual es incorrecta.",
+  "New password and confirmation do not match.": "La contraseña nueva y la confirmación no coinciden.",
+  "Choose a new password that is different from the current one.": "Elige una contraseña nueva, distinta de la actual.",
+  "Admin passwords must be at least 10 characters and include a letter.":
+    "La contraseña de administrador debe tener al menos 10 caracteres y una letra.",
+  "Action must be in or out.": "La acción tiene que ser entrada o salida.",
+  "You are already clocked in.": "Ya marcaste entrada.",
+  "You are not clocked in.": "No has marcado entrada.",
+  "Notes must be text.": "Las notas tienen que ser texto.",
+  "Notes must be 2000 characters or fewer.": "Las notas deben tener 2000 caracteres o menos.",
+  "Signature date is not a real date.": "La fecha de la firma no es una fecha válida.",
+  "A timesheet for this week and project was already submitted.": "Ya se envió la hoja de horas de esta semana y este proyecto.",
+  "Week ending must be the Sunday that ends the week.": "La semana tiene que terminar en domingo.",
+  "Timesheet not found.": "No se encontró la hoja de horas.",
+  "Only an Airmazterz foreman sheet can be approved here.": "Aquí solo se aprueba la hoja de un encargado de Airmazterz.",
+  "This timesheet is already approved.": "Esta hoja ya está aprobada.",
+  "Password is wrong.": "La contraseña es incorrecta.",
+  "Punch not found.": "No se encontró el registro.",
+  "Foreman must be text.": "El encargado tiene que ser texto.",
+  "Foreman must be 80 characters or fewer.": "El encargado debe tener 80 caracteres o menos.",
+  "Worker not found.": "No se encontró al trabajador.",
+  "projectId must be a project id or null.": "El proyecto tiene que ser un id de proyecto o vacío.",
+  "Choose an active project.": "Elige un proyecto activo.",
+  "inHouseForeman must be true or false.": "El encargado de Airmazterz tiene que ser sí o no.",
+  "PIN must be 6 to 8 digits.": "El PIN debe tener de 6 a 8 dígitos.",
+  "A note is required.": "La nota es obligatoria.",
+  "Note must be {max} characters or fewer.": "La nota debe tener {max} caracteres o menos.",
+  "Company not found.": "No se encontró la compañía.",
+  "active must be true or false.": "Activo tiene que ser sí o no.",
+  "Username is required.": "El usuario es obligatorio.",
+  "The office approves that timesheet.": "Esa hoja la aprueba la oficina.",
+  "That timesheet is not for your company.": "Esa hoja no es de tu compañía.",
+  "PIN is wrong.": "El PIN es incorrecto.",
+  "Scope must be mine or all.": "El filtro tiene que ser Mías o Todas.",
+  "Nothing to change.": "No hay nada que cambiar.",
+  "companyId is required.": "La compañía es obligatoria.",
+  "companyId must be a company id or null.": "La compañía tiene que ser un id o vacío.",
+  "projectId is required.": "El proyecto es obligatorio.",
+  "foreman is required.": "El encargado es obligatorio.",
+  'Company name "Unassigned" is reserved.': 'El nombre de compañía "Unassigned" está reservado.',
+  "Owner is required and must be an active admin.": "El responsable es obligatorio y tiene que ser un administrador activo.",
+  "Owner must be an active admin.": "El responsable tiene que ser un administrador activo.",
+  "Owner is required and must be an active admin username.":
+    "El responsable es obligatorio y tiene que ser el usuario de un administrador activo.",
+  "clockOutAt must be after clockInAt.": "La salida tiene que ser después de la entrada.",
+  "Provide a new clockInAt or clockOutAt.": "Indica una entrada o una salida nueva.",
+  "reason is required and must be 500 characters or fewer.": "El motivo es obligatorio y debe tener 500 caracteres o menos.",
+  "Usernames must be 3 to 40 characters: letters, numbers, dots, underscores, or hyphens, and must start and end with a letter or number.":
+    "El usuario debe tener de 3 a 40 caracteres: letras, números, puntos, guiones bajos o guiones, y empezar y terminar con letra o número.",
+  "Employee PINs must be 6 to 8 digits.": "El PIN del trabajador debe tener de 6 a 8 dígitos.",
+  "Role must be employee or admin.": "El rol tiene que ser trabajador o administrador.",
+  "Username {name} is already used.": "El usuario {name} ya está en uso.",
+  "{label} must be {max} characters or fewer.": "{label}: máximo {max} caracteres.",
+  "{label} is required.": "Falta: {label}.",
+  "{label} is invalid.": "Revisa: {label}.",
+  "{label} must be true or false.": "{label} tiene que ser sí o no.",
+  "No active admin with username {name}.": "No hay un administrador activo con el usuario {name}.",
+  'Company "{name}" already exists.': 'La compañía "{name}" ya existe.',
+  'No company named "{name}".': 'No hay una compañía llamada "{name}".',
+  'No project named "{name}".': 'No hay un proyecto llamado "{name}".',
+  "Unknown field: {field}": "Campo desconocido: {field}",
+  "{label} must be a time.": "{label} tiene que ser una hora.",
+  "Signature": "Firma",
+  "Project name": "Nombre del proyecto",
+  "clockInAt": "Entrada",
+  "clockOutAt": "Salida",
+};
+
+export const es = spanish;
+export const en = Object.fromEntries(Object.keys(spanish).map((key) => [key, key]));
+
+const listeners = new Set();
+let memoryLang = null;
+
+const MONTH_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_ES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+function fill(text, vars) {
+  if (!vars) return text;
+  let out = text;
+  for (const [name, value] of Object.entries(vars)) {
+    out = out.replaceAll(`{${name}}`, value == null ? "" : String(value));
+  }
+  return out;
+}
+
+export function getLang() {
+  if (memoryLang === "es" || memoryLang === "en") return memoryLang;
+  try {
+    const store = globalThis.localStorage;
+    if (store && typeof store.getItem === "function" && store.getItem(STORAGE_KEY) === "es") return "es";
+  } catch {
+    // Private mode or a runtime without storage stays in English.
+  }
+  return "en";
+}
+
+export function t(key, vars) {
+  const text = getLang() === "es" ? (es[key] ?? key) : key;
+  return fill(text, vars);
+}
+
+export function locale() {
+  return getLang() === "es" ? "es-MX" : "en-US";
+}
+
+export function weekdayShort(name) {
+  return t(name);
+}
+
+function knownLabel(label) {
+  if (es[label]) return t(label);
+  return label;
+}
+
+const errorPatterns = [
+  {
+    re: /^Too many attempts\. Try again in (\d+) minute(s)?\.$/,
+    toEs(match) {
+      const count = match[1];
+      const key = count === "1"
+        ? "Too many attempts. Try again in {count} minute."
+        : "Too many attempts. Try again in {count} minutes.";
+      return t(key, { count });
+    },
+  },
+  {
+    re: /^Username (.+) is already used\.$/,
+    toEs(match) {
+      return t("Username {name} is already used.", { name: match[1] });
+    },
+  },
+  {
+    re: /^Note must be (\d+) characters or fewer\.$/,
+    toEs(match) {
+      return t("Note must be {max} characters or fewer.", { max: match[1] });
+    },
+  },
+  {
+    re: /^(.+) must be (\d+) characters or fewer\.$/,
+    toEs(match) {
+      return t("{label} must be {max} characters or fewer.", { label: knownLabel(match[1]), max: match[2] });
+    },
+  },
+  {
+    re: /^(.+) is required\.$/,
+    toEs(match) {
+      return t("{label} is required.", { label: knownLabel(match[1]) });
+    },
+  },
+  {
+    re: /^(.+) is invalid\.$/,
+    toEs(match) {
+      return t("{label} is invalid.", { label: knownLabel(match[1]) });
+    },
+  },
+  {
+    re: /^(.+) must be true or false\.$/,
+    toEs(match) {
+      return t("{label} must be true or false.", { label: knownLabel(match[1]) });
+    },
+  },
+  {
+    re: /^No active admin with username (.+)\.$/,
+    toEs(match) {
+      return t("No active admin with username {name}.", { name: match[1] });
+    },
+  },
+  {
+    re: /^Company "(.+)" already exists\.$/,
+    toEs(match) {
+      return t('Company "{name}" already exists.', { name: match[1] });
+    },
+  },
+  {
+    re: /^No company named "(.+)"\.$/,
+    toEs(match) {
+      return t('No company named "{name}".', { name: match[1] });
+    },
+  },
+  {
+    re: /^No project named "(.+)"\.$/,
+    toEs(match) {
+      return t('No project named "{name}".', { name: match[1] });
+    },
+  },
+  {
+    re: /^Unknown field: (.+)$/,
+    toEs(match) {
+      return t("Unknown field: {field}", { field: match[1] });
+    },
+  },
+  {
+    re: /^(.+) must be a time\.$/,
+    toEs(match) {
+      return t("{label} must be a time.", { label: knownLabel(match[1]) });
+    },
+  },
+];
+
+/** Map a server or GPS message. User-typed text is not passed here. */
+export function translateError(message) {
+  if (message == null || message === "") return "";
+  const text = String(message);
+  if (getLang() !== "es") return text;
+  if (Object.hasOwn(es, text)) return es[text];
+  for (const pattern of errorPatterns) {
+    const match = pattern.re.exec(text);
+    if (match) return pattern.toEs(match);
+  }
+  return text;
+}
+
+/** Server clock labels look like "Sat, Dec 12, 3:45 PM CT". */
+export function translateClockLabel(label) {
+  if (getLang() !== "es" || typeof label !== "string") return label || "";
+  const match = /^([A-Z][a-z]{2}), ([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) (AM|PM) CT$/.exec(label);
+  if (!match) return label;
+  const weekday = Object.hasOwn(es, match[1]) ? t(match[1]) : match[1];
+  const monthIndex = MONTH_EN.indexOf(match[2]);
+  const month = monthIndex === -1 ? match[2] : MONTH_ES[monthIndex];
+  const suffix = match[6] === "AM" ? "a.m." : "p.m.";
+  return `${weekday} ${match[3]} ${month}, ${match[4]}:${match[5]} ${suffix} CT`;
+}
+
+export function applyStatic(root = typeof document === "undefined" ? null : document) {
+  if (!root || typeof document === "undefined") return;
+  const lang = getLang();
+  document.documentElement.lang = lang === "es" ? "es" : "en";
+  const titleKey = document.body?.dataset.title;
+  if (titleKey) document.title = t(titleKey);
+  for (const node of root.querySelectorAll("[data-i18n]")) {
+    node.textContent = t(node.dataset.i18n);
+  }
+  for (const node of root.querySelectorAll("[data-i18n-placeholder]")) {
+    node.placeholder = t(node.dataset.i18nPlaceholder);
+  }
+  for (const node of root.querySelectorAll("[data-i18n-aria]")) {
+    node.setAttribute("aria-label", t(node.dataset.i18nAria));
+  }
+  const label = lang === "es" ? "English" : "Español";
+  for (const button of root.querySelectorAll(".lang-toggle")) {
+    button.textContent = label;
+  }
+}
+
+export function setLang(lang) {
+  memoryLang = lang === "es" ? "es" : "en";
+  try {
+    const store = globalThis.localStorage;
+    if (store && typeof store.setItem === "function") store.setItem(STORAGE_KEY, memoryLang);
+  } catch {
+    // The in-memory choice still applies for this page view.
+  }
+  applyStatic();
+  for (const fn of listeners) fn(memoryLang);
+}
+
+export function onLanguageChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function initI18n() {
+  if (typeof document === "undefined") return;
+  applyStatic();
+  if (document.documentElement.dataset.i18nBound) return;
+  document.documentElement.dataset.i18nBound = "1";
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.(".lang-toggle");
+    if (!button) return;
+    setLang(getLang() === "es" ? "en" : "es");
+  });
+}
+
+initI18n();
