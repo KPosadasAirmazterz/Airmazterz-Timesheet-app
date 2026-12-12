@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
-import { handleAgentCommand } from "./agent.js";
+import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
   activityFeed,
@@ -120,12 +120,22 @@ export function createApp(db, options = {}) {
   }
 
   function requireAdmin(req, res, next) {
-    requireSession(req, res, () => {
+    const token = bearerToken(req);
+    if (!token) return res.status(401).json({ error: "Login required." });
+    const session = readSession(db, token);
+    if (!session.error) {
+      req.employee = session.employee;
+      req.sessionId = session.sessionId;
       if (req.employee.role !== "admin") {
         return res.status(403).json({ error: "Administrator login required." });
       }
-      next();
-    });
+      return next();
+    }
+    const agent = adminFromAgentToken(db, token);
+    if (!agent) return res.status(401).json({ error: session.error });
+    req.employee = agent.employee;
+    req.sessionId = "api-key";
+    return next();
   }
 
   app.post(
@@ -311,6 +321,43 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/agent-tokens", requireAdmin, (req, res, next) => {
+    try {
+      res.json({ keys: listApiKeys(db) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/agent-tokens", requireAdmin, (req, res, next) => {
+    try {
+      const created = createAgentToken(db, req.body?.label, { employee: req.employee });
+      res.status(201).json({
+        id: created.id,
+        label: created.label,
+        token: created.token,
+        createdAt: created.createdAt,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/agent-tokens/:id/revoke", requireAdmin, (req, res, next) => {
+    try {
+      const revoked = revokeAgentToken(db, req.params.id, { employee: req.employee });
+      res.json({
+        id: revoked.id,
+        label: revoked.label,
+        revokedAt: revoked.revokedAt,
+        already: revoked.already,
+        status: "revoked",
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/activity", requireAdmin, (req, res, next) => {
     try {
       const limit = typeof req.query.limit === "string" ? req.query.limit : undefined;
@@ -375,7 +422,8 @@ export function createApp(db, options = {}) {
   // The session token lives in sessionStorage, so a normal navigation cannot
   // prove who is asking. This shell has no crew or company data. The page
   // script sends anyone who is not an admin back to /, and every /api/admin
-  // route rejects a missing or non-admin session.
+  // route rejects a missing or non-admin session. An admin API key is also
+  // accepted there. It is not a crew session and is not a company login.
   app.get("/portal", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "portal.html"));

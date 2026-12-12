@@ -18,6 +18,8 @@ const ACTION_LABELS = {
   "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",
   "admin.password": "Changed password",
+  "api_key.create": "Created API key",
+  "api_key.revoke": "Revoked API key",
 };
 
 const FIELD_LABELS = {

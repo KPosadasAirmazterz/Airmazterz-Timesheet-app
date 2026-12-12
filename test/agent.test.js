@@ -177,8 +177,10 @@ test("agent commands, tokens, audit, and weekly overtime", async () => {
     const fresh = createAgentToken(db, "TEST Agent Two");
     const me = await fetch(`${base}/api/me`, { headers: { Authorization: `Bearer ${fresh.token}` } });
     const review = await fetch(`${base}/api/admin/week`, { headers: { Authorization: `Bearer ${fresh.token}` } });
+    const reviewBody = await review.json();
     assert.equal(me.status, 401);
-    assert.equal(review.status, 401);
+    assert.equal(review.status, 200);
+    assert.ok(Array.isArray(reviewBody.employees));
     const foreign = await agent(base, fresh.token, { command: "employee.update", args: { username: "test.agent", name: "TEST Agent Worker" } }, "https://evil.example");
     assert.equal(foreign.response.status, 403);
 

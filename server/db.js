@@ -128,7 +128,9 @@ function migrate(db) {
       token_hash TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL,
       last_used_at TEXT,
-      revoked_at TEXT
+      revoked_at TEXT,
+      created_by TEXT REFERENCES employees(id),
+      revoked_by TEXT REFERENCES employees(id)
     );
 
     CREATE TABLE IF NOT EXISTS agent_audit (
@@ -252,6 +254,8 @@ function migrate(db) {
     END;
   `);
   ensureColumn(db, "timesheet_flags", "kind", "TEXT NOT NULL DEFAULT 'flag'");
+  ensureColumn(db, "agent_tokens", "created_by", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "agent_tokens", "revoked_by", "TEXT REFERENCES employees(id)");
 }
 
 function ensureColumn(db, table, name, definition) {

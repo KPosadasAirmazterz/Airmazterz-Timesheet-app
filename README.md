@@ -89,14 +89,14 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
-- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a session. `/api/admin/week`, `/api/admin/password`, and the `/admin` dashboard APIs require an admin session: no session is 401, and a crew session is 403. There is no public employee registry.
+- `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a crew or admin session. `/api/admin/week`, `/api/admin/password`, and the other `/admin` dashboard APIs require an admin session or an admin API key: no credential is 401, and a crew session is 403. An API key is not a crew login and does not open company-portal routes. There is no public employee registry.
 - Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
 
 ## Agent API
 
-An outside agent, such as Grok Bot, calls one endpoint with its own token. The token is not a crew or admin session. It works only on `POST /api/agent/commands`. A session token is rejected there, and an agent token is rejected on every other route.
+An outside agent, such as Grok Bot, uses an admin API key. An admin creates and revokes keys on the Admin page, under API keys. The command line can still create one. The key is not a crew session and does not work on crew or company-portal routes. It works on `POST /api/agent/commands` and on `/api/admin/*`, as the admin who created it. A session token is rejected on the agent command route.
 
 ```bash
 node server/cli.js create-agent-token --label "Grok Bot"
@@ -105,7 +105,7 @@ node server/cli.js revoke-agent-token --id <id>
 node server/cli.js agent-audit --limit 50
 ```
 
-`create-agent-token` prints the token once. The database stores only its hash. The audit log records each call with the label, the command, and the arguments, with any PIN replaced by `[redacted]`.
+`create-agent-token` prints the token once. The database stores only its hash. Creating or revoking a key writes an admin activity entry that records the label and who did it, never the key. The agent audit log records each command with the label, the command, and the arguments, with any PIN replaced by `[redacted]`.
 
 Server-to-server calls omit the Origin header and are allowed. A browser page on another site is rejected. The endpoint allows 60 calls per minute per token.
 
