@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import Database from "better-sqlite3";
 import { createEmployee } from "../server/accounts.js";
+import { createAgentToken } from "../server/agent.js";
 import { createApp } from "../server/app.js";
 import { hashToken } from "../server/auth.js";
 import { openDatabase } from "../server/db.js";
@@ -275,6 +276,84 @@ test("admin API keys are shown once, act as that admin, and stay off crew and po
     assert.equal(cliReview.response.status, 200);
     const cliMine = await request(base, "/api/admin/companies?scope=mine", { token: cliToken });
     assert.equal(cliMine.data.viewerId, null);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a key pauses while its admin is deactivated and resumes without being revoked", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const boss = await createEmployee(db, {
+      username: "test.boss",
+      name: "TEST Boss",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const other = await createEmployee(db, {
+      username: "test.other",
+      name: "TEST Other",
+      pin: "stable-horse",
+      role: "admin",
+    });
+    const bossToken = await login(base, "test.boss", "correct-horse");
+    const otherToken = await login(base, "test.other", "stable-horse");
+    const created = await request(base, "/api/admin/agent-tokens", {
+      method: "POST",
+      token: bossToken,
+      body: { label: "TEST Pause" },
+    });
+    const otherKey = await request(base, "/api/admin/agent-tokens", {
+      method: "POST",
+      token: otherToken,
+      body: { label: "TEST Other Key" },
+    });
+    assert.equal(created.response.status, 201);
+    assert.equal(otherKey.response.status, 201);
+    const raw = created.data.token;
+    const otherRaw = otherKey.data.token;
+    const cliKey = createAgentToken(db, "CLI Pause");
+
+    const before = await request(base, "/api/admin/week", { token: raw });
+    assert.equal(before.response.status, 200);
+    const beforeCommand = await request(base, "/api/agent/commands", {
+      method: "POST",
+      token: raw,
+      body: { command: "employee.update", args: { username: "missing.person", name: "Nope" } },
+    });
+    assert.equal(beforeCommand.response.status, 400);
+    const stamp = db.prepare("SELECT last_used_at, revoked_at FROM agent_tokens WHERE id = ?").get(created.data.id);
+    assert.equal(typeof stamp.last_used_at, "string");
+    assert.equal(stamp.revoked_at, null);
+
+    db.prepare("UPDATE employees SET active = 0 WHERE id = ?").run(boss.id);
+
+    const paused = await request(base, "/api/admin/week", { token: raw });
+    assert.equal(paused.response.status, 401);
+    const pausedCommand = await request(base, "/api/agent/commands", {
+      method: "POST",
+      token: raw,
+      body: { command: "employee.update", args: { username: "missing.person", name: "Nope" } },
+    });
+    assert.equal(pausedCommand.response.status, 401);
+    const held = db.prepare("SELECT last_used_at, revoked_at FROM agent_tokens WHERE id = ?").get(created.data.id);
+    assert.equal(held.revoked_at, null);
+    assert.equal(held.last_used_at, stamp.last_used_at);
+    assert.equal((await request(base, "/api/admin/week", { token: otherRaw })).response.status, 200);
+    assert.equal((await request(base, "/api/admin/week", { token: cliKey.token })).response.status, 200);
+
+    db.prepare("UPDATE employees SET active = 1 WHERE id = ?").run(boss.id);
+
+    const resumed = await request(base, "/api/admin/week", { token: raw });
+    assert.equal(resumed.response.status, 200);
+    const resumedCommand = await request(base, "/api/agent/commands", {
+      method: "POST",
+      token: raw,
+      body: { command: "employee.update", args: { username: "missing.person", name: "Nope" } },
+    });
+    assert.equal(resumedCommand.response.status, 400);
+    assert.equal(db.prepare("SELECT revoked_at FROM agent_tokens WHERE id = ?").get(created.data.id).revoked_at, null);
   } finally {
     await harness.close();
   }

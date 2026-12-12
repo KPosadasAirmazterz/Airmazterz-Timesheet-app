@@ -216,7 +216,7 @@ export async function handleAgentCommand(db, req) {
   const command = body && typeof body.command === "string" ? body.command : null;
   const args = body && body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args : null;
   const tokenRow = findAgentToken(db, bearerToken(req));
-  const accepted = tokenRow && !tokenRow.revoked_at ? tokenRow : null;
+  const accepted = acceptAgentToken(db, tokenRow)?.row || null;
   const rateKey = accepted ? `token:${accepted.id}` : `ip:${clientKeyFromRequest(req)}`;
 
   const finish = (status, message, payload) => {
@@ -345,27 +345,37 @@ export function listApiKeys(db) {
 }
 
 /**
+ * A revoked key is rejected. A key with a creator is also rejected while that
+ * admin is deactivated, and accepted again when they are active. The row is
+ * not revoked. A key with no creator stays accepted.
+ */
+function acceptAgentToken(db, row) {
+  if (!row || row.revoked_at) return null;
+  if (!row.created_by) return { row, creator: null };
+  const creator = db
+    .prepare("SELECT id, username, display_name, role, active FROM employees WHERE id = ?")
+    .get(row.created_by);
+  if (!creator || creator.role !== "admin" || creator.active !== 1) return null;
+  return { row, creator };
+}
+
+/**
  * A live API key acts as the admin who created it.
  * The audit actor for that request is "API key: <label>".
- * Revoked and unknown keys return null. The raw key is never returned.
+ * Revoked, unknown, and paused keys return null. The raw key is never returned.
  */
 export function adminFromAgentToken(db, raw) {
-  const row = findAgentToken(db, raw);
-  if (!row || row.revoked_at) return null;
+  const accepted = acceptAgentToken(db, findAgentToken(db, raw));
+  if (!accepted) return null;
+  const { row, creator } = accepted;
   db.prepare("UPDATE agent_tokens SET last_used_at = ? WHERE id = ?").run(new Date().toISOString(), row.id);
-  const creator = row.created_by
-    ? db
-        .prepare("SELECT id, username, display_name, role FROM employees WHERE id = ?")
-        .get(row.created_by)
-    : null;
-  const asAdmin = creator && creator.role === "admin";
   return {
     id: row.id,
     label: row.label,
     employee: {
-      id: asAdmin ? creator.id : null,
-      username: asAdmin ? creator.username : "",
-      name: asAdmin ? creator.display_name : `API key: ${row.label}`,
+      id: creator ? creator.id : null,
+      username: creator ? creator.username : "",
+      name: creator ? creator.display_name : `API key: ${row.label}`,
       role: "admin",
       apiKeyLabel: row.label,
     },
