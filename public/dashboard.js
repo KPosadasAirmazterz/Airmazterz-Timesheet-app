@@ -378,7 +378,21 @@ function renderAssignments(assignments) {
     button.dataset.saveAssignment = worker.id;
     const pair = el("div", "dash-pair");
     pair.append(field("Project", projectSelect), field("Foreman", foreman), button);
-    block.append(pair);
+    const rate = document.createElement("input");
+    rate.className = "assign-rate";
+    rate.type = "number";
+    rate.inputMode = "decimal";
+    rate.min = "0.01";
+    rate.max = "500";
+    rate.step = "0.01";
+    rate.autocomplete = "off";
+    rate.value = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
+    const rateButton = el("button", "primary-dark", "Save rate");
+    rateButton.type = "button";
+    rateButton.dataset.savePayRate = worker.id;
+    const ratePair = el("div", "dash-pair");
+    ratePair.append(field("Hourly rate", rate), rateButton);
+    block.append(pair, ratePair);
     card.append(block);
   }
   return card;
@@ -735,6 +749,24 @@ function bind() {
         });
         await loadCompanies();
         setStatus("Updated the company owner.");
+      });
+      return;
+    }
+    if (button.dataset.savePayRate) {
+      const block = button.closest("[data-worker-id]");
+      const raw = block.querySelector(".assign-rate").value.trim();
+      if (!raw) {
+        setError("Enter an hourly rate.");
+        return;
+      }
+      const hourlyRate = Number(raw);
+      guard(async () => {
+        await api(`/api/admin/employees/${button.dataset.savePayRate}/pay-rate`, {
+          method: "POST",
+          body: { hourlyRate },
+        });
+        await loadCompanies();
+        setStatus(`Saved the hourly rate for ${block.dataset.workerName}.`);
       });
       return;
     }

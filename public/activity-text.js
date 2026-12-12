@@ -8,6 +8,7 @@ const ACTION_LABELS = {
   "project.move": "Moved job site",
   "project.set_owner": "Changed owner",
   "employee.assign": "Updated assignment",
+  "employee.set_pay_rate": "Saved hourly rate",
   "employee.create": "Added worker",
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",

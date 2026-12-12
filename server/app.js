@@ -16,6 +16,7 @@ import {
   setProjectOwnerFromBody,
   setCompanyPortalFromBody,
   setWorkerAssignmentFromBody,
+  setWorkerPayRateFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
 import {
@@ -208,6 +209,14 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/employees/:id/assignment", requireAdmin, (req, res, next) => {
     try {
       res.json(setWorkerAssignmentFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/pay-rate", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerPayRateFromBody(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }

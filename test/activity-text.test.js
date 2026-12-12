@@ -25,6 +25,7 @@ test("activity labels are plain English and unknown actions still read as words"
   assert.equal(actionLabel("company.portal"), "Updated company login");
   assert.equal(actionLabel("project.set_owner"), "Changed owner");
   assert.equal(actionLabel("employee.assign"), "Updated assignment");
+  assert.equal(actionLabel("employee.set_pay_rate"), "Saved hourly rate");
   assert.equal(actionLabel("employee.create"), "Added worker");
   assert.equal(actionLabel("admin.create"), "Added admin");
   assert.equal(actionLabel("employee.deactivate"), "Deactivated worker");
