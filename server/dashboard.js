@@ -352,11 +352,14 @@ export function assignmentPage(db) {
 }
 
 export function setWorkerAssignmentFromBody(db, employee, workerId, body) {
-  const input = pick(body, ["projectId", "foreman"]);
+  const input = pick(body, ["projectId", "foreman", "inHouseForeman"]);
   if (!Object.hasOwn(input, "projectId")) fail(400, "projectId is required.");
   if (!Object.hasOwn(input, "foreman")) fail(400, "foreman is required.");
   if (input.projectId != null && typeof input.projectId !== "string") {
     fail(400, "projectId must be a project id or null.");
+  }
+  if (Object.hasOwn(input, "inHouseForeman") && typeof input.inHouseForeman !== "boolean") {
+    fail(400, "inHouseForeman must be true or false.");
   }
   return setWorkerAssignment(db, workerId, input, adminActor(employee));
 }
