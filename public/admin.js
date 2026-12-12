@@ -15,12 +15,46 @@ function formatWhen(iso) {
   }).format(new Date(iso));
 }
 
-function formatPlace(location) {
-  if (!location || location.status !== "captured" || location.latitude == null || location.longitude == null) {
+export function punchMapUrl(latitude, longitude) {
+  return `https://www.google.com/maps?q=${latitude},${longitude}`;
+}
+
+function locationCaptured(location) {
+  return Boolean(
+    location &&
+      location.status === "captured" &&
+      location.latitude != null &&
+      location.longitude != null &&
+      Number.isFinite(Number(location.latitude)) &&
+      Number.isFinite(Number(location.longitude)),
+  );
+}
+
+function accuracyLabel(location) {
+  if (location?.accuracy == null || location.accuracy === "") return "";
+  const meters = Number(location.accuracy);
+  if (!Number.isFinite(meters) || meters < 0) return "";
+  return ` ±${Math.round(meters)} m`;
+}
+
+function locationLine(label, location) {
+  const line = document.createElement("p");
+  line.className = "loc-line";
+  if (!locationCaptured(location)) {
     const reason = location?.reason ? ` (${location.reason})` : "";
-    return `No location${reason}`;
+    line.textContent = `${label}: No location${reason}`;
+    return line;
   }
-  return `${Number(location.latitude).toFixed(5)}, ${Number(location.longitude).toFixed(5)}`;
+  line.append(`${label}: `);
+  const link = document.createElement("a");
+  link.href = punchMapUrl(location.latitude, location.longitude);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "Map";
+  line.append(link);
+  const accuracy = accuracyLabel(location);
+  if (accuracy) line.append(accuracy);
+  return line;
 }
 
 function dayTable(days) {
@@ -100,13 +134,12 @@ function punchItem(punch, actions) {
   const hours = document.createElement("p");
   hours.className = "punch-hours";
   hours.textContent = `${formatHours(punch.hours)} h`;
-  const clockIn = document.createElement("p");
-  clockIn.className = "loc-line";
-  clockIn.textContent = `In: ${formatPlace(punch.clockInLocation)}`;
-  const clockOut = document.createElement("p");
-  clockOut.className = "loc-line";
-  clockOut.textContent = `Out: ${formatPlace(punch.clockOutLocation)}`;
-  item.append(when, hours, clockIn, clockOut);
+  item.append(
+    when,
+    hours,
+    locationLine("In", punch.clockInLocation),
+    locationLine("Out", punch.clockOutLocation),
+  );
   if (!actions?.correct) return item;
   const inn = document.createElement("input");
   inn.type = "datetime-local";
