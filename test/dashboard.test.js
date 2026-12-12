@@ -184,6 +184,14 @@ test("an existing database gains companies and an append-only audit log without 
     assert.equal(db.prepare("SELECT hours FROM punches WHERE id = 'punch-1'").get().hours, 8);
     assert.equal(db.prepare("SELECT foreman FROM timesheets WHERE id = 'sheet-1'").get().foreman, "Alex");
     assert.equal(db.prepare("SELECT display_name FROM employees WHERE id = 'emp-1'").get().display_name, "Keep Me");
+    const employeeColumns = db.prepare("PRAGMA table_info(employees)").all().map((column) => column.name);
+    assert.ok(employeeColumns.includes("assigned_project_id"));
+    assert.ok(employeeColumns.includes("assigned_foreman"));
+    const kept = db.prepare("SELECT assigned_project_id, assigned_foreman FROM employees WHERE id = 'emp-1'").get();
+    assert.equal(kept.assigned_project_id, null);
+    assert.equal(kept.assigned_foreman, null);
+    assert.equal(db.prepare("SELECT approved_at FROM timesheets WHERE id = 'sheet-1'").get().approved_at, null);
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'timesheet_flags'").get());
     const columns = db.prepare("PRAGMA table_info(projects)").all().map((column) => column.name);
     assert.ok(columns.includes("company_id"));
     assert.ok(columns.includes("owner_id"));
@@ -436,7 +444,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
       method: "POST",
       body: { username: "test.worker", pin: "246810" },
     });
-    for (const urlPath of ["/api/admin/out", "/api/admin/companies", "/api/admin/activity"]) {
+    for (const urlPath of ["/api/admin/out", "/api/admin/companies", "/api/admin/activity", "/api/admin/assignments"]) {
       const denied = await request(base, urlPath, { token: crewLogin.data.token });
       assert.equal(denied.response.status, 403, urlPath);
       assert.equal(denied.data.error, "Administrator login required.");
@@ -522,8 +530,9 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.doesNotMatch(crewPage.text, /Out now/);
 
     const projects = await request(base, "/api/projects", { token: crewLogin.data.token });
-    assert.deepEqual(projects.data.projects[0], { id: projects.data.projects[0].id, name: projects.data.projects[0].name });
-    await createEmployee(db, { username: "test.crew", name: "Test Crew", pin: "246811" });
+    assert.deepEqual(projects.data.projects, []);
+    const crewEmployee = await createEmployee(db, { username: "test.crew", name: "Test Crew", pin: "246811" });
+    db.prepare("UPDATE employees SET assigned_project_id = ? WHERE id = ?").run(spare.id, crewEmployee.id);
     const crew = await request(base, "/api/login", {
       method: "POST",
       body: { username: "test.crew", pin: "246811" },

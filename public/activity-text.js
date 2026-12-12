@@ -2,10 +2,12 @@ const ACTION_LABELS = {
   "company.create": "Created company",
   "company.update": "Edited company",
   "company.set_owner": "Changed owner",
+  "company.portal": "Updated company login",
   "project.create": "Added job site",
   "project.assign": "Moved job site",
   "project.move": "Moved job site",
   "project.set_owner": "Changed owner",
+  "employee.assign": "Updated assignment",
   "employee.create": "Added worker",
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",
@@ -26,6 +28,10 @@ const FIELD_LABELS = {
   ownerId: "Owner",
   role: "Role",
   active: "Active",
+  projectName: "Project",
+  foreman: "Foreman",
+  login: "Login",
+  credential: "PIN",
 };
 
 const FIELD_ORDER = [
@@ -39,6 +45,10 @@ const FIELD_ORDER = [
   "ownerId",
   "role",
   "active",
+  "projectName",
+  "foreman",
+  "login",
+  "credential",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);

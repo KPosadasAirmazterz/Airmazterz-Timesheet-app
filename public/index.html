@@ -38,23 +38,11 @@
       <form id="timesheet-form" class="stack" novalidate>
         <section class="card" aria-labelledby="job-heading">
           <h2 id="job-heading">This job</h2>
-          <div class="fields">
-            <div class="field">
-              <label for="week-ending">Week ending</label>
-              <input id="week-ending" name="weekEnding" type="date">
-              <p id="week-help" class="hint">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
-            </div>
-            <div class="field">
-              <label for="project">Project</label>
-              <select id="project" name="projectId">
-                <option value="">Select a project</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="foreman">Foreman</label>
-              <input id="foreman" name="foreman" type="text" maxlength="80" autocomplete="off">
-            </div>
-          </div>
+          <p id="week-help" class="hint"></p>
+          <p id="project-name" hidden></p>
+          <p id="no-project" hidden>No project assigned yet. Contact the office.</p>
+          <p id="foreman-name" hidden></p>
+          <p id="no-foreman" hidden>No foreman assigned yet. Contact the office.</p>
         </section>
 
         <section class="card" aria-labelledby="clock-heading">
@@ -69,7 +57,7 @@
           <p id="open-note" class="hint" hidden></p>
           <p id="location-status" class="location">Location is captured on clock in and clock out. If GPS fails, the punch still saves.</p>
           <div class="button-row">
-            <button id="clock-in" type="button" class="primary-dark">Clock in</button>
+            <button id="clock-in" type="button" class="primary-dark" disabled>Clock in</button>
             <button id="clock-out" type="button" class="primary-red" disabled>Clock out</button>
           </div>
           <button id="retry-gps" type="button" class="text-button">Retry GPS</button>
@@ -79,8 +67,8 @@
 
         <section class="card" aria-labelledby="hours-heading">
           <h2 id="hours-heading">Hours this week</h2>
-          <ul id="day-list" class="days"></ul>
-          <div class="metrics">
+          <ul id="day-list" class="days" hidden></ul>
+          <div id="hour-metrics" class="metrics" hidden>
             <div>
               <span>Regular</span>
               <strong id="regular-total">0</strong>
@@ -118,8 +106,9 @@
           <p class="hint">The submission date is today, Central Time, and is set by the server.</p>
         </section>
 
+        <p id="approval-status" hidden></p>
         <div id="form-banner" class="banner" hidden></div>
-        <button id="submit-timesheet" type="submit" class="primary-red submit">Submit timesheet</button>
+        <button id="submit-timesheet" type="submit" class="primary-red submit" disabled>Submit timesheet</button>
       </form>
     </div>
 

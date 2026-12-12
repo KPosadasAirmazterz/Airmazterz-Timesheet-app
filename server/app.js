@@ -6,6 +6,7 @@ import { handleAgentCommand } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
   activityFeed,
+  assignmentPage,
   assignProjectFromBody,
   companiesPage,
   createCompanyFromBody,
@@ -13,9 +14,19 @@ import {
   readScope,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
+  setCompanyPortalFromBody,
+  setWorkerAssignmentFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
-import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
+import {
+  approveTimesheet,
+  flagTimesheet,
+  portalLogin,
+  portalQueue,
+  readCompanySession,
+  revokeCompanySession,
+} from "./portal.js";
+import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -93,6 +104,20 @@ export function createApp(db, options = {}) {
     next();
   }
 
+  function requireCompany(req, res, next) {
+    const token = bearerToken(req);
+    const company = token ? readCompanySession(db, token) : null;
+    if (company) {
+      req.company = company;
+      req.companySessionId = company.sessionId;
+      return next();
+    }
+    if (token && !readSession(db, token).error) {
+      return res.status(403).json({ error: "Company login required." });
+    }
+    return res.status(401).json({ error: "Company login required." });
+  }
+
   function requireAdmin(req, res, next) {
     requireSession(req, res, () => {
       if (req.employee.role !== "admin") {
@@ -121,6 +146,11 @@ export function createApp(db, options = {}) {
   });
 
   app.get("/api/projects", requireSession, (req, res) => {
+    if (req.employee.role !== "admin") {
+      const project = workerAssignment(db, req.employee.id).project;
+      res.json({ projects: project ? [{ id: project.id, name: project.name }] : [] });
+      return;
+    }
     const projects = db
       .prepare("SELECT id, name FROM projects WHERE active = 1 ORDER BY name COLLATE NOCASE")
       .all();
@@ -129,9 +159,7 @@ export function createApp(db, options = {}) {
 
   app.get("/api/week", requireSession, (req, res, next) => {
     try {
-      const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
-      const projectId = typeof req.query.projectId === "string" && req.query.projectId ? req.query.projectId : undefined;
-      res.json(weekPayload(db, req.employee.id, { weekEnding, projectId }));
+      res.json(weekPayload(db, req.employee.id));
     } catch (error) {
       next(error);
     }
@@ -141,11 +169,8 @@ export function createApp(db, options = {}) {
     try {
       const punch = clock(db, req.employee, req.body);
       let week = null;
-      const weekEnding = typeof req.body?.weekEnding === "string" ? req.body.weekEnding : undefined;
-      const requestedProject =
-        typeof req.body?.projectId === "string" && req.body.projectId ? req.body.projectId : punch.projectId;
       try {
-        week = weekPayload(db, req.employee.id, { weekEnding, projectId: requestedProject });
+        week = weekPayload(db, req.employee.id);
       } catch {
         week = null;
       }
@@ -171,6 +196,22 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.get("/api/admin/assignments", requireAdmin, (req, res, next) => {
+    try {
+      res.json(assignmentPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/assignment", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerAssignmentFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.get("/api/admin/week", requireAdmin, (req, res, next) => {
     try {
@@ -204,6 +245,14 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post(
+    "/api/admin/companies/:id/portal",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await setCompanyPortalFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
 
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {
@@ -256,6 +305,44 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post(
+    "/api/portal/login",
+    asyncRoute(async (req, res) => {
+      const result = await portalLogin(db, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post("/api/portal/logout", requireCompany, (req, res) => {
+    revokeCompanySession(db, req.companySessionId);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalQueue(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/portal/timesheets/:id/approve",
+    requireCompany,
+    asyncRoute(async (req, res) => {
+      res.json(await approveTimesheet(db, req.company, req.params.id, req.body?.pin));
+    }),
+  );
+
+  app.post(
+    "/api/portal/timesheets/:id/flag",
+    requireCompany,
+    asyncRoute(async (req, res) => {
+      res.json(await flagTimesheet(db, req.company, req.params.id, req.body || {}));
+    }),
+  );
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
   });
@@ -264,6 +351,11 @@ export function createApp(db, options = {}) {
   // prove who is asking. This shell has no crew or company data. The page
   // script sends anyone who is not an admin back to /, and every /api/admin
   // route rejects a missing or non-admin session.
+  app.get("/portal", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "portal.html"));
+  });
+
   app.get("/admin", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "dashboard.html"));

@@ -84,13 +84,25 @@ export function renderAdminBoard(root, empty, payload) {
       title.textContent = project.projectName;
       const foreman = document.createElement("p");
       foreman.textContent = project.foreman ? `Foreman: ${project.foreman}` : "Foreman: not submitted";
+      const approval = document.createElement("p");
+      const state = project.approval?.status;
+      if (state === "approved") {
+        approval.textContent = `Approved by ${project.approval.companyName} on ${formatWhen(project.approval.approvedAt)}.`;
+      } else if (state === "flagged") {
+        approval.className = "form-error";
+        approval.textContent = `Flagged by ${project.approval.companyName} on ${formatWhen(project.approval.flaggedAt)}. ${project.approval.note}`;
+      } else if (state === "waiting") {
+        approval.textContent = "Approval: waiting";
+      } else {
+        approval.textContent = "Approval: not submitted";
+      }
       const totals = document.createElement("p");
       totals.className = "admin-split";
       totals.textContent = `Regular ${formatHours(project.regular)} · Overtime ${formatHours(project.overtime)} · Total ${formatHours(project.total)}`;
       const list = document.createElement("ul");
       list.className = "punch-log";
       for (const punch of project.punches) list.append(punchItem(punch));
-      block.append(title, foreman, dayTable(project.days), totals, list);
+      block.append(title, foreman, approval, dayTable(project.days), totals, list);
       section.append(block);
     }
     root.append(section);

@@ -1,3 +1,4 @@
+import { setWorkerAssignment } from "./accounts.js";
 import { adminActor, listAdminAudit } from "./audit.js";
 import {
   assignProject,
@@ -7,6 +8,7 @@ import {
   updateCompany,
 } from "./companies.js";
 import { hoursBetween } from "./hours.js";
+import { setCompanyPortal } from "./portal.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -191,6 +193,7 @@ export function companiesPage(db, { scope, viewerId }) {
   const companyRows = db
     .prepare(
       `SELECT c.id, c.name, c.contact_name, c.phone, c.city, c.address, c.active, c.owner_id,
+              c.portal_username, c.portal_active,
               e.display_name AS owner_name, e.username AS owner_username
        FROM companies c
        JOIN employees e ON e.id = c.owner_id
@@ -225,6 +228,8 @@ export function companiesPage(db, { scope, viewerId }) {
       address: company.address,
       active: company.active === 1,
       owner: { id: company.owner_id, name: company.owner_name, username: company.owner_username },
+      portalUsername: company.portal_username || "",
+      portalActive: company.portal_active === 1,
       sites,
     });
   }
@@ -294,7 +299,51 @@ export function assignProjectFromBody(db, employee, projectId, body) {
   return assignProject(db, projectId, input.companyId ?? null, adminActor(employee));
 }
 
+export async function setCompanyPortalFromBody(db, employee, companyId, body) {
+  const input = pick(body, ["username", "pin", "active"]);
+  if (!Object.hasOwn(input, "active")) fail(400, "active must be true or false.");
+  return setCompanyPortal(db, companyId, input, adminActor(employee));
+}
+
 export function setProjectOwnerFromBody(db, employee, projectId, body) {
   const input = pick(body, ["ownerId"]);
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
+}
+
+export function assignmentPage(db) {
+  const workers = db
+    .prepare(
+      `SELECT e.id, e.username, e.display_name AS name, e.assigned_project_id AS project_id,
+              e.assigned_foreman AS foreman, p.name AS project_name, p.active AS project_active
+       FROM employees e
+       LEFT JOIN projects p ON p.id = e.assigned_project_id
+       WHERE e.role = 'employee' AND e.active = 1
+       ORDER BY e.display_name COLLATE NOCASE, e.username`,
+    )
+    .all();
+  const projects = db
+    .prepare("SELECT id, name FROM projects WHERE active = 1 ORDER BY name COLLATE NOCASE")
+    .all();
+  return {
+    workers: workers.map((worker) => ({
+      id: worker.id,
+      username: worker.username,
+      name: worker.name,
+      projectId: worker.project_id,
+      projectName: worker.project_name,
+      projectActive: worker.project_active == null ? null : worker.project_active === 1,
+      foreman: worker.foreman || "",
+    })),
+    projects,
+  };
+}
+
+export function setWorkerAssignmentFromBody(db, employee, workerId, body) {
+  const input = pick(body, ["projectId", "foreman"]);
+  if (!Object.hasOwn(input, "projectId")) fail(400, "projectId is required.");
+  if (!Object.hasOwn(input, "foreman")) fail(400, "foreman is required.");
+  if (input.projectId != null && typeof input.projectId !== "string") {
+    fail(400, "projectId must be a project id or null.");
+  }
+  return setWorkerAssignment(db, workerId, input, adminActor(employee));
 }

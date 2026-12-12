@@ -247,7 +247,7 @@ function renderCompanyCard(company, payload) {
   ownerButton.type = "button";
   ownerButton.dataset.saveCompanyOwner = company.id;
   ownerPair.append(field("Change owner", ownerSelect), ownerButton);
-  view.append(ownerPair);
+  view.append(ownerPair, renderPortal(company));
 
   if (company.sites.length === 0) view.append(el("p", "hint", "No job sites yet."));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
@@ -311,7 +311,80 @@ function renderCompanyCard(company, payload) {
   return card;
 }
 
-function renderCompanies(payload) {
+function renderPortal(company) {
+  const block = el("div", "site");
+  block.append(el("h3", null, "Company login"));
+  block.append(el("p", "hint", "Foremen at this company share this login."));
+  const username = document.createElement("input");
+  username.className = "portal-username";
+  username.maxLength = 40;
+  username.autocomplete = "off";
+  username.value = company.portalUsername || "";
+  const pin = document.createElement("input");
+  pin.className = "portal-pin";
+  pin.type = "password";
+  pin.inputMode = "numeric";
+  pin.maxLength = 8;
+  pin.autocomplete = "new-password";
+  if (company.portalUsername) pin.placeholder = "New PIN";
+  const active = selectEl(
+    [
+      { value: "yes", label: "On" },
+      { value: "no", label: "Off" },
+    ],
+    company.portalActive ? "yes" : "no",
+  );
+  active.className = "portal-active";
+  const button = el("button", "primary-dark", "Save login");
+  button.type = "button";
+  button.dataset.savePortal = company.id;
+  const pair = el("div", "dash-pair");
+  pair.append(field("Username", username), field("PIN", pin), field("Login", active), button);
+  block.append(pair);
+  return block;
+}
+
+function renderAssignments(assignments) {
+  const card = el("section", "card span-2");
+  card.id = "crew-assignment";
+  card.append(el("h2", null, "Crew assignment"));
+  card.append(el("p", "hint", "Each worker has one project and one foreman."));
+  if (!assignments.workers.length) {
+    card.append(el("p", "empty-copy", "No workers yet."));
+    return card;
+  }
+  for (const worker of assignments.workers) {
+    const block = el("div", "site");
+    block.dataset.workerId = worker.id;
+    block.dataset.workerName = worker.name;
+    block.append(el("h3", null, `${worker.name} (${worker.username})`));
+    const choices = assignments.projects.map((project) => ({ value: project.id, label: project.name }));
+    if (worker.projectId && !choices.some((choice) => choice.value === worker.projectId)) {
+      choices.unshift({
+        value: worker.projectId,
+        label: worker.projectName ? `${worker.projectName} (inactive)` : "Inactive project",
+      });
+    }
+    const projectSelect = selectEl([{ value: "", label: "No project" }, ...choices], worker.projectId || "");
+    projectSelect.className = "assign-project";
+    const foreman = document.createElement("input");
+    foreman.className = "assign-foreman";
+    foreman.type = "text";
+    foreman.maxLength = 80;
+    foreman.value = worker.foreman || "";
+    foreman.autocomplete = "off";
+    const button = el("button", "primary-dark", "Save");
+    button.type = "button";
+    button.dataset.saveAssignment = worker.id;
+    const pair = el("div", "dash-pair");
+    pair.append(field("Project", projectSelect), field("Foreman", foreman), button);
+    block.append(pair);
+    card.append(block);
+  }
+  return card;
+}
+
+function renderCompanies(payload, assignments) {
   panels.companies.replaceChildren();
   const intro = el(
     "p",
@@ -369,7 +442,7 @@ function renderCompanies(payload) {
     submit,
   );
   createCard.append(form);
-  columns.append(createCard);
+  columns.append(renderAssignments(assignments), createCard);
 
   if (payload.companies.length === 0 && payload.unassigned.length === 0) {
     columns.append(el("p", "empty-copy", payload.scope === "mine" ? "No companies in Mine." : "No companies yet."));
@@ -436,8 +509,11 @@ async function loadOut() {
 }
 
 async function loadCompanies() {
-  const payload = await api(`/api/admin/companies?scope=${state.scope}`);
-  renderCompanies(payload);
+  const [payload, assignments] = await Promise.all([
+    api(`/api/admin/companies?scope=${state.scope}`),
+    api("/api/admin/assignments"),
+  ]);
+  renderCompanies(payload, assignments);
 }
 
 async function loadActivity() {
@@ -632,6 +708,20 @@ function bind() {
       });
       return;
     }
+    if (button.dataset.savePortal && card) {
+      const username = card.querySelector(".portal-username").value;
+      const pin = card.querySelector(".portal-pin").value;
+      const active = card.querySelector(".portal-active").value === "yes";
+      guard(async () => {
+        await api(`/api/admin/companies/${button.dataset.savePortal}/portal`, {
+          method: "POST",
+          body: { username, pin, active },
+        });
+        await loadCompanies();
+        setStatus(`Saved the company login for ${card.dataset.companyName}.`);
+      });
+      return;
+    }
     if (button.dataset.saveCompanyOwner && card) {
       const ownerId = card.querySelector(".company-owner").value;
       if (!ownerId) {
@@ -645,6 +735,20 @@ function bind() {
         });
         await loadCompanies();
         setStatus("Updated the company owner.");
+      });
+      return;
+    }
+    if (button.dataset.saveAssignment) {
+      const block = button.closest("[data-worker-id]");
+      const projectId = block.querySelector(".assign-project").value || null;
+      const foreman = block.querySelector(".assign-foreman").value;
+      guard(async () => {
+        await api(`/api/admin/employees/${button.dataset.saveAssignment}/assignment`, {
+          method: "POST",
+          body: { projectId, foreman },
+        });
+        await loadCompanies();
+        setStatus(`Saved assignment for ${block.dataset.workerName}.`);
       });
       return;
     }

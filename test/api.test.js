@@ -8,7 +8,7 @@ import test from "node:test";
 import { createEmployee, createProject, deleteEmployee, listEmployees } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { openDatabase } from "../server/db.js";
-import { weekEndingForInstant } from "../server/time.js";
+import { addDays, weekEndingForInstant, weekStartMonday } from "../server/time.js";
 
 async function start(options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-"));
@@ -115,6 +115,8 @@ test("clock locations, week math, submit, and session rules", async () => {
       pin: "135790",
     });
     const project = createProject(db, { name: "Army Reserve NC" });
+    const otherProject = createProject(db, { name: "Other Yard" });
+    db.prepare("UPDATE employees SET assigned_project_id = ? WHERE id = ?").run(project.id, worker.id);
     const origin = base;
 
     const wrong = await request(base, "/api/login", {
@@ -147,6 +149,7 @@ test("clock locations, week math, submit, and session rules", async () => {
 
     const projects = await request(base, "/api/projects", { token, origin });
     assert.deepEqual(projects.data.projects, [{ id: project.id, name: "Army Reserve NC" }]);
+    assert.equal(JSON.stringify(projects.data).includes("Other Yard"), false);
 
     const clockIn = await request(base, "/api/clock", {
       method: "POST",
@@ -154,7 +157,8 @@ test("clock locations, week math, submit, and session rules", async () => {
       origin,
       body: {
         action: "in",
-        projectId: project.id,
+        projectId: otherProject.id,
+        weekEnding: "2026-11-29",
         location: {
           status: "captured",
           latitude: 0,
@@ -166,6 +170,9 @@ test("clock locations, week math, submit, and session rules", async () => {
     });
     assert.equal(clockIn.response.status, 200);
     assert.equal(clockIn.data.punch.employeeId, worker.id);
+    assert.equal(clockIn.data.punch.projectId, project.id);
+    assert.equal(clockIn.data.week.weekEnding, weekEndingForInstant(new Date()));
+    assert.equal(clockIn.data.week.projectId, project.id);
     assert.equal(clockIn.data.punch.clockInLocation.latitude, 0);
     assert.equal(clockIn.data.punch.clockInLocation.longitude, 0);
 
@@ -265,19 +272,24 @@ test("clock locations, week math, submit, and session rules", async () => {
       hours: 8,
     });
 
-    const otWeek = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${project.id}`, { token, origin });
-    assert.equal(otWeek.data.total, 48);
-    assert.equal(otWeek.data.regular, 40);
-    assert.equal(otWeek.data.overtime, 8);
-    assert.equal(otWeek.data.days.find((day) => day.date === "2026-11-29").hours, 0);
-    assert.equal(otWeek.data.punches.length, 6);
+    const currentEnding = weekEndingForInstant(new Date());
+    const otWeek = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${otherProject.id}`, {
+      token,
+      origin,
+    });
+    assert.equal(otWeek.data.weekEnding, currentEnding);
+    assert.equal(otWeek.data.projectId, project.id);
+    assert.equal(otWeek.data.projectName, "Army Reserve NC");
+    assert.notEqual(otWeek.data.total, 48);
+    assert.equal(otWeek.data.days.some((day) => day.date === "2026-11-23"), false);
+    assert.equal(JSON.stringify(otWeek.data).includes("Other Yard"), false);
+    assert.equal(JSON.stringify(otWeek.data).includes("Crew Two"), false);
 
     const overnight = await request(base, `/api/week?weekEnding=2026-12-06&projectId=${project.id}`, { token, origin });
-    assert.equal(overnight.data.days.find((day) => day.date === "2026-12-05").hours, 8);
-    assert.equal(overnight.data.days.find((day) => day.date === "2026-12-06").hours, 0);
+    assert.equal(overnight.data.weekEnding, currentEnding);
+    assert.equal(overnight.data.days.some((day) => day.date === "2026-12-05"), false);
 
-    const currentEnding = weekEndingForInstant(new Date());
-    const current = await request(base, `/api/week?weekEnding=${currentEnding}&projectId=${project.id}`, {
+    const current = await request(base, `/api/week?weekEnding=${currentEnding}&projectId=${otherProject.id}`, {
       token,
       origin,
     });
@@ -289,47 +301,21 @@ test("clock locations, week math, submit, and session rules", async () => {
       method: "POST",
       token,
       origin,
-      body: { weekEnding: "2026-11-29", projectId: project.id, foreman: " ", signature: "Alex Foreman" },
+      body: { weekEnding: "2026-11-29", projectId: otherProject.id, foreman: "Someone Else", signature: "Alex Foreman" },
     });
     assert.equal(missing.response.status, 400);
-    assert.match(missing.data.error, /Foreman/);
+    assert.match(missing.data.error, /No foreman assigned/);
 
-    const badDay = await request(base, "/api/timesheets", {
-      method: "POST",
-      token,
-      origin,
-      body: {
-        weekEnding: "2026-12-09",
-        projectId: project.id,
-        foreman: "Alex Foreman",
-        signature: "Alex Foreman",
-      },
-    });
-    assert.equal(badDay.response.status, 400);
-    assert.match(badDay.data.error, /Sunday/);
-
-    const empty = await request(base, "/api/timesheets", {
-      method: "POST",
-      token,
-      origin,
-      body: {
-        weekEnding: "2026-01-04",
-        projectId: project.id,
-        foreman: "Alex Foreman",
-        signature: "Alex Foreman",
-      },
-    });
-    assert.equal(empty.response.status, 400);
-    assert.match(empty.data.error, /no hours/);
+    db.prepare("UPDATE employees SET assigned_foreman = ? WHERE id = ?").run("Alex Foreman", worker.id);
 
     const submitted = await request(base, "/api/timesheets", {
       method: "POST",
       token,
       origin,
       body: {
-        weekEnding: "2026-11-29",
-        projectId: project.id,
-        foreman: "Alex Foreman",
+        weekEnding: "2026-12-09",
+        projectId: otherProject.id,
+        foreman: "Someone Else",
         notes: "Gate was locked Monday.",
         signature: "Alex Foreman",
         signatureDate: "2026-11-29",
@@ -339,15 +325,18 @@ test("clock locations, week math, submit, and session rules", async () => {
       },
     });
     assert.equal(submitted.response.status, 201);
-    assert.equal(submitted.data.total, 48);
-    assert.equal(submitted.data.regular, 40);
-    assert.equal(submitted.data.overtime, 8);
+    assert.equal(submitted.data.weekEnding, currentEnding);
+    assert.equal(submitted.data.projectId, project.id);
+    assert.equal(submitted.data.foreman, "Alex Foreman");
+    assert.ok(submitted.data.total > 0);
+    assert.notEqual(submitted.data.total, 48);
     assert.match(submitted.data.id, /^[0-9a-f-]{36}$/i);
     const sheet = db.prepare("SELECT * FROM timesheets WHERE id = ?").get(submitted.data.id);
     assert.equal(sheet.employee_id, worker.id);
     assert.equal(sheet.project_id, project.id);
-    assert.equal(sheet.total_hours, 48);
-    assert.equal(JSON.parse(sheet.days_json).punchIds.length, 6);
+    assert.equal(sheet.week_ending, currentEnding);
+    assert.equal(sheet.foreman, "Alex Foreman");
+    assert.ok(JSON.parse(sheet.days_json).punchIds.length >= 1);
 
     const duplicate = await request(base, "/api/timesheets", {
       method: "POST",
@@ -372,8 +361,13 @@ test("clock locations, week math, submit, and session rules", async () => {
       token: otherLogin.data.token,
       origin,
     });
+    assert.equal(otherWeek.data.weekEnding, currentEnding);
+    assert.equal(otherWeek.data.projectId, null);
     assert.equal(otherWeek.data.total, 0);
     assert.equal(otherWeek.data.punches.length, 0);
+    assert.equal(JSON.stringify(otherWeek.data).includes("Crew One"), false);
+    assert.equal(JSON.stringify(otherWeek.data).includes("Army Reserve"), false);
+    assert.equal(JSON.stringify(otherWeek.data).includes("Alex Foreman"), false);
     assert.notEqual(other.id, worker.id);
 
     const registry = await request(base, "/api/registry", { token, origin });
@@ -479,53 +473,65 @@ test("five wrong attempts lock the account and the client for 15 minutes", async
   }
 });
 
-test("overtime on two projects follows clock-in order", async () => {
+test("overtime on two projects follows clock-in order for the assigned project", async () => {
   const harness = await start();
   const { db, base } = harness;
   try {
     const worker = await createEmployee(db, { username: "crew.one", name: "Crew One", pin: "246810" });
     const projectA = createProject(db, { name: "Project A" });
     const projectB = createProject(db, { name: "Project B" });
+    const ending = weekEndingForInstant(new Date());
+    const monday = weekStartMonday(ending);
+    const tuesday = addDays(monday, 1);
     insertClosedPunch(db, {
       employeeId: worker.id,
       projectId: projectA.id,
-      clockIn: "2026-11-23T14:00:00.000Z",
-      clockOut: "2026-11-24T20:00:00.000Z",
+      clockIn: `${monday}T14:00:00.000Z`,
+      clockOut: `${tuesday}T20:00:00.000Z`,
       hours: 30,
     });
     insertClosedPunch(db, {
       employeeId: worker.id,
       projectId: projectB.id,
-      clockIn: "2026-11-24T15:00:00.000Z",
-      clockOut: "2026-11-25T11:00:00.000Z",
+      clockIn: `${tuesday}T15:00:00.000Z`,
+      clockOut: `${addDays(tuesday, 1)}T11:00:00.000Z`,
       hours: 20,
     });
+    db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(
+      projectB.id,
+      "Alex Foreman",
+      worker.id,
+    );
     const loggedIn = await request(base, "/api/login", {
       method: "POST",
       body: { username: "crew.one", pin: "246810" },
     });
     const token = loggedIn.data.token;
-    const weekA = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${projectA.id}`, { token });
-    const weekB = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${projectB.id}`, { token });
+    const week = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${projectA.id}`, { token });
+    assert.equal(week.data.weekEnding, ending);
+    assert.equal(week.data.projectId, projectB.id);
+    assert.equal(week.data.projectName, "Project B");
     assert.deepEqual(
-      { total: weekA.data.total, regular: weekA.data.regular, overtime: weekA.data.overtime },
-      { total: 30, regular: 30, overtime: 0 },
-    );
-    assert.deepEqual(
-      { total: weekB.data.total, regular: weekB.data.regular, overtime: weekB.data.overtime },
+      { total: week.data.total, regular: week.data.regular, overtime: week.data.overtime },
       { total: 20, regular: 10, overtime: 10 },
     );
+    assert.equal(JSON.stringify(week.data).includes("Project A"), false);
+    const listed = await request(base, "/api/projects", { token });
+    assert.deepEqual(listed.data.projects, [{ id: projectB.id, name: "Project B" }]);
     const submittedB = await request(base, "/api/timesheets", {
       method: "POST",
       token,
       body: {
         weekEnding: "2026-11-29",
-        projectId: projectB.id,
-        foreman: "Alex Foreman",
+        projectId: projectA.id,
+        foreman: "Someone Else",
         signature: "Alex Foreman",
       },
     });
     assert.equal(submittedB.response.status, 201);
+    assert.equal(submittedB.data.weekEnding, ending);
+    assert.equal(submittedB.data.projectId, projectB.id);
+    assert.equal(submittedB.data.foreman, "Alex Foreman");
     assert.equal(submittedB.data.regular, 10);
     assert.equal(submittedB.data.overtime, 10);
     assert.equal(submittedB.data.total, 20);
@@ -646,6 +652,13 @@ test("data endpoints reject anonymous calls and foreign origins", async () => {
 
     const html = await request(base, "/");
     assert.equal(html.response.status, 200);
+    assert.doesNotMatch(html.text, /id="week-ending"/);
+    assert.doesNotMatch(html.text, /<select id="project"/);
+    assert.doesNotMatch(html.text, /name="foreman"/);
+    assert.match(html.text, /id="week-help"/);
+    assert.match(html.text, /id="admin-week"/);
+    assert.match(html.text, /No project assigned yet/);
+    assert.match(html.text, /No foreman assigned yet/);
     assert.doesNotMatch(html.text, /Administrator/);
     assert.doesNotMatch(html.text, /login-employee/);
     assert.match(html.text, /login-username/);
@@ -665,6 +678,221 @@ test("data endpoints reject anonymous calls and foreign origins", async () => {
     });
     assert.equal(raw.status, 400);
     assert.equal(broken.response.status, 400);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a worker session only gets that worker's current week, project, and foreman", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const worker = await createEmployee(db, { username: "crew.one", name: "Crew One", pin: "246810" });
+    const hidden = await createEmployee(db, { username: "crew.two", name: "Crew Two Hidden", pin: "135790" });
+    const admin = await createEmployee(db, {
+      username: "office.admin",
+      name: "Office Admin",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const project = createProject(db, { name: "Army Reserve NC" });
+    const hiddenProject = createProject(db, { name: "Hidden Yard" });
+    const ending = weekEndingForInstant(new Date());
+    const monday = weekStartMonday(ending);
+    const saturday = addDays(monday, 5);
+    const pastEnding = addDays(ending, -14);
+    const pastMonday = weekStartMonday(pastEnding);
+    insertClosedPunch(db, {
+      employeeId: worker.id,
+      projectId: project.id,
+      clockIn: `${pastMonday}T14:00:00.000Z`,
+      clockOut: `${pastMonday}T22:00:00.000Z`,
+      hours: 8,
+    });
+    insertClosedPunch(db, {
+      employeeId: worker.id,
+      projectId: project.id,
+      clockIn: `${ending}T04:00:00.000Z`,
+      clockOut: `${ending}T12:00:00.000Z`,
+      hours: 8,
+    });
+    insertClosedPunch(db, {
+      employeeId: hidden.id,
+      projectId: hiddenProject.id,
+      clockIn: `${monday}T15:00:00.000Z`,
+      clockOut: `${monday}T23:00:00.000Z`,
+      hours: 8,
+    });
+
+    const workerLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "crew.one", pin: "246810" },
+    });
+    const token = workerLogin.data.token;
+    assert.equal(workerLogin.data.employee.name, "Crew One");
+    assert.equal(JSON.stringify(workerLogin.data).includes("Crew Two Hidden"), false);
+
+    const blockedClock = await request(base, "/api/clock", {
+      method: "POST",
+      token,
+      body: { action: "in", projectId: hiddenProject.id, location: { status: "no_location", reason: "GPS off" } },
+    });
+    assert.equal(blockedClock.response.status, 400);
+    assert.equal(blockedClock.data.error, "No project assigned yet. Contact the office.");
+
+    const blockedSubmit = await request(base, "/api/timesheets", {
+      method: "POST",
+      token,
+      body: { weekEnding: "2026-11-29", projectId: hiddenProject.id, foreman: "Someone Else", signature: "Crew One" },
+    });
+    assert.equal(blockedSubmit.response.status, 400);
+    assert.equal(blockedSubmit.data.error, "No project assigned yet. Contact the office.");
+
+    const adminLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "office.admin", pin: "correct-horse" },
+    });
+    const adminToken = adminLogin.data.token;
+    const deniedList = await request(base, "/api/admin/assignments", { token });
+    assert.equal(deniedList.response.status, 403);
+    assert.equal(JSON.stringify(deniedList.data).includes("Crew Two Hidden"), false);
+    assert.equal(JSON.stringify(deniedList.data).includes("Hidden Yard"), false);
+
+    const assignedProject = await request(base, `/api/admin/employees/${worker.id}/assignment`, {
+      method: "POST",
+      token: adminToken,
+      body: { projectId: project.id, foreman: "" },
+    });
+    assert.equal(assignedProject.response.status, 200);
+    assert.equal(assignedProject.data.projectName, "Army Reserve NC");
+    assert.equal(assignedProject.data.foreman, null);
+
+    const stillNoForeman = await request(base, "/api/timesheets", {
+      method: "POST",
+      token,
+      body: { foreman: "Someone Else", projectId: hiddenProject.id, weekEnding: "2026-01-04", signature: "Crew One" },
+    });
+    assert.equal(stillNoForeman.response.status, 400);
+    assert.equal(stillNoForeman.data.error, "No foreman assigned yet. Contact the office.");
+
+    const assignedForeman = await request(base, `/api/admin/employees/${worker.id}/assignment`, {
+      method: "POST",
+      token: adminToken,
+      body: { projectId: project.id, foreman: "Alex Foreman" },
+    });
+    assert.equal(assignedForeman.response.status, 200);
+    assert.equal(assignedForeman.data.foreman, "Alex Foreman");
+
+    const week = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${hiddenProject.id}`, { token });
+    assert.equal(week.response.status, 200);
+    assert.equal(week.data.weekEnding, ending);
+    assert.equal(week.data.projectId, project.id);
+    assert.equal(week.data.projectName, "Army Reserve NC");
+    assert.equal(week.data.foreman, "Alex Foreman");
+    assert.equal(week.data.total, 8);
+    assert.equal(week.data.days.find((day) => day.date === saturday).hours, 8);
+    assert.equal(week.data.days.find((day) => day.date === ending).hours, 0);
+    assert.equal(week.data.days.some((day) => day.date === pastMonday), false);
+    assert.equal(week.data.punches.length, 1);
+    const weekText = JSON.stringify(week.data);
+    assert.equal(weekText.includes("Crew Two Hidden"), false);
+    assert.equal(weekText.includes("Hidden Yard"), false);
+    assert.equal(weekText.includes("Office Admin"), false);
+    assert.equal(Array.isArray(week.data.projects), false);
+
+    const listed = await request(base, "/api/projects", { token });
+    assert.deepEqual(listed.data.projects, [{ id: project.id, name: "Army Reserve NC" }]);
+
+    const clockIn = await request(base, "/api/clock", {
+      method: "POST",
+      token,
+      body: {
+        action: "in",
+        projectId: hiddenProject.id,
+        weekEnding: "2026-11-29",
+        location: { status: "no_location", reason: "GPS off" },
+      },
+    });
+    assert.equal(clockIn.response.status, 200);
+    assert.equal(clockIn.data.punch.projectId, project.id);
+    assert.equal(clockIn.data.punch.projectName, "Army Reserve NC");
+    assert.equal(JSON.stringify(clockIn.data).includes("Hidden Yard"), false);
+    assert.equal(clockIn.data.week.weekEnding, ending);
+
+    const clockOut = await request(base, "/api/clock", {
+      method: "POST",
+      token,
+      body: { action: "out", projectId: hiddenProject.id, location: { status: "no_location", reason: "GPS off" } },
+    });
+    assert.equal(clockOut.response.status, 200);
+    assert.equal(clockOut.data.punch.projectId, project.id);
+
+    const submitted = await request(base, "/api/timesheets", {
+      method: "POST",
+      token,
+      body: {
+        weekEnding: "2026-11-29",
+        projectId: hiddenProject.id,
+        foreman: "Someone Else",
+        signature: "Crew One",
+      },
+    });
+    assert.equal(submitted.response.status, 201);
+    assert.equal(submitted.data.weekEnding, ending);
+    assert.equal(submitted.data.projectId, project.id);
+    assert.equal(submitted.data.foreman, "Alex Foreman");
+    assert.equal(JSON.stringify(submitted.data).includes("Someone Else"), false);
+    assert.equal(JSON.stringify(submitted.data).includes("Hidden Yard"), false);
+
+    const otherLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "crew.two", pin: "135790" },
+    });
+    const otherWeek = await request(base, `/api/week?weekEnding=${ending}&projectId=${project.id}`, {
+      token: otherLogin.data.token,
+    });
+    assert.equal(otherWeek.data.total, 0);
+    assert.equal(otherWeek.data.projectId, null);
+    assert.equal(JSON.stringify(otherWeek.data).includes("Crew One"), false);
+    assert.equal(JSON.stringify(otherWeek.data).includes("Army Reserve"), false);
+    assert.equal(JSON.stringify(otherWeek.data).includes("Alex Foreman"), false);
+
+    const noHours = await request(base, `/api/admin/employees/${hidden.id}/assignment`, {
+      method: "POST",
+      token: adminToken,
+      body: { projectId: project.id, foreman: "Pat Lee" },
+    });
+    assert.equal(noHours.response.status, 200);
+    const emptySubmit = await request(base, "/api/timesheets", {
+      method: "POST",
+      token: otherLogin.data.token,
+      body: { weekEnding: "2026-01-04", projectId: hiddenProject.id, foreman: "Someone Else", signature: "Pat Lee" },
+    });
+    assert.equal(emptySubmit.response.status, 400);
+    assert.match(emptySubmit.data.error, /no hours/);
+
+    const review = await request(base, `/api/admin/week?weekEnding=${pastEnding}`, { token: adminToken });
+    assert.equal(review.response.status, 200);
+    assert.equal(review.data.weekEnding, pastEnding);
+    const person = review.data.employees.find((row) => row.name === "Crew One");
+    assert.equal(person.total, 8);
+
+    const activity = await request(base, "/api/admin/activity?limit=20", { token: adminToken });
+    const assignments = activity.data.entries.filter((entry) => entry.action === "employee.assign");
+    assert.ok(assignments.length >= 2);
+    assert.equal(assignments.some((entry) => entry.after?.foreman === "Alex Foreman"), true);
+    assert.equal(assignments.some((entry) => entry.after?.projectName === "Army Reserve NC"), true);
+    assert.equal(JSON.stringify(activity.data).includes("correct-horse"), false);
+    assert.equal(JSON.stringify(activity.data).includes("246810"), false);
+
+    const agent = await request(base, "/api/agent/commands", {
+      method: "POST",
+      token,
+      body: { command: "employee.update", args: { username: "crew.two", name: "Stolen", active: true } },
+    });
+    assert.equal(agent.response.status, 401);
+    assert.equal(JSON.stringify(agent.data).includes("Crew Two Hidden"), false);
+    assert.notEqual(admin.id, worker.id);
   } finally {
     await harness.close();
   }
