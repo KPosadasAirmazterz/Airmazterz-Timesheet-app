@@ -28,7 +28,7 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 
 ## New-hire paperwork
 
-`/apply` collects the employment application and then Form W-4 (2026), Form I-9 Section 1, direct deposit, an emergency contact, and a typed signature. The server stamps the date and time. Texas has no state withholding form, so none is collected. Section 2 of Form I-9, the document review, is not on this form.
+`/apply` collects the employment application, references, and an emergency contact. It does not ask for a Social Security number or a bank account. After the office offers the job, an admin uses **Send new-hire packet** on the applicant. That makes a one-time link, good for 7 days, with no account. The link opens Form W-4 (2026), Form I-9 Section 1, direct deposit, and a typed signature. The server stamps the date and time. Texas has no state withholding form, so none is collected. Section 2 of Form I-9, the document review, is not on this form.
 
 Social Security numbers, dates of birth, bank routing and account numbers, and I-9 ID numbers are encrypted with `FIELD_ENCRYPTION_KEY`. Admins open the packet from the applicant, or from **New-hire packet** on that worker's week review. Full numbers stay masked until the admin uses **Show Social Security number** (or the same kind of button for the other numbers). Each open and each show is written to the activity log, without the number itself.
 

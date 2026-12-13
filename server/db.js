@@ -287,6 +287,12 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS applications_created ON applications (created_at DESC);
   `);
+  ensureColumn(db, "applications", "address1", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "address2", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "postal_zip", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_relationship", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_phone", "TEXT NOT NULL DEFAULT ''");
   db.exec(`
     CREATE TABLE IF NOT EXISTS new_hire_packets (
       id TEXT PRIMARY KEY,
@@ -351,6 +357,20 @@ function migrate(db) {
     CREATE UNIQUE INDEX IF NOT EXISTS new_hire_packets_employee
       ON new_hire_packets (employee_id)
       WHERE employee_id IS NOT NULL;
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS new_hire_links (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL REFERENCES applications(id),
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      superseded_at TEXT,
+      created_by TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS new_hire_links_application ON new_hire_links (application_id);
   `);
 }
 

@@ -134,6 +134,9 @@ function renderDetail(person) {
     term("Phone", person.phone),
     term("Email", person.email),
     term("City and state", person.cityState),
+    term("Street address", [person.address1, person.address2].filter(Boolean).join(", ")),
+    term("ZIP code", person.zip),
+    term("Emergency contact", person.emergency ? `${person.emergency.name} · ${person.emergency.relationship} · ${person.emergency.phone}` : ""),
     term("Can start", formatDate(person.availabilityStart)),
     term("Submitted", person.submittedCentral),
     term("Accurate information", person.consent ? t("Yes") : t("No")),
@@ -164,7 +167,15 @@ function renderDetail(person) {
   const packetCard = el("article", "card");
   packetCard.append(el("h2", null, t("New-hire packet")));
   if (!person.hasPacket) {
-    packetCard.append(el("p", "hint", t("No new-hire packet was submitted with this application.")));
+    packetCard.append(el("p", "hint", t("Send this after you offer the job. The link expires in 7 days, works once, and does not need an account.")));
+    const send = el("button", "primary-dark", t("Send new-hire packet"));
+    send.type = "button";
+    send.addEventListener("click", () => {
+      sendLink(person.id, packetCard).catch((error) => {
+        if (!error?.redirect) setError(error.message || "Could not send that link.");
+      });
+    });
+    packetCard.append(send);
   } else {
     const open = el("button", "primary-dark", t("Open new-hire packet"));
     open.type = "button";
@@ -176,6 +187,44 @@ function renderDetail(person) {
     packetCard.append(open);
   }
   detailEl.append(back, card, packetCard);
+}
+
+async function sendLink(id, packetCard) {
+  setError("");
+  const data = await api(`/api/admin/applicants/${encodeURIComponent(id)}/hire-link`, { method: "POST", body: {} });
+  const box = el("div", "attach-row");
+  const label = el("label", null, t("Link to text"));
+  label.htmlFor = "hire-link";
+  const input = el("input");
+  input.id = "hire-link";
+  input.readOnly = true;
+  input.value = data.url;
+  const copy = el("button", "ghost", t("Copy link"));
+  copy.type = "button";
+  copy.addEventListener("click", async () => {
+    input.focus();
+    input.select();
+    try {
+      await navigator.clipboard.writeText(data.url);
+      copy.textContent = t("Link copied.");
+    } catch {
+      copy.textContent = t("Select the link and copy it.");
+    }
+  });
+  box.append(
+    label,
+    input,
+    copy,
+    el("p", "hint", t("This link works once and expires {when}. Text it to the person after you offer the job.", { when: data.expiresCentral })),
+  );
+  const again = el("button", "ghost", t("Send a new link"));
+  again.type = "button";
+  again.addEventListener("click", () => {
+    sendLink(id, packetCard).catch((error) => {
+      if (!error?.redirect) setError(error.message || "Could not send that link.");
+    });
+  });
+  packetCard.replaceChildren(box, again);
 }
 
 async function openPacket(id, packetCard) {

@@ -23,6 +23,7 @@ import { isValidISODate } from "./time.js";
  * a placeholder. A lawyer or Patrick supplies the real sentences.
  */
 
+export const HIRE_LINK_MS = 7 * 24 * 60 * 60 * 1000;
 export const ACK_VERSION = "placeholder-1";
 export const W4_REVISION = "2026";
 export const I9_REVISION = "01/20/25";
@@ -453,10 +454,7 @@ export function readPacket(packet, application, now = new Date()) {
   const middleInitial = optionalBlank(body.middleInitial, "Middle initial", 1, /^[A-Za-z]$/);
   const lastName = personName(body.lastName, "Last name", 40);
   const otherLastNames = personName(body.otherLastNames ?? "", "Other last names", 80, { required: false });
-  const legalName = [firstName, middleInitial, lastName].filter(Boolean).join(" ");
-  if (!application || legalName.toLowerCase() !== String(application.fullName || "").toLowerCase()) {
-    fail(400, "The application name must match the legal name.");
-  }
+  if (!application) fail(400, "New-hire paperwork could not be read.");
   const address1 = cleanText(body.address1, "Street address", 80);
   const address2 = optionalBlank(body.address2, "Apartment", 40);
   const city = personName(body.city, "City", 60);
@@ -812,4 +810,135 @@ export function viewWorker(db, employeeId, viewer, now = new Date()) {
 export function applicationHasPacket(db, applicationId) {
   const row = db.prepare("SELECT 1 AS ok FROM new_hire_packets WHERE application_id = ?").get(applicationId);
   return Boolean(row);
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(String(token)).digest("hex");
+}
+
+function tokenShapeOk(token) {
+  return typeof token === "string" && /^[A-Za-z0-9_-]{43,128}$/.test(token);
+}
+
+function loadApplication(db, applicationId) {
+  if (!uuidOk(applicationId)) return null;
+  return db.prepare("SELECT * FROM applications WHERE id = ?").get(applicationId) || null;
+}
+
+function findLink(db, token, now) {
+  if (!tokenShapeOk(token)) fail(404, "This link is not valid.");
+  const link = db.prepare("SELECT * FROM new_hire_links WHERE token_hash = ?").get(hashToken(token));
+  if (!link || link.superseded_at) fail(404, "This link is not valid.");
+  if (link.used_at) fail(410, "This packet was already sent.");
+  if (link.expires_at <= now.toISOString()) fail(410, "This link has expired. Ask the office for a new one.");
+  return link;
+}
+
+export function sendHireLink(db, applicationId, viewer, origin, now = new Date()) {
+  const application = loadApplication(db, applicationId);
+  if (!application) fail(404, "Applicant not found.");
+  if (applicationHasPacket(db, application.id)) fail(400, "This person already sent the new-hire packet.");
+  if (typeof origin !== "string" || !/^https?:\/\/[^/]+$/.test(origin)) fail(400, "The office cannot build that link.");
+  const token = crypto.randomBytes(32).toString("base64url");
+  const expiresAt = new Date(now.getTime() + HIRE_LINK_MS).toISOString();
+  const save = db.transaction(() => {
+    db.prepare(
+      `UPDATE new_hire_links
+       SET superseded_at = ?
+       WHERE application_id = ? AND used_at IS NULL AND superseded_at IS NULL`,
+    ).run(now.toISOString(), application.id);
+    db.prepare(
+      `INSERT INTO new_hire_links (
+         id, application_id, token_hash, created_at, expires_at, used_at, superseded_at, created_by
+       ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`,
+    ).run(crypto.randomUUID(), application.id, hashToken(token), now.toISOString(), expiresAt, adminActor(viewer).slice(0, 200));
+    recordAdminAudit(db, {
+      actor: adminActor(viewer),
+      action: "new_hire.send",
+      targetType: "application",
+      targetId: application.id,
+      after: { name: application.full_name, expires: centralStamp(new Date(expiresAt)) },
+      now,
+    });
+  });
+  save();
+  return {
+    url: `${origin}/hire/${token}`,
+    expiresAt,
+    expiresCentral: centralStamp(new Date(expiresAt)),
+  };
+}
+
+function hirePrefill(application, link) {
+  return {
+    fullName: application.full_name,
+    phone: application.phone,
+    email: application.email,
+    address1: application.address1,
+    address2: application.address2,
+    city: application.city,
+    state: application.state,
+    zip: application.postal_zip,
+    expiresAt: link.expires_at,
+    expiresCentral: centralStamp(new Date(link.expires_at)),
+  };
+}
+
+export function openHireLink(db, token, now = new Date()) {
+  const link = findLink(db, token, now);
+  const application = loadApplication(db, link.application_id);
+  if (!application || applicationHasPacket(db, application.id)) fail(410, "This packet was already sent.");
+  return hirePrefill(application, link);
+}
+
+export function submitHireLink(db, token, body, now = new Date()) {
+  const link = findLink(db, token, now);
+  const application = loadApplication(db, link.application_id);
+  if (!application) fail(404, "This link is not valid.");
+  if (applicationHasPacket(db, application.id)) fail(410, "This packet was already sent.");
+  const packetInput = {
+    ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}),
+    address1: application.address1,
+    address2: application.address2 || "",
+    city: application.city,
+    state: application.state,
+    zip: application.postal_zip,
+    emergency: {
+      name: application.emergency_name,
+      relationship: application.emergency_relationship,
+      phone: application.emergency_phone,
+    },
+  };
+  let saved;
+  const persist = db.transaction(() => {
+    const current = db.prepare("SELECT used_at, superseded_at, expires_at FROM new_hire_links WHERE id = ?").get(link.id);
+    if (!current || current.used_at || current.superseded_at || current.expires_at <= now.toISOString()) {
+      fail(410, "This packet was already sent.");
+    }
+    if (applicationHasPacket(db, application.id)) fail(410, "This packet was already sent.");
+    const packet = readPacket(
+      packetInput,
+      { fullName: application.full_name, city: application.city, state: application.state },
+      now,
+    );
+    insertPacket(db, application.id, packet);
+    db.prepare("UPDATE new_hire_links SET used_at = ? WHERE id = ?").run(now.toISOString(), link.id);
+    return packet;
+  });
+  try {
+    saved = persist();
+  } catch (error) {
+    if (error?.status === 503) {
+      const wrapped = new Error("We cannot accept this paperwork right now. Please call the office.");
+      wrapped.status = 503;
+      throw wrapped;
+    }
+    throw error;
+  }
+  return {
+    ok: true,
+    signedAt: saved.signedAt,
+    signedCentral: centralStamp(now),
+    message: "Thanks. We received your new-hire packet. You can close this page.",
+  };
 }

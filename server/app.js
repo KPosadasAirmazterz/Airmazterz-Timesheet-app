@@ -30,7 +30,17 @@ import {
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
-import { attachPacket, listWorkers, revealField, revealWorkerField, viewPacket, viewWorker } from "./new-hire.js";
+import {
+  attachPacket,
+  listWorkers,
+  openHireLink,
+  revealField,
+  revealWorkerField,
+  sendHireLink,
+  submitHireLink,
+  viewPacket,
+  viewWorker,
+} from "./new-hire.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -487,6 +497,31 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post("/api/admin/applicants/:id/hire-link", requireAdmin, (req, res, next) => {
+    try {
+      const origin = `${req.protocol}://${req.get("host")}`;
+      res.status(201).json(sendHireLink(db, req.params.id, req.employee, origin));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/hire/:token", (req, res, next) => {
+    try {
+      res.json(openHireLink(db, req.params.token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/hire/:token", (req, res, next) => {
+    try {
+      res.status(201).json(submitHireLink(db, req.params.token, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
     try {
       res.json(listWorkers(db));
@@ -520,6 +555,11 @@ export function createApp(db, options = {}) {
   app.get("/apply", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "apply.html"));
+  });
+
+  app.get("/hire/:token", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(path.join(publicDir, "hire.html"));
   });
 
   // Same idea as /admin: the shell has no applicant data. The page script

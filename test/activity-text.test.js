@@ -39,6 +39,7 @@ test("activity labels are plain English and unknown actions still read as words"
   assert.equal(actionLabel("new_hire.view"), "Viewed new-hire packet");
   assert.equal(actionLabel("new_hire.reveal"), "Showed a hidden number");
   assert.equal(actionLabel("new_hire.attach"), "Attached new-hire packet");
+  assert.equal(actionLabel("new_hire.send"), "Sent new-hire packet");
   assert.equal(actionLabel("timesheet.export"), "Timesheet export");
   assert.equal(actionLabel(""), "Updated record");
 });
