@@ -8,27 +8,28 @@
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/dashboard.css">
   </head>
-  <body>
-    <p id="gate" class="dash-gate">Checking login…</p>
+  <body data-title="Airmazterz Applicants">
+    <p id="gate" class="dash-gate" data-i18n="Checking login…">Checking login…</p>
     <div id="screen" class="dash" hidden>
       <header class="dash-top">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1>Applicants</h1>
-          <p id="who" class="session-name">Signed in</p>
+          <h1 data-i18n="Applicants">Applicants</h1>
+          <p id="who" class="session-name" data-i18n="Signed in">Signed in</p>
         </div>
         <div class="dash-top-actions">
-          <a class="ghost" href="/admin">Admin</a>
-          <button id="logout" type="button" class="ghost">Log out</button>
+          <button type="button" class="lang-toggle ghost">Español</button>
+          <a class="ghost" href="/admin" data-i18n="Admin">Admin</a>
+          <button id="logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
         </div>
       </header>
       <p id="error" class="form-error" role="alert" hidden></p>
-      <p id="list-note" class="hint">Newest first.</p>
+      <p id="list-note" class="hint" data-i18n="Newest first.">Newest first.</p>
       <div id="list" class="stack"></div>
       <div id="detail" hidden></div>
     </div>
     <noscript>
-      <p class="noscript">Turn on JavaScript to review applications.</p>
+      <p class="noscript" data-i18n="Turn on JavaScript to review applications.">Turn on JavaScript to review applications.</p>
     </noscript>
     <script type="module" src="/applicants.js"></script>
   </body>
