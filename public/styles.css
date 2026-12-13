@@ -239,6 +239,24 @@ button:disabled {
 
 .session-name { margin: 4px 0 0; }
 
+.top-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.lang-toggle {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.login-card > .lang-toggle {
+  margin: 0 0 12px auto;
+}
+
 .stack { display: flex; flex-direction: column; gap: 14px; }
 
 .card { padding: 16px; }

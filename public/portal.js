@@ -1,3 +1,4 @@
+import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { isValidISODate } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.portal";
@@ -23,7 +24,7 @@ const state = {
 function formatCalendar(iso) {
   if (!isValidISODate(iso)) return iso || "";
   const [year, month, day] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale(), {
     timeZone: "UTC",
     month: "short",
     day: "numeric",
@@ -31,7 +32,7 @@ function formatCalendar(iso) {
 }
 
 function formatWhen(iso) {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale(), {
     timeZone: "America/Chicago",
     weekday: "short",
     month: "short",
@@ -59,6 +60,7 @@ async function api(path, { method = "GET", body } = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || "Request failed.");
+    error.displayMessage = translateError(data.error || "Request failed.");
     error.status = response.status;
     throw error;
   }
@@ -71,11 +73,14 @@ function showLogin(message) {
   loginError.hidden = !message;
   loginError.textContent = message || "";
   loginSubmit.disabled = false;
-  loginSubmit.textContent = "Log in";
+  loginSubmit.textContent = t("Log in");
 }
 
 function weekLine(sheet) {
-  return `Monday ${formatCalendar(sheet.weekStart)} through Sunday ${formatCalendar(sheet.weekEnding)}, Central Time.`;
+  return t("Monday {start} through Sunday {end}, Central Time.", {
+    start: formatCalendar(sheet.weekStart),
+    end: formatCalendar(sheet.weekEnding),
+  });
 }
 
 function dayList(days) {
@@ -86,7 +91,7 @@ function dayList(days) {
     item.className = "day";
     const label = document.createElement("span");
     label.className = "day-label";
-    label.textContent = day.day;
+    label.textContent = weekdayShort(day.day);
     const hours = document.createElement("span");
     hours.className = "day-hours";
     hours.textContent = formatHours(day.hours);
@@ -105,12 +110,12 @@ function renderSheet(sheet) {
   const project = document.createElement("p");
   project.textContent = sheet.projectName;
   const foreman = document.createElement("p");
-  foreman.textContent = `Foreman: ${sheet.foreman}`;
+  foreman.textContent = t("Foreman: {name}", { name: sheet.foreman });
   const week = document.createElement("p");
   week.className = "hint";
   week.textContent = weekLine(sheet);
   const pinLabel = document.createElement("label");
-  pinLabel.textContent = "PIN";
+  pinLabel.textContent = t("PIN");
   const pin = document.createElement("input");
   pin.type = "password";
   pin.inputMode = "numeric";
@@ -118,11 +123,11 @@ function renderSheet(sheet) {
   pin.autocomplete = "current-password";
   pin.className = "sheet-pin";
   const noteLabel = document.createElement("label");
-  noteLabel.textContent = "Note";
+  noteLabel.textContent = t("Note");
   const note = document.createElement("textarea");
   note.className = "sheet-note";
   note.maxLength = 500;
-  note.placeholder = "Required to flag a problem";
+  note.placeholder = t("Required to flag a problem");
   const error = document.createElement("p");
   error.className = "form-error";
   error.hidden = true;
@@ -131,12 +136,12 @@ function renderSheet(sheet) {
   const approve = document.createElement("button");
   approve.type = "button";
   approve.className = "primary-dark";
-  approve.textContent = "Approve";
+  approve.textContent = t("Approve");
   approve.dataset.approve = sheet.id;
   const flag = document.createElement("button");
   flag.type = "button";
   flag.className = "ghost";
-  flag.textContent = "Flag a problem";
+  flag.textContent = t("Flag a problem");
   flag.dataset.flag = sheet.id;
   row.append(approve, flag);
   card.append(title, project, foreman, week, dayList(sheet.days), pinLabel, pin, noteLabel, note, error, row);
@@ -167,7 +172,7 @@ async function onLogin(event) {
   event.preventDefault();
   loginError.hidden = true;
   loginSubmit.disabled = true;
-  loginSubmit.textContent = "Logging in…";
+  loginSubmit.textContent = t("Logging in…");
   try {
     const data = await api("/api/portal/login", {
       method: "POST",
@@ -179,9 +184,9 @@ async function onLogin(event) {
     await loadQueue();
   } catch (error) {
     loginError.hidden = false;
-    loginError.textContent = error.message || "Login failed.";
+    loginError.textContent = error.displayMessage || translateError(error.message || "Login failed.");
     loginSubmit.disabled = false;
-    loginSubmit.textContent = "Log in";
+    loginSubmit.textContent = t("Log in");
   }
 }
 
@@ -220,7 +225,10 @@ async function onQueueClick(event) {
         method: "POST",
         body: { pin },
       });
-      finishCard(card, `Approved by ${result.companyName} on ${formatWhen(result.approvedAt)}.`);
+      finishCard(card, t("Approved by {company} on {when}.", {
+        company: result.companyName,
+        when: formatWhen(result.approvedAt),
+      }));
       return;
     }
     const note = card.querySelector(".sheet-note").value;
@@ -228,11 +236,11 @@ async function onQueueClick(event) {
       method: "POST",
       body: { pin, note },
     });
-    finishCard(card, `Flagged for ${result.workerName}. The office will review it.`);
+    finishCard(card, t("Flagged for {worker}. The office will review it.", { worker: result.workerName }));
   } catch (caught) {
     if (error) {
       error.hidden = false;
-      error.textContent = caught.message || "Could not save that.";
+      error.textContent = caught.displayMessage || translateError(caught.message || "Could not save that.");
     }
     button.disabled = false;
   }
@@ -246,6 +254,19 @@ if (state.token) {
   loadQueue().catch((error) => {
     state.token = "";
     sessionStorage.removeItem(TOKEN_KEY);
-    showLogin(error.status === 401 || error.status === 403 ? "" : error.message);
+    showLogin(error.status === 401 || error.status === 403 ? "" : (error.displayMessage || translateError(error.message)));
   });
 }
+
+onLanguageChange(() => {
+  if (!loginView.hidden) {
+    loginSubmit.textContent = loginSubmit.disabled ? t("Logging in…") : t("Log in");
+  }
+  if (state.company && !appView.hidden) {
+    sessionName.textContent = state.company.name;
+    loadQueue().catch((error) => {
+      queueError.hidden = false;
+      queueError.textContent = error.displayMessage || translateError(error.message || "Could not save that.");
+    });
+  }
+});

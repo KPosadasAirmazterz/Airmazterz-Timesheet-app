@@ -9,6 +9,7 @@ import { createApp } from "../server/app.js";
 import { openDatabase } from "../server/db.js";
 import { addDays, weekEndingForInstant, weekStartMonday } from "../server/time.js";
 import { overtimeBadgeLabel } from "../public/admin.js";
+import { setLang } from "../public/i18n.js";
 
 async function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-ot-"));
@@ -81,6 +82,14 @@ test("overtime badge label is empty at zero and shows the overtime hours", () =>
   assert.equal(overtimeBadgeLabel(0), "");
   assert.equal(overtimeBadgeLabel(0.25), "Overtime 0.25 h");
   assert.equal(overtimeBadgeLabel(4.5), "Overtime 4.5 h");
+  setLang("es");
+  try {
+    assert.equal(overtimeBadgeLabel(0.25), "Tiempo extra 0.25 h");
+    assert.equal(overtimeBadgeLabel(4.5), "Tiempo extra 4.5 h");
+    assert.equal(overtimeBadgeLabel(0), "");
+  } finally {
+    setLang("en");
+  }
 });
 
 test("admin overtime flag uses the weekly total and does not block clock or submit", async () => {

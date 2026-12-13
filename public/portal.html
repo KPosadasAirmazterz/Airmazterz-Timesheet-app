@@ -7,19 +7,20 @@
     <title>Airmazterz Approval</title>
     <link rel="stylesheet" href="/styles.css">
   </head>
-  <body>
+  <body data-title="Airmazterz Approval">
     <div id="login-view" class="login-screen">
       <main class="login-card">
+        <button type="button" class="lang-toggle ghost">Español</button>
         <p class="brand">Airmazterz LLC</p>
-        <h1>Approval</h1>
-        <p class="tagline">Company foremen sign in here.</p>
+        <h1 data-i18n="Approval">Approval</h1>
+        <p class="tagline" data-i18n="Company foremen sign in here.">Company foremen sign in here.</p>
         <form id="login-form">
-          <label for="login-username">Username</label>
+          <label for="login-username" data-i18n="Username">Username</label>
           <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
-          <label for="login-pin">PIN</label>
+          <label for="login-pin" data-i18n="PIN">PIN</label>
           <input id="login-pin" name="pin" type="password" autocomplete="current-password" inputmode="numeric" required>
           <p id="login-error" class="form-error" hidden></p>
-          <button id="login-submit" type="submit">Log in</button>
+          <button id="login-submit" type="submit" data-i18n="Log in">Log in</button>
         </form>
       </main>
     </div>
@@ -28,14 +29,17 @@
       <header class="topbar">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1>Approval</h1>
-          <p id="session-name" class="session-name">Signed in</p>
+          <h1 data-i18n="Approval">Approval</h1>
+          <p id="session-name" class="session-name" data-i18n="Signed in">Signed in</p>
         </div>
-        <button id="logout" type="button" class="ghost">Log out</button>
+        <div class="top-actions">
+          <button type="button" class="lang-toggle ghost">Español</button>
+          <button id="logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
+        </div>
       </header>
       <p id="queue-error" class="form-error" hidden></p>
       <div id="queue" class="stack"></div>
-      <p id="queue-empty" class="hint" hidden>No timesheets are waiting.</p>
+      <p id="queue-empty" class="hint" hidden data-i18n="No timesheets are waiting.">No timesheets are waiting.</p>
     </div>
     <script type="module" src="/portal.js"></script>
   </body>

@@ -7,21 +7,22 @@
     <title>Airmazterz Weekly Timesheet</title>
     <link rel="stylesheet" href="/styles.css">
   </head>
-  <body>
+  <body data-title="Airmazterz Weekly Timesheet">
     <div id="login-view" class="login-screen">
       <main class="login-card">
+        <button type="button" class="lang-toggle ghost">Español</button>
         <p class="brand">Airmazterz LLC</p>
-        <h1>Weekly Timesheet</h1>
-        <p class="tagline">Anything is possible when you have the right talent.</p>
+        <h1 data-i18n="Weekly Timesheet">Weekly Timesheet</h1>
+        <p class="tagline" data-i18n="Anything is possible when you have the right talent.">Anything is possible when you have the right talent.</p>
         <form id="login-form">
-          <label for="login-username">Username</label>
+          <label for="login-username" data-i18n="Username">Username</label>
           <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
-          <label for="login-pin">PIN</label>
+          <label for="login-pin" data-i18n="PIN">PIN</label>
           <input id="login-pin" name="pin" type="password" autocomplete="current-password" inputmode="numeric" required>
           <p id="login-error" class="form-error" hidden></p>
-          <button id="login-submit" type="submit">Log in</button>
+          <button id="login-submit" type="submit" data-i18n="Log in">Log in</button>
         </form>
-        <p class="fine-print">Your PIN is stored only as a hash. Location is saved with clock in and clock out.</p>
+        <p class="fine-print" data-i18n="Your PIN is stored only as a hash. Location is saved with clock in and clock out.">Your PIN is stored only as a hash. Location is saved with clock in and clock out.</p>
       </main>
     </div>
 
@@ -29,86 +30,89 @@
       <header class="topbar">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1>Weekly Timesheet</h1>
-          <p id="session-name" class="session-name">Signed in</p>
+          <h1 data-i18n="Weekly Timesheet">Weekly Timesheet</h1>
+          <p id="session-name" class="session-name" data-i18n="Signed in">Signed in</p>
         </div>
-        <button id="logout" type="button" class="ghost">Log out</button>
+        <div class="top-actions">
+          <button type="button" class="lang-toggle ghost">Español</button>
+          <button id="logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
+        </div>
       </header>
 
       <form id="timesheet-form" class="stack" novalidate>
         <section class="card" aria-labelledby="job-heading">
-          <h2 id="job-heading">This job</h2>
+          <h2 id="job-heading" data-i18n="This job">This job</h2>
           <p id="week-help" class="hint"></p>
           <p id="project-name" hidden></p>
-          <p id="no-project" hidden>No project assigned yet. Contact the office.</p>
+          <p id="no-project" hidden data-i18n="No project assigned yet. Contact the office.">No project assigned yet. Contact the office.</p>
           <p id="foreman-name" hidden></p>
-          <p id="no-foreman" hidden>No foreman assigned yet. Contact the office.</p>
+          <p id="no-foreman" hidden data-i18n="No foreman assigned yet. Contact the office.">No foreman assigned yet. Contact the office.</p>
         </section>
 
         <section class="card" aria-labelledby="clock-heading">
           <div class="clock-head">
-            <h2 id="clock-heading">Time clock</h2>
+            <h2 id="clock-heading" data-i18n="Time clock">Time clock</h2>
             <div>
               <p id="live-clock" class="live-clock">--:--:--</p>
-              <p id="live-date" class="hint">Central Time</p>
+              <p id="live-date" class="hint" data-i18n="Central Time">Central Time</p>
             </div>
           </div>
-          <p id="clock-status">You are clocked out.</p>
+          <p id="clock-status" data-i18n="You are clocked out.">You are clocked out.</p>
           <p id="open-note" class="hint" hidden></p>
-          <p id="location-status" class="location">Location is captured on clock in and clock out. If GPS fails, the punch still saves.</p>
+          <p id="location-status" class="location" data-i18n="Location is captured on clock in and clock out. If GPS fails, the punch still saves.">Location is captured on clock in and clock out. If GPS fails, the punch still saves.</p>
           <div class="button-row">
-            <button id="clock-in" type="button" class="primary-dark" disabled>Clock in</button>
-            <button id="clock-out" type="button" class="primary-red" disabled>Clock out</button>
+            <button id="clock-in" type="button" class="primary-dark" disabled data-i18n="Clock in">Clock in</button>
+            <button id="clock-out" type="button" class="primary-red" disabled data-i18n="Clock out">Clock out</button>
           </div>
-          <button id="retry-gps" type="button" class="text-button">Retry GPS</button>
-          <h3>Punches this week</h3>
+          <button id="retry-gps" type="button" class="text-button" data-i18n="Retry GPS">Retry GPS</button>
+          <h3 data-i18n="Punches this week">Punches this week</h3>
           <ul id="punch-log" class="punch-log" aria-live="polite"></ul>
         </section>
 
         <section class="card" aria-labelledby="hours-heading">
-          <h2 id="hours-heading">Hours this week</h2>
+          <h2 id="hours-heading" data-i18n="Hours this week">Hours this week</h2>
           <ul id="day-list" class="days" hidden></ul>
           <div id="hour-metrics" class="metrics" hidden>
             <div>
-              <span>Regular</span>
+              <span data-i18n="Regular">Regular</span>
               <strong id="regular-total">0</strong>
             </div>
             <div>
-              <span>Overtime</span>
+              <span data-i18n="Overtime">Overtime</span>
               <strong id="overtime-total">0</strong>
             </div>
             <div>
-              <span>Total</span>
+              <span data-i18n="Total">Total</span>
               <strong id="grand-total">0</strong>
             </div>
           </div>
-          <p class="hint">Overtime is time after 40 hours across all of your projects this week. It stays on the job you were on when you passed 40. Hours come from real punches and land on the clock-in day.</p>
+          <p class="hint" data-i18n="Overtime is time after 40 hours across all of your projects this week. It stays on the job you were on when you passed 40. Hours come from real punches and land on the clock-in day.">Overtime is time after 40 hours across all of your projects this week. It stays on the job you were on when you passed 40. Hours come from real punches and land on the clock-in day.</p>
         </section>
 
         <section class="card" aria-labelledby="notes-heading">
-          <h2 id="notes-heading">Notes</h2>
-          <label class="sr-only" for="notes">Notes, optional</label>
-          <textarea id="notes" name="notes" maxlength="2000" placeholder="Optional notes about the week"></textarea>
+          <h2 id="notes-heading" data-i18n="Notes">Notes</h2>
+          <label class="sr-only" for="notes" data-i18n="Notes, optional">Notes, optional</label>
+          <textarea id="notes" name="notes" maxlength="2000" placeholder="Optional notes about the week" data-i18n-placeholder="Optional notes about the week"></textarea>
         </section>
 
         <section class="card" aria-labelledby="sign-heading">
-          <h2 id="sign-heading">Foreman signature</h2>
+          <h2 id="sign-heading" data-i18n="Foreman signature">Foreman signature</h2>
           <div class="fields">
             <div class="field">
-              <label for="signature">Typed signature</label>
+              <label for="signature" data-i18n="Typed signature">Typed signature</label>
               <input id="signature" name="signature" class="signature-input" type="text" maxlength="80" autocomplete="off">
             </div>
             <div class="field">
-              <label for="signature-date">Signature date</label>
+              <label for="signature-date" data-i18n="Signature date">Signature date</label>
               <input id="signature-date" name="signatureDate" type="date">
             </div>
           </div>
-          <p class="hint">The submission date is today, Central Time, and is set by the server.</p>
+          <p class="hint" data-i18n="The submission date is today, Central Time, and is set by the server.">The submission date is today, Central Time, and is set by the server.</p>
         </section>
 
         <p id="approval-status" hidden></p>
         <div id="form-banner" class="banner" hidden></div>
-        <button id="submit-timesheet" type="submit" class="primary-red submit" disabled>Submit timesheet</button>
+        <button id="submit-timesheet" type="submit" class="primary-red submit" disabled data-i18n="Submit timesheet">Submit timesheet</button>
       </form>
     </div>
 
@@ -116,24 +120,27 @@
       <header class="topbar">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1>Week review</h1>
-          <p id="admin-session" class="session-name">Signed in</p>
-          <a class="text-button" href="/admin">Dashboard</a>
+          <h1 data-i18n="Week review">Week review</h1>
+          <p id="admin-session" class="session-name" data-i18n="Signed in">Signed in</p>
+          <a class="text-button" href="/admin" data-i18n="Dashboard">Dashboard</a>
         </div>
-        <button id="admin-logout" type="button" class="ghost">Log out</button>
+        <div class="top-actions">
+          <button type="button" class="lang-toggle ghost">Español</button>
+          <button id="admin-logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
+        </div>
       </header>
       <section class="card">
-        <label for="admin-week">Week ending</label>
+        <label for="admin-week" data-i18n="Week ending">Week ending</label>
         <input id="admin-week" type="date">
-        <p id="admin-week-help" class="hint">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
+        <p id="admin-week-help" class="hint" data-i18n="Monday through Sunday, Central Time. The date snaps to Sunday.">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
       </section>
       <p id="admin-error" class="form-error" hidden></p>
       <div id="admin-rows" class="stack"></div>
-      <p id="admin-empty" class="hint" hidden>No punches for this week.</p>
+      <p id="admin-empty" class="hint" hidden data-i18n="No punches for this week.">No punches for this week.</p>
     </div>
 
     <noscript>
-      <p class="noscript">Turn on JavaScript to use the timesheet.</p>
+      <p class="noscript">Turn on JavaScript to use the timesheet. Activa JavaScript para usar la hoja de horas.</p>
     </noscript>
     <script type="module" src="/app.js"></script>
   </body>
