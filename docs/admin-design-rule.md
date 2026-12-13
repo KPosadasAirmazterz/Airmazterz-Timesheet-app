@@ -8,4 +8,4 @@ The hour correction is the **Fix hours** button on the week review. The admin ty
 
 In-house foreman approval is the **Approve** button on that same week review, and only for those sheets.
 
-A company foreman is added with **Add foreman** and removed with **Remove** on that company's card. He then signs in at `/portal` with the company username, his name, and his PIN.
+A company foreman is added with **Add foreman** and removed with **Remove** on that company's card. He then signs in at `/portal` with the company username, his name, and his PIN. The company PIN can view the queue. Approve and Flag require that foreman login.

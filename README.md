@@ -62,7 +62,7 @@ Company names are unique ignoring case. `Unassigned` is reserved. Deactivating s
 A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has four tabs:
 
 - **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
-- **Companies** — create and edit companies, move job sites, reassign the owning admin, and add or remove foremen. Each foreman is a name and a PIN, saved with **Add foreman** and removed with **Remove**. The company PIN stays on the same card.
+- **Companies** — create and edit companies, move job sites, reassign the owning admin, and add or remove foremen. Each foreman is a name and a PIN, saved with **Add foreman** and removed with **Remove**. The company PIN stays on the same card. It can sign in and view the queue. Only a named foreman can approve or flag.
 - **Activity Log** — the append-only log, newest first.
 - **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
 

@@ -342,7 +342,13 @@ function renderCompanyCard(company, payload) {
 function renderPortal(company) {
   const block = el("div", "site");
   block.append(el("h3", null, t("Company login")));
-  block.append(el("p", "hint", t("This company PIN still signs in. Add each foreman below so he signs with his own PIN.")));
+  block.append(
+    el(
+      "p",
+      "hint",
+      t("This company PIN can sign in and view the queue. Add each foreman below so he can approve or flag with his own PIN."),
+    ),
+  );
   const username = document.createElement("input");
   username.className = "portal-username";
   username.maxLength = 40;

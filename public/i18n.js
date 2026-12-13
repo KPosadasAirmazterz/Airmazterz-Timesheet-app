@@ -25,8 +25,7 @@ const spanish = {
     "Deja el nombre en blanco para usar el PIN de la compañía. Un encargado escribe su nombre y su propio PIN.",
   "You are signing as {name}. The time is set by the server.":
     "Estás firmando como {name}. La hora la marca el sistema.",
-  "You are signed in with the company PIN. The approval records the foreman named on the sheet.":
-    "Entraste con el PIN de la compañía. La aprobación guarda el encargado que figura en la hoja.",
+  "Ask the office to add you as a foreman.": "Pídele a la oficina que te agregue como encargado.",
   "This job": "Este trabajo",
   "No project assigned yet. Contact the office.": "Todavía no tienes proyecto. Llama a la oficina.",
   "No foreman assigned yet. Contact the office.": "Todavía no tienes encargado. Llama a la oficina.",
@@ -224,8 +223,8 @@ const spanish = {
   "Save changes": "Guardar cambios",
   "Cancel": "Cancelar",
   "Company login": "Acceso de la compañía",
-  "This company PIN still signs in. Add each foreman below so he signs with his own PIN.":
-    "Este PIN de la compañía sigue sirviendo para entrar. Agrega a cada encargado abajo para que firme con su propio PIN.",
+  "This company PIN can sign in and view the queue. Add each foreman below so he can approve or flag with his own PIN.":
+    "Este PIN de la compañía puede entrar y ver la lista. Agrega a cada encargado abajo para que pueda aprobar o marcar un problema con su propio PIN.",
   "Foremen": "Encargados",
   "Add each foreman with his name and PIN. He signs in on the approval page with this company's username, his name, and his PIN.":
     "Agrega a cada encargado con su nombre y su PIN. Entra en la página de aprobación con el usuario de esta compañía, su nombre y su PIN.",

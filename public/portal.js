@@ -91,7 +91,7 @@ function paintSignin() {
   signinNote.hidden = false;
   signinNote.textContent = state.foreman
     ? t("You are signing as {name}. The time is set by the server.", { name: state.foreman.name })
-    : t("You are signed in with the company PIN. The approval records the foreman named on the sheet.");
+    : t("Ask the office to add you as a foreman.");
 }
 
 function showLogin(message) {
@@ -141,6 +141,8 @@ function renderSheet(sheet) {
   const week = document.createElement("p");
   week.className = "hint";
   week.textContent = weekLine(sheet);
+  card.append(title, project, foreman, week, dayList(sheet.days));
+  if (!state.foreman) return card;
   const pinLabel = document.createElement("label");
   pinLabel.textContent = t("PIN");
   const pin = document.createElement("input");
@@ -171,7 +173,7 @@ function renderSheet(sheet) {
   flag.textContent = t("Flag a problem");
   flag.dataset.flag = sheet.id;
   row.append(approve, flag);
-  card.append(title, project, foreman, week, dayList(sheet.days), pinLabel, pin, noteLabel, note, error, row);
+  card.append(pinLabel, pin, noteLabel, note, error, row);
   return card;
 }
 
