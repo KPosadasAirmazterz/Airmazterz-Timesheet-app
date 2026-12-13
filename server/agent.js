@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { cleanName, createEmployee, normalizeUsername } from "./accounts.js";
+import { adminActor, recordAdminAudit } from "./audit.js";
 import { bearerToken, clientKeyFromRequest, hashToken } from "./auth.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
 import { chicagoDate, isValidISODate, snapToSunday } from "./time.js";
@@ -215,7 +216,7 @@ export async function handleAgentCommand(db, req) {
   const command = body && typeof body.command === "string" ? body.command : null;
   const args = body && body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args : null;
   const tokenRow = findAgentToken(db, bearerToken(req));
-  const accepted = tokenRow && !tokenRow.revoked_at ? tokenRow : null;
+  const accepted = acceptAgentToken(db, tokenRow)?.row || null;
   const rateKey = accepted ? `token:${accepted.id}` : `ip:${clientKeyFromRequest(req)}`;
 
   const finish = (status, message, payload) => {
@@ -254,26 +255,131 @@ export async function handleAgentCommand(db, req) {
   }
 }
 
-export function createAgentToken(db, label) {
-  const cleaned = cleanName(label, "Label");
+function labelOrReject(label) {
+  try {
+    return cleanName(label, "Label");
+  } catch (error) {
+    throw httpError(400, error.message);
+  }
+}
+
+function tokenActor(options) {
+  if (options.actor) return options.actor;
+  if (options.employee) return adminActor(options.employee);
+  return "cli";
+}
+
+function employeeId(options, field) {
+  const fromEmployee = options.employee?.id;
+  if (typeof fromEmployee === "string" && fromEmployee) return fromEmployee;
+  const direct = options[field];
+  return typeof direct === "string" && direct ? direct : null;
+}
+
+export function createAgentToken(db, label, options = {}) {
+  const cleaned = labelOrReject(label);
   const id = crypto.randomUUID();
   const token = crypto.randomBytes(32).toString("base64url");
   const createdAt = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO agent_tokens (id, label, token_hash, created_at, last_used_at, revoked_at)
-     VALUES (?, ?, ?, ?, NULL, NULL)`,
-  ).run(id, cleaned, hashToken(token), createdAt);
+  const createdBy = employeeId(options, "createdBy");
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO agent_tokens (id, label, token_hash, created_at, last_used_at, revoked_at, created_by)
+       VALUES (?, ?, ?, ?, NULL, NULL, ?)`,
+    ).run(id, cleaned, hashToken(token), createdAt, createdBy);
+    recordAdminAudit(db, {
+      actor: tokenActor(options),
+      action: "api_key.create",
+      targetType: "api_key",
+      targetId: id,
+      after: { label: cleaned },
+    });
+  })();
   return { id, label: cleaned, token, createdAt };
 }
 
-export function revokeAgentToken(db, id) {
-  if (typeof id !== "string" || !id.trim()) throw new Error("Provide --id.");
+export function revokeAgentToken(db, id, options = {}) {
+  if (typeof id !== "string" || !id.trim()) throw httpError(400, "Provide --id.");
   const row = db.prepare("SELECT id, label, revoked_at FROM agent_tokens WHERE id = ?").get(id.trim());
-  if (!row) throw new Error("No agent token with that id.");
-  if (row.revoked_at) return { ...row, already: true };
+  if (!row) throw httpError(404, "No agent token with that id.");
+  if (row.revoked_at) return { id: row.id, label: row.label, revokedAt: row.revoked_at, already: true };
   const revokedAt = new Date().toISOString();
-  db.prepare("UPDATE agent_tokens SET revoked_at = ? WHERE id = ?").run(revokedAt, row.id);
+  const revokedBy = employeeId(options, "revokedBy");
+  db.transaction(() => {
+    db.prepare("UPDATE agent_tokens SET revoked_at = ?, revoked_by = ? WHERE id = ?").run(revokedAt, revokedBy, row.id);
+    recordAdminAudit(db, {
+      actor: tokenActor(options),
+      action: "api_key.revoke",
+      targetType: "api_key",
+      targetId: row.id,
+      before: { label: row.label, status: "active" },
+      after: { label: row.label, status: "revoked" },
+    });
+  })();
   return { id: row.id, label: row.label, revokedAt, already: false };
+}
+
+function creatorText(name, username) {
+  if (!name) return null;
+  return username ? `${name} (${username})` : name;
+}
+
+export function listApiKeys(db) {
+  return db
+    .prepare(
+      `SELECT t.id, t.label, t.created_at, t.last_used_at, t.revoked_at,
+              c.display_name AS created_by_name, c.username AS created_by_username
+       FROM agent_tokens t
+       LEFT JOIN employees c ON c.id = t.created_by
+       ORDER BY t.created_at DESC`,
+    )
+    .all()
+    .map((row) => ({
+      id: row.id,
+      label: row.label,
+      createdBy: creatorText(row.created_by_name, row.created_by_username),
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+      status: row.revoked_at ? "revoked" : "active",
+    }));
+}
+
+/**
+ * A revoked key is rejected. A key with a creator is also rejected while that
+ * admin is deactivated, and accepted again when they are active. The row is
+ * not revoked. A key with no creator stays accepted.
+ */
+function acceptAgentToken(db, row) {
+  if (!row || row.revoked_at) return null;
+  if (!row.created_by) return { row, creator: null };
+  const creator = db
+    .prepare("SELECT id, username, display_name, role, active FROM employees WHERE id = ?")
+    .get(row.created_by);
+  if (!creator || creator.role !== "admin" || creator.active !== 1) return null;
+  return { row, creator };
+}
+
+/**
+ * A live API key acts as the admin who created it.
+ * The audit actor for that request is "API key: <label>".
+ * Revoked, unknown, and paused keys return null. The raw key is never returned.
+ */
+export function adminFromAgentToken(db, raw) {
+  const accepted = acceptAgentToken(db, findAgentToken(db, raw));
+  if (!accepted) return null;
+  const { row, creator } = accepted;
+  db.prepare("UPDATE agent_tokens SET last_used_at = ? WHERE id = ?").run(new Date().toISOString(), row.id);
+  return {
+    id: row.id,
+    label: row.label,
+    employee: {
+      id: creator ? creator.id : null,
+      username: creator ? creator.username : "",
+      name: creator ? creator.display_name : `API key: ${row.label}`,
+      role: "admin",
+      apiKeyLabel: row.label,
+    },
+  };
 }
 
 export function listAgentTokens(db) {

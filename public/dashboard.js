@@ -1,6 +1,6 @@
 import { overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
-import { onLanguageChange, locale, t, translateClockLabel, translateError } from "./i18n.js";
+import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
 import { renderInvoice } from "./invoice-view.js";
 import { isValidISODate, snapToSunday } from "./shared/dates.js";
 
@@ -18,9 +18,10 @@ const panels = {
   companies: document.querySelector("#panel-companies"),
   activity: document.querySelector("#panel-activity"),
   password: document.querySelector("#panel-password"),
+  keys: document.querySelector("#panel-keys"),
 };
 
-const TABS = ["out", "companies", "activity", "password"];
+const TABS = ["out", "companies", "activity", "password", "keys"];
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -29,6 +30,7 @@ const state = {
   scope: "mine",
   timer: null,
   busy: false,
+  revealedKey: null,
   invoice: null,
 };
 
@@ -55,6 +57,20 @@ function selectEl(options, selected) {
     select.append(node);
   }
   return select;
+}
+
+function formatWhen(iso) {
+  if (!iso) return t("Never");
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "America/Chicago",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
 }
 
 function formatHours(value) {
@@ -607,6 +623,72 @@ function jsonBlock(label, value) {
   return wrap;
 }
 
+function renderRevealedKey(revealed) {
+  const box = el("section", "card");
+  box.append(el("h2", null, revealed.label));
+  box.append(el("p", "hint", t("Copy this key now. It will not be shown again.")));
+  const value = document.createElement("input");
+  value.id = "new-key-value";
+  value.readOnly = true;
+  value.value = revealed.token;
+  value.spellcheck = false;
+  value.autocomplete = "off";
+  const copy = el("button", "primary-dark", t("Copy"));
+  copy.type = "button";
+  copy.id = "copy-key";
+  box.append(value, copy);
+  return box;
+}
+
+function renderCreateKeyForm() {
+  const form = document.createElement("form");
+  form.id = "create-key";
+  form.className = "card";
+  const input = document.createElement("input");
+  input.name = "label";
+  input.required = true;
+  input.maxLength = 80;
+  input.autocomplete = "off";
+  const submit = el("button", "primary-dark", t("Create key"));
+  submit.type = "submit";
+  form.append(el("h2", null, t("New key")), field(t("Label"), input), submit);
+  return form;
+}
+
+function renderKeyCard(key) {
+  const card = el("section", "card");
+  card.dataset.keyId = key.id;
+  card.append(el("h2", null, key.label));
+  card.append(detailLine(t("Created by"), key.createdBy || "—"));
+  card.append(detailLine(t("Created"), formatWhen(key.createdAt)));
+  card.append(detailLine(t("Last used"), key.lastUsedAt ? formatWhen(key.lastUsedAt) : t("Never")));
+  card.append(detailLine(t("Status"), key.status === "active" ? t("Active") : t("Revoked")));
+  if (key.status === "active") {
+    const revoke = el("button", "ghost", t("Revoke"));
+    revoke.type = "button";
+    revoke.dataset.revokeKey = key.id;
+    revoke.dataset.revokeLabel = key.label;
+    card.append(revoke);
+  }
+  return card;
+}
+
+function renderKeys(payload) {
+  panels.keys.replaceChildren();
+  panels.keys.append(el("p", "hint", t("Keys let a bot act as an admin. A new key is shown once. Only a hash is stored.")));
+  if (state.revealedKey) panels.keys.append(renderRevealedKey(state.revealedKey));
+  panels.keys.append(renderCreateKeyForm());
+  const stack = el("div", "stack");
+  if (!payload.keys.length) stack.append(el("p", "empty-copy", t("No keys yet.")));
+  for (const key of payload.keys) stack.append(renderKeyCard(key));
+  panels.keys.append(stack);
+}
+
+async function loadKeys() {
+  const payload = await api("/api/admin/agent-tokens");
+  renderKeys(payload);
+}
+
 async function loadOut() {
   const payload = await api(`/api/admin/out?scope=${state.scope}`);
   renderOut(payload);
@@ -647,11 +729,12 @@ async function showTab(tab) {
     document.querySelector(`#tab-${name}`).setAttribute("aria-selected", on ? "true" : "false");
     panels[name].hidden = !on;
   }
-  scopeSwitch.hidden = tab === "activity" || tab === "password";
+  scopeSwitch.hidden = tab === "activity" || tab === "password" || tab === "keys";
   armTimer();
   if (tab === "out") await loadOut();
   else if (tab === "companies") await loadCompanies();
   else if (tab === "activity") await loadActivity();
+  else if (tab === "keys") await loadKeys();
 }
 
 function setScope(scope) {
@@ -772,6 +855,51 @@ function bind() {
         await loadCompanies();
         setStatus(t("Saved {name}.", { name: saved.name }));
       }
+    });
+  });
+
+  panels.keys.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (form.id !== "create-key") return;
+    event.preventDefault();
+    guard(async () => {
+      const created = await api("/api/admin/agent-tokens", {
+        method: "POST",
+        body: { label: String(new FormData(form).get("label") || "") },
+      });
+      state.revealedKey = { id: created.id, label: created.label, token: created.token };
+      await loadKeys();
+      setStatus(t("Key created. Copy it now. It will not be shown again."));
+    });
+  });
+
+  panels.keys.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.id === "copy-key") {
+      const value = state.revealedKey?.token || "";
+      const input = document.querySelector("#new-key-value");
+      if (input) {
+        input.focus();
+        input.select();
+      }
+      if (!value || !navigator.clipboard?.writeText) return;
+      navigator.clipboard.writeText(value).then(() => {
+        setStatus(t("Copied. This key will not be shown again."));
+      }).catch(() => {
+        setStatus(t("Select the key and copy it. It will not be shown again."));
+      });
+      return;
+    }
+    if (!button.dataset.revokeKey) return;
+    const label = button.dataset.revokeLabel || t("this key");
+    const keyId = button.dataset.revokeKey;
+    if (!window.confirm(t("Revoke {label}?", { label }))) return;
+    guard(async () => {
+      await api(`/api/admin/agent-tokens/${keyId}/revoke`, { method: "POST", body: {} });
+      if (state.revealedKey?.id === keyId) state.revealedKey = null;
+      await loadKeys();
+      setStatus(t("Revoked {label}.", { label }));
     });
   });
 

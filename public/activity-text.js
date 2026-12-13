@@ -20,6 +20,8 @@ const ACTION_LABELS = {
   "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",
   "admin.password": "Changed password",
+  "api_key.create": "Created API key",
+  "api_key.revoke": "Revoked API key",
   "invoice.csv": "Downloaded invoice CSV",
 };
 
@@ -43,6 +45,8 @@ const FIELD_LABELS = {
   clockInAt: "Clock in",
   clockOutAt: "Clock out",
   approvedBy: "Approved by",
+  label: "Label",
+  status: "Status",
 };
 
 const FIELD_ORDER = [
@@ -65,6 +69,8 @@ const FIELD_ORDER = [
   "clockInAt",
   "clockOutAt",
   "approvedBy",
+  "label",
+  "status",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);
@@ -136,6 +142,10 @@ function displayValue(key, value, names) {
   if (key === "active") {
     if (value == null || value === "") return t("No");
     return value === true || value === 1 || value === "yes" ? t("Yes") : t("No");
+  }
+  if (key === "status") {
+    if (value === "active") return t("Active");
+    if (value === "revoked") return t("Revoked");
   }
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return value ? t("Yes") : t("No");
