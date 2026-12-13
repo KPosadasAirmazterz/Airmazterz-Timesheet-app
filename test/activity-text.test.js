@@ -36,6 +36,7 @@ test("activity labels are plain English and unknown actions still read as words"
   assert.equal(actionLabel("project.delete"), "Deleted job site");
   assert.equal(actionLabel("api_key.create"), "Created API key");
   assert.equal(actionLabel("api_key.revoke"), "Revoked API key");
+  assert.equal(actionLabel("passkey.revoke"), "Revoked phone login");
   assert.equal(actionLabel("timesheet.export"), "Timesheet export");
   assert.equal(actionLabel(""), "Updated record");
 });

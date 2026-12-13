@@ -21,6 +21,8 @@
           <input id="login-pin" name="pin" type="password" autocomplete="current-password" inputmode="numeric" required>
           <p id="login-error" class="form-error" hidden></p>
           <button id="login-submit" type="submit" data-i18n="Log in">Log in</button>
+          <p id="passkey-or" class="login-or" hidden data-i18n="or">or</p>
+          <button id="passkey-login" class="primary-dark passkey-button" type="button" hidden data-i18n="Sign in with fingerprint or face">Sign in with fingerprint or face</button>
         </form>
         <p class="fine-print" data-i18n="Your PIN is stored only as a hash. Location is saved with clock in and clock out.">Your PIN is stored only as a hash. Location is saved with clock in and clock out.</p>
       </main>
@@ -38,6 +40,12 @@
           <button id="logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
         </div>
       </header>
+
+      <section class="card passkey-card" data-passkey-card data-passkey-audience="pin" hidden>
+        <h2 data-i18n="Fingerprint or face login">Fingerprint or face login</h2>
+        <p class="hint passkey-status" data-i18n="Use the fingerprint or face on this phone next time, instead of your PIN.">Use the fingerprint or face on this phone next time, instead of your PIN.</p>
+        <button type="button" class="primary-dark passkey-enroll" data-i18n="Turn on fingerprint or face login for this phone">Turn on fingerprint or face login for this phone</button>
+      </section>
 
       <form id="timesheet-form" class="stack" novalidate>
         <section class="card" aria-labelledby="job-heading">
@@ -129,6 +137,11 @@
           <button id="admin-logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
         </div>
       </header>
+      <section class="card passkey-card" data-passkey-card data-passkey-audience="password" hidden>
+        <h2 data-i18n="Fingerprint or face login">Fingerprint or face login</h2>
+        <p class="hint passkey-status" data-i18n="Use the fingerprint or face on this phone next time, instead of your password.">Use the fingerprint or face on this phone next time, instead of your password.</p>
+        <button type="button" class="primary-dark passkey-enroll" data-i18n="Turn on fingerprint or face login for this phone">Turn on fingerprint or face login for this phone</button>
+      </section>
       <section class="card">
         <label for="admin-week" data-i18n="Week ending">Week ending</label>
         <input id="admin-week" type="date">

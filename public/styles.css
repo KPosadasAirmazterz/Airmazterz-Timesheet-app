@@ -176,6 +176,19 @@ button:disabled {
 
 #login-submit { width: 100%; margin-top: 18px; }
 
+.login-or {
+  margin: 16px 0 0;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.passkey-button,
+.passkey-card .passkey-enroll {
+  width: 100%;
+  margin-top: 10px;
+}
+
 .primary-red:not(:disabled):hover,
 #login-submit:not(:disabled):hover { background: var(--red-dark); }
 

@@ -13,6 +13,25 @@
       <button type="button" class="lang-toggle ghost">Español</button>
     </div>
     <p id="gate" class="dash-gate" data-i18n="Checking login…">Checking login…</p>
+    <div id="admin-login" class="login-screen" hidden>
+      <main class="login-card">
+        <p class="brand">Airmazterz LLC</p>
+        <h1 data-i18n="Admin">Admin</h1>
+        <p class="tagline" data-i18n="Sign in with your name and password, or with fingerprint or face.">Sign in with your name and password, or with fingerprint or face.</p>
+        <form id="admin-login-form">
+          <label for="admin-username" data-i18n="Username">Username</label>
+          <input id="admin-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+          <label for="admin-password" data-i18n="Password">Password</label>
+          <input id="admin-password" name="password" type="password" autocomplete="current-password" required>
+          <p id="admin-login-error" class="form-error" hidden></p>
+          <button id="admin-login-submit" type="submit" data-i18n="Log in">Log in</button>
+          <p id="admin-passkey-or" class="login-or" hidden data-i18n="or">or</p>
+          <button id="admin-passkey-login" class="primary-dark passkey-button" type="button" hidden data-i18n="Sign in with fingerprint or face">Sign in with fingerprint or face</button>
+        </form>
+        <p class="fine-print" data-i18n="Name and password still work if fingerprint or face is not set up.">Name and password still work if fingerprint or face is not set up.</p>
+        <a class="text-button" href="/" data-i18n="Weekly Timesheet">Weekly Timesheet</a>
+      </main>
+    </div>
     <div id="dash" class="dash" hidden>
       <header class="dash-top">
         <div class="topbar-copy">
@@ -32,6 +51,7 @@
           <button id="tab-companies" type="button" role="tab" aria-controls="panel-companies" aria-selected="false" data-i18n="Companies">Companies</button>
           <button id="tab-activity" type="button" role="tab" aria-controls="panel-activity" aria-selected="false" data-i18n="Activity Log">Activity Log</button>
           <button id="tab-password" type="button" role="tab" aria-controls="panel-password" aria-selected="false" data-i18n="Password">Password</button>
+          <button id="tab-phones" type="button" role="tab" aria-controls="panel-phones" aria-selected="false" data-i18n="Phones">Phones</button>
           <button id="tab-keys" type="button" role="tab" aria-controls="panel-keys" aria-selected="false" data-i18n="API keys">API keys</button>
         </div>
         <div id="scope-switch" class="dash-scope" role="group" aria-label="Which records" data-i18n-aria="Which records">
@@ -42,6 +62,12 @@
 
       <p id="dash-error" class="form-error" role="alert" hidden></p>
       <p id="dash-status" class="hint" role="status"></p>
+
+      <section id="dash-passkey" class="card passkey-card" data-passkey-card data-passkey-audience="password" hidden>
+        <h2 data-i18n="Fingerprint or face login">Fingerprint or face login</h2>
+        <p class="hint passkey-status" data-i18n="Use the fingerprint or face on this phone next time, instead of your password.">Use the fingerprint or face on this phone next time, instead of your password.</p>
+        <button type="button" class="primary-dark passkey-enroll" data-i18n="Turn on fingerprint or face login for this phone">Turn on fingerprint or face login for this phone</button>
+      </section>
 
       <section id="invoice-panel" class="card">
         <h2 data-i18n="Invoice">Invoice</h2>
@@ -61,6 +87,7 @@
       <section id="panel-out" role="tabpanel" aria-labelledby="tab-out"></section>
       <section id="panel-companies" role="tabpanel" aria-labelledby="tab-companies" hidden></section>
       <section id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden></section>
+      <section id="panel-phones" role="tabpanel" aria-labelledby="tab-phones" hidden></section>
       <section id="panel-password" role="tabpanel" aria-labelledby="tab-password" hidden>
         <form id="password-form" class="card">
           <h2 data-i18n="Change password">Change password</h2>

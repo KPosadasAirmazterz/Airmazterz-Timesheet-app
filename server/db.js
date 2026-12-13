@@ -258,6 +258,34 @@ function migrate(db) {
   ensureColumn(db, "timesheet_flags", "kind", "TEXT NOT NULL DEFAULT 'flag'");
   ensureColumn(db, "agent_tokens", "created_by", "TEXT REFERENCES employees(id)");
   ensureColumn(db, "agent_tokens", "revoked_by", "TEXT REFERENCES employees(id)");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS webauthn_challenges (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT REFERENCES employees(id),
+      challenge TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK (kind IN ('registration', 'authentication')),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS webauthn_challenges_expires ON webauthn_challenges (expires_at);
+
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key BLOB NOT NULL,
+      sign_count INTEGER NOT NULL DEFAULT 0 CHECK (sign_count >= 0),
+      device_label TEXT NOT NULL,
+      transports TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      revoked_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS passkeys_employee ON passkeys (employee_id);
+  `);
 }
 
 function ensureColumn(db, table, name, definition) {
