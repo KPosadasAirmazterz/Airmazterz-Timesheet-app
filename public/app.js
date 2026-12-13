@@ -1,4 +1,5 @@
 import { chicagoWallToIso, renderAdminBoard } from "./admin.js";
+import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { snapToSunday, isValidISODate } from "./shared/dates.js";
 import { captureLocation, GPS_OPTIONS } from "./location.js";
 
@@ -79,7 +80,7 @@ function chicagoToday() {
 function formatCalendar(iso) {
   if (!isValidISODate(iso)) return iso || "";
   const [year, month, day] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale(), {
     timeZone: "UTC",
     month: "short",
     day: "numeric",
@@ -87,7 +88,7 @@ function formatCalendar(iso) {
 }
 
 function formatWhen(iso) {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale(), {
     timeZone: "America/Chicago",
     weekday: "short",
     month: "short",
@@ -98,7 +99,7 @@ function formatWhen(iso) {
 }
 
 function formatClockTime(iso) {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale(), {
     timeZone: "America/Chicago",
     hour: "numeric",
     minute: "2-digit",
@@ -138,7 +139,7 @@ function showLogin(message) {
   loginError.hidden = !message;
   loginError.textContent = message || "";
   loginSubmit.disabled = false;
-  loginSubmit.textContent = "Log in";
+  loginSubmit.textContent = t("Log in");
 }
 
 function showApp() {
@@ -146,12 +147,12 @@ function showApp() {
   if (state.me.role === "admin") {
     appView.hidden = true;
     adminView.hidden = false;
-    adminSession.textContent = `Signed in as ${state.me.name}`;
+    adminSession.textContent = t("Signed in as {name}", { name: state.me.name });
     return;
   }
   adminView.hidden = true;
   appView.hidden = false;
-  sessionName.textContent = `Signed in as ${state.me.name}`;
+  sessionName.textContent = t("Signed in as {name}", { name: state.me.name });
   if (!signatureDateInput.value) signatureDateInput.value = chicagoToday();
   startClock();
 }
@@ -209,7 +210,7 @@ async function api(path, { method = "GET", body } = {}) {
   }
   if (response.status === 401) {
     clearLocalPunchData();
-    showLogin(data?.error || "Login required.");
+    showLogin(translateError(data?.error || "Login required."));
     const error = new Error(data?.error || "Login required.");
     error.status = 401;
     throw error;
@@ -240,17 +241,45 @@ function readLocation() {
       cachedFix = fix;
     },
     onAttempt(attempt) {
-      setLocationText(`Getting a GPS fix… (try ${attempt} of 2)`, "warn");
+      locationState = { kind: "attempt", attempt };
+      paintLocation();
     },
   });
 }
 
+let locationState = { kind: "hint" };
+
 function describeLocation(location) {
   if (location.status === "captured") {
-    const lead = location.reused ? "Using a recent fix" : "GPS ready";
-    return { text: `${lead}: ${formatFix(location)}`, kind: "good" };
+    const fix = formatFix(location);
+    const text = location.reused ? t("Using a recent fix: {fix}", { fix }) : t("GPS ready: {fix}", { fix });
+    return { text, kind: "good" };
   }
-  return { text: `No location: ${location.reason}`, kind: "warn" };
+  return { text: t("No location: {reason}", { reason: translateError(location.reason) }), kind: "warn" };
+}
+
+function locationSavedPhrase(location) {
+  if (location.status === "captured") return t("Location saved ({fix}).", { fix: formatFix(location) });
+  return t("Saved with no location: {reason}", { reason: translateError(location.reason) });
+}
+
+function paintLocation() {
+  if (locationState.kind === "attempt") {
+    setLocationText(t("Getting a GPS fix… (try {attempt} of 2)", { attempt: locationState.attempt }), "warn");
+    return;
+  }
+  if (locationState.kind === "saved") {
+    const saved = locationSavedPhrase(locationState.location);
+    const text = locationState.action === "in" ? t("Clocked in. {saved}", { saved }) : t("Clocked out. {saved}", { saved });
+    setLocationText(text, locationState.tone);
+    return;
+  }
+  if (locationState.kind === "described") {
+    const described = describeLocation(locationState.location);
+    setLocationText(described.text, described.kind);
+    return;
+  }
+  setLocationText(t("Location is captured on clock in and clock out. If GPS fails, the punch still saves."));
 }
 
 function mapLink(latitude, longitude) {
@@ -260,20 +289,21 @@ function mapLink(latitude, longitude) {
   link.href = url.href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.textContent = "Map";
+  link.textContent = t("Map");
   return link;
 }
 
 function locationLine(label, location) {
   const line = document.createElement("p");
   line.className = "loc-line";
+  const placeLabel = t(label);
   if (location && location.status === "captured" && location.latitude != null && location.longitude != null) {
-    line.append(`${label}: ${formatFix(location)} `);
+    line.append(`${placeLabel}: ${formatFix(location)} `);
     line.append(mapLink(location.latitude, location.longitude));
     return line;
   }
-  const reason = location?.reason ? ` (${location.reason})` : "";
-  line.textContent = `${label}: No location${reason}`;
+  const reason = location?.reason ? ` (${translateError(location.reason)})` : "";
+  line.textContent = t("{label}: No location{reason}", { label: placeLabel, reason });
   return line;
 }
 
@@ -282,7 +312,7 @@ function renderPunches(punches) {
   if (!punches || punches.length === 0) {
     const empty = document.createElement("li");
     empty.className = "empty";
-    empty.textContent = "No punches for this week.";
+    empty.textContent = t("No punches for this week.");
     punchLog.append(empty);
     return;
   }
@@ -291,11 +321,11 @@ function renderPunches(punches) {
     item.className = "punch";
     const when = document.createElement("p");
     when.className = "punch-when";
-    const end = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : "still in";
+    const end = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
     when.textContent = `${formatWhen(punch.clockInAt)} – ${end}`;
     const hours = document.createElement("p");
     hours.className = "punch-hours";
-    hours.textContent = `${formatHours(punch.hours)} h · ${punch.projectName}`;
+    hours.textContent = `${t("{hours} h", { hours: formatHours(punch.hours) })} · ${punch.projectName}`;
     item.append(when, hours, locationLine("In", punch.clockInLocation));
     if (punch.clockOutAt) item.append(locationLine("Out", punch.clockOutLocation));
     punchLog.append(item);
@@ -309,7 +339,7 @@ function renderDays(days) {
     item.className = "day";
     const label = document.createElement("span");
     label.className = "day-label";
-    label.textContent = day.day;
+    label.textContent = weekdayShort(day.day);
     const hours = document.createElement("span");
     hours.className = "day-hours";
     hours.textContent = formatHours(day.hours);
@@ -337,21 +367,27 @@ function showAssignment(nameEl, emptyEl, value) {
 
 function applyWeek(week) {
   state.week = week;
-  weekHelp.textContent = `Monday ${formatCalendar(week.weekStart)} through Sunday ${formatCalendar(week.weekEnding)}, Central Time.`;
+  weekHelp.textContent = t("Monday {start} through Sunday {end}, Central Time.", {
+    start: formatCalendar(week.weekStart),
+    end: formatCalendar(week.weekEnding),
+  });
   showAssignment(projectName, noProject, week.projectName);
   showAssignment(foremanName, noForeman, week.foreman);
   if (week.submission?.approvedAt) {
     approvalStatus.hidden = false;
-    approvalStatus.textContent = `Approved by ${week.submission.approvedBy} on ${formatWhen(week.submission.approvedAt)}.`;
+    approvalStatus.textContent = t("Approved by {name} on {when}.", {
+      name: week.submission.approvedBy,
+      when: formatWhen(week.submission.approvedAt),
+    });
   } else if (week.submission) {
     approvalStatus.hidden = false;
-    approvalStatus.textContent = "Waiting for approval";
+    approvalStatus.textContent = t("Waiting for approval");
   } else if (week.reset) {
     approvalStatus.hidden = false;
-    approvalStatus.textContent = "The office changed your hours. You'll need to sign again.";
+    approvalStatus.textContent = t("The office changed your hours. You'll need to sign again.");
   } else if (week.flag) {
     approvalStatus.hidden = false;
-    approvalStatus.textContent = "Your foreman flagged this week. The office will review it; you'll need to sign again.";
+    approvalStatus.textContent = t("Your foreman flagged this week. The office will review it; you'll need to sign again.");
   } else {
     approvalStatus.hidden = true;
     approvalStatus.textContent = "";
@@ -365,23 +401,31 @@ function applyWeek(week) {
   overtimeCard.classList.toggle("hot", Number(week.overtime) > 0);
   renderPunches(week.punches);
   if (!week.openPunch) {
-    clockStatus.textContent = "You are clocked out.";
+    clockStatus.textContent = t("You are clocked out.");
     openNote.hidden = true;
     openNote.textContent = "";
   } else {
-    clockStatus.textContent = `Clocked in since ${formatWhen(week.openPunch.clockInAt)} on ${week.openPunch.projectName}.`;
+    clockStatus.textContent = t("Clocked in since {when} on {project}.", {
+      when: formatWhen(week.openPunch.clockInAt),
+      project: week.openPunch.projectName,
+    });
     openNote.hidden = false;
     openNote.textContent = week.openPunch.inThisWeek
-      ? "These hours are added to the week when you clock out."
-      : "This open punch started before this week. Clock out still saves it.";
+      ? t("These hours are added to the week when you clock out.")
+      : t("This open punch started before this week. Clock out still saves it.");
   }
   updateButtons();
   if (state.holdBanner) return;
   if (week.submission) {
     setBanner(
       "info",
-      "Timesheet already submitted",
-      `Submission ID ${week.submission.id}. Regular ${formatHours(week.submission.regular)}, overtime ${formatHours(week.submission.overtime)}, total ${formatHours(week.submission.total)}.`,
+      t("Timesheet already submitted"),
+      t("Submission ID {id}. Regular {regular}, overtime {overtime}, total {total}.", {
+        id: week.submission.id,
+        regular: formatHours(week.submission.regular),
+        overtime: formatHours(week.submission.overtime),
+        total: formatHours(week.submission.total),
+      }),
     );
   } else {
     clearBanner();
@@ -397,13 +441,13 @@ async function refreshWeek() {
 
 function tick() {
   const now = new Date();
-  liveClock.textContent = new Intl.DateTimeFormat("en-US", {
+  liveClock.textContent = new Intl.DateTimeFormat(locale(), {
     timeZone: "America/Chicago",
     hour: "numeric",
     minute: "2-digit",
     second: "2-digit",
   }).format(now);
-  liveDate.textContent = new Intl.DateTimeFormat("en-US", {
+  liveDate.textContent = new Intl.DateTimeFormat(locale(), {
     timeZone: "America/Chicago",
     weekday: "short",
     month: "short",
@@ -429,7 +473,10 @@ async function loadAdminWeek() {
   const query = params.toString();
   const payload = await api(query ? `/api/admin/week?${query}` : "/api/admin/week");
   if (adminWeekInput.value !== payload.weekEnding) adminWeekInput.value = payload.weekEnding;
-  adminWeekHelp.textContent = `Monday ${formatCalendar(payload.weekStart)} through Sunday ${formatCalendar(payload.weekEnding)}, Central Time.`;
+  adminWeekHelp.textContent = t("Monday {start} through Sunday {end}, Central Time.", {
+    start: formatCalendar(payload.weekStart),
+    end: formatCalendar(payload.weekEnding),
+  });
   renderAdminBoard(adminRows, adminEmpty, payload, {
     async approve(id, password) {
       await api(`/api/admin/timesheets/${id}/approve`, { method: "POST", body: { password } });
@@ -452,13 +499,13 @@ adminRows.addEventListener("click", (event) => {
     const reason = punch.querySelector(".correct-reason").value.trim();
     if (!reason) {
       adminError.hidden = false;
-      adminError.textContent = "Enter a reason before fixing the hours.";
+      adminError.textContent = t("Enter a reason before fixing the hours.");
       return;
     }
     adminError.hidden = true;
     correct.dataset.confirmPunch = correct.dataset.correctPunch;
     delete correct.dataset.correctPunch;
-    correct.textContent = "Confirm";
+    correct.textContent = t("Confirm");
     return;
   }
   const run = approve
@@ -479,7 +526,7 @@ adminRows.addEventListener("click", (event) => {
     .catch((error) => {
       if (error.status !== 401) {
         adminError.hidden = false;
-        adminError.textContent = error.message;
+        adminError.textContent = translateError(error.message);
       }
     });
 });
@@ -494,7 +541,7 @@ async function onAdminWeekChange() {
   } catch (error) {
     if (error.status === 401) return;
     adminError.hidden = false;
-    adminError.textContent = error.message;
+    adminError.textContent = translateError(error.message);
   }
 }
 
@@ -513,7 +560,7 @@ async function onLogin(event) {
   event.preventDefault();
   loginError.hidden = true;
   loginSubmit.disabled = true;
-  loginSubmit.textContent = "Logging in…";
+  loginSubmit.textContent = t("Logging in…");
   try {
     const response = await fetch("/api/login", {
       method: "POST",
@@ -526,9 +573,9 @@ async function onLogin(event) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       loginError.hidden = false;
-      loginError.textContent = data.error || "Login failed.";
+      loginError.textContent = translateError(data.error || "Login failed.");
       loginSubmit.disabled = false;
-      loginSubmit.textContent = "Log in";
+      loginSubmit.textContent = t("Log in");
       return;
     }
     clearLocalPunchData();
@@ -538,9 +585,9 @@ async function onLogin(event) {
     await loadWorkspace();
   } catch (error) {
     loginError.hidden = false;
-    loginError.textContent = error.message || "Login failed.";
+    loginError.textContent = translateError(error.message || "Login failed.");
     loginSubmit.disabled = false;
-    loginSubmit.textContent = "Log in";
+    loginSubmit.textContent = t("Log in");
   }
 }
 
@@ -562,15 +609,16 @@ async function onLogout() {
 async function onClock(action) {
   if (state.busy) return;
   if (action === "in" && !state.week?.projectId) {
-    setBanner("failure", "Clock in failed", "No project assigned yet. Contact the office.");
+    setBanner("failure", t("Clock in failed"), t("No project assigned yet. Contact the office."));
     return;
   }
   state.busy = true;
   updateButtons();
   try {
     const location = await readLocation();
+    locationState = { kind: "described", location };
+    paintLocation();
     const described = describeLocation(location);
-    setLocationText(described.text, described.kind);
     const result = await api("/api/clock", {
       method: "POST",
       body: { action, location },
@@ -581,14 +629,11 @@ async function onClock(action) {
     } else {
       await refreshWeek();
     }
-    const saved =
-      location.status === "captured"
-        ? `Location saved (${formatFix(location)}).`
-        : `Saved with no location: ${location.reason}`;
-    setLocationText(action === "in" ? `Clocked in. ${saved}` : `Clocked out. ${saved}`, described.kind);
+    locationState = { kind: "saved", action, location, tone: described.kind };
+    paintLocation();
   } catch (error) {
     if (error.status !== 401) {
-      setBanner("failure", action === "in" ? "Clock in failed" : "Clock out failed", error.message);
+      setBanner("failure", action === "in" ? t("Clock in failed") : t("Clock out failed"), translateError(error.message));
     }
   } finally {
     state.busy = false;
@@ -602,8 +647,8 @@ async function onRetryGps() {
   updateButtons();
   try {
     const location = await readLocation();
-    const described = describeLocation(location);
-    setLocationText(described.text, described.kind);
+    locationState = { kind: "described", location };
+    paintLocation();
   } finally {
     state.busy = false;
     updateButtons();
@@ -611,11 +656,11 @@ async function onRetryGps() {
 }
 
 function validateTimesheet() {
-  if (!state.week?.projectId) return "No project assigned yet. Contact the office.";
-  if (!state.week?.foreman) return "No foreman assigned yet. Contact the office.";
-  if (!signatureInput.value.trim()) return "Signature is required.";
+  if (!state.week?.projectId) return t("No project assigned yet. Contact the office.");
+  if (!state.week?.foreman) return t("No foreman assigned yet. Contact the office.");
+  if (!signatureInput.value.trim()) return t("Signature is required.");
   if (!state.week || Number(state.week.total) <= 0) {
-    return "This week has no hours for that project. Clock in and out before submitting.";
+    return t("This week has no hours for that project. Clock in and out before submitting.");
   }
   return "";
 }
@@ -624,7 +669,7 @@ async function onSubmit(event) {
   event.preventDefault();
   const problem = validateTimesheet();
   if (problem) {
-    setBanner("failure", "Timesheet was not submitted", problem);
+    setBanner("failure", t("Timesheet was not submitted"), problem);
     return;
   }
   state.busy = true;
@@ -643,8 +688,13 @@ async function onSubmit(event) {
     state.holdBanner = true;
     setBanner(
       "success",
-      "Timesheet submitted",
-      `Submission ID ${result.id}. Regular ${formatHours(result.regular)}, overtime ${formatHours(result.overtime)}, total ${formatHours(result.total)}.`,
+      t("Timesheet submitted"),
+      t("Submission ID {id}. Regular {regular}, overtime {overtime}, total {total}.", {
+        id: result.id,
+        regular: formatHours(result.regular),
+        overtime: formatHours(result.overtime),
+        total: formatHours(result.total),
+      }),
     );
     try {
       await refreshWeek();
@@ -663,7 +713,7 @@ async function onSubmit(event) {
     }
   } catch (error) {
     if (error.status !== 401) {
-      setBanner("failure", "Timesheet was not submitted", error.message);
+      setBanner("failure", t("Timesheet was not submitted"), translateError(error.message));
     }
   } finally {
     state.busy = false;
@@ -682,6 +732,27 @@ timesheetForm.addEventListener("submit", onSubmit);
 
 if (state.token) {
   loadWorkspace().catch((error) => {
-    if (error.status !== 401) showLogin(error.message || "Login required.");
+    if (error.status !== 401) showLogin(translateError(error.message || "Login required."));
   });
 }
+
+onLanguageChange(() => {
+  if (!loginView.hidden) {
+    loginSubmit.textContent = loginSubmit.disabled ? t("Logging in…") : t("Log in");
+  }
+  paintLocation();
+  if (state.me?.role === "admin" && !adminView.hidden) {
+    adminSession.textContent = t("Signed in as {name}", { name: state.me.name });
+    loadAdminWeek().catch((error) => {
+      if (error.status === 401) return;
+      adminError.hidden = false;
+      adminError.textContent = translateError(error.message);
+    });
+    return;
+  }
+  if (state.me && !appView.hidden) {
+    sessionName.textContent = t("Signed in as {name}", { name: state.me.name });
+    if (state.week) applyWeek(state.week);
+    tick();
+  }
+});

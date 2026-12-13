@@ -309,7 +309,7 @@ export function createApp(db, options = {}) {
     "/api/admin/timesheets/:id/approve",
     requireAdmin,
     asyncRoute(async (req, res) => {
-      res.json(await approveInHouseTimesheet(db, req.employee, req.params.id, req.body?.password));
+      res.json(await approveInHouseTimesheet(db, req.employee, req.params.id, req.body?.password, req));
     }),
   );
 
@@ -380,7 +380,7 @@ export function createApp(db, options = {}) {
   app.post(
     "/api/portal/login",
     asyncRoute(async (req, res) => {
-      const result = await portalLogin(db, req.body);
+      const result = await portalLogin(db, req);
       if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
       res.status(result.status).json(result.body);
     }),
@@ -403,7 +403,7 @@ export function createApp(db, options = {}) {
     "/api/portal/timesheets/:id/approve",
     requireCompany,
     asyncRoute(async (req, res) => {
-      res.json(await approveTimesheet(db, req.company, req.params.id, req.body?.pin));
+      res.json(await approveTimesheet(db, req.company, req.params.id, req.body?.pin, undefined, req));
     }),
   );
 
@@ -411,7 +411,7 @@ export function createApp(db, options = {}) {
     "/api/portal/timesheets/:id/flag",
     requireCompany,
     asyncRoute(async (req, res) => {
-      res.json(await flagTimesheet(db, req.company, req.params.id, req.body || {}));
+      res.json(await flagTimesheet(db, req.company, req.params.id, req.body || {}, undefined, req));
     }),
   );
 
@@ -452,6 +452,7 @@ export function createApp(db, options = {}) {
       return res.status(413).json({ error: "Request is too large." });
     }
     if (error?.status && error.status >= 400 && error.status < 500) {
+      if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
       return res.status(error.status).json({ error: error.message });
     }
     console.error(error);

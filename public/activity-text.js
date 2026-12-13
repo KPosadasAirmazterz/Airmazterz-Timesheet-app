@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 const ACTION_LABELS = {
   "company.create": "Created company",
   "company.update": "Edited company",
@@ -42,6 +44,8 @@ const FIELD_LABELS = {
   clockInAt: "Clock in",
   clockOutAt: "Clock out",
   approvedBy: "Approved by",
+  label: "Label",
+  status: "Status",
 };
 
 const FIELD_ORDER = [
@@ -64,6 +68,8 @@ const FIELD_ORDER = [
   "clockInAt",
   "clockOutAt",
   "approvedBy",
+  "label",
+  "status",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);
@@ -85,22 +91,22 @@ export function isSecretValue(value) {
 export function actionLabel(action, entry) {
   if (action === "employee.deactivate" || action === "employee.delete") {
     const role = entry?.before?.role || entry?.after?.role;
-    if (role === "admin") return action === "employee.delete" ? "Deleted admin" : "Deactivated admin";
+    if (role === "admin") return t(action === "employee.delete" ? "Deleted admin" : "Deactivated admin");
   }
-  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
-  if (typeof action !== "string" || !action.trim()) return "Updated record";
+  if (ACTION_LABELS[action]) return t(ACTION_LABELS[action]);
+  if (typeof action !== "string" || !action.trim()) return t("Updated record");
   const words = action.replace(/[._-]+/g, " ").trim();
-  if (!words) return "Updated record";
+  if (!words) return t("Updated record");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function fieldLabel(key) {
-  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  if (FIELD_LABELS[key]) return t(FIELD_LABELS[key]);
   const spaced = String(key)
     .replace(/[_-]+/g, " ")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .trim();
-  if (!spaced) return "Field";
+  if (!spaced) return t("Field");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
@@ -125,19 +131,23 @@ export function nameIndex(directory) {
 
 function displayValue(key, value, names) {
   if (key === "companyId") {
-    if (value == null || value === "") return "Unassigned";
-    return names.companies.get(value) || "Unknown company";
+    if (value == null || value === "") return t("Unassigned");
+    return names.companies.get(value) || t("Unknown company");
   }
   if (key === "ownerId") {
-    if (value == null || value === "") return "No owner";
-    return names.owners.get(value) || "Unknown admin";
+    if (value == null || value === "") return t("No owner");
+    return names.owners.get(value) || t("Unknown admin");
   }
   if (key === "active") {
-    if (value == null || value === "") return "No";
-    return value === true || value === 1 || value === "yes" ? "Yes" : "No";
+    if (value == null || value === "") return t("No");
+    return value === true || value === 1 || value === "yes" ? t("Yes") : t("No");
+  }
+  if (key === "status") {
+    if (value === "active") return t("Active");
+    if (value === "revoked") return t("Revoked");
   }
   if (value == null || value === "") return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "boolean") return value ? t("Yes") : t("No");
   return String(value);
 }
 

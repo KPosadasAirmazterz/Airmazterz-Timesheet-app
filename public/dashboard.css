@@ -4,9 +4,19 @@ body {
   overflow-x: clip;
 }
 
+.lang-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: calc(8px + env(safe-area-inset-top)) 10px 0;
+}
+
+.lang-bar .lang-toggle {
+  margin: 0;
+}
+
 .dash-gate {
   margin: 0;
-  padding: calc(24px + env(safe-area-inset-top)) 16px 24px;
+  padding: 16px 16px 24px;
   text-align: center;
 }
 
@@ -14,7 +24,7 @@ body {
   width: min(100%, 960px);
   margin: 0 auto;
   padding:
-    calc(12px + env(safe-area-inset-top))
+    8px
     calc(10px + env(safe-area-inset-right))
     calc(28px + env(safe-area-inset-bottom))
     calc(10px + env(safe-area-inset-left));
