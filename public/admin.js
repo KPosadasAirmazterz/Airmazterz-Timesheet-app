@@ -81,11 +81,19 @@ function dayTable(days) {
     head.append(th);
     body.append(td);
   }
+  const total = document.createElement("tr");
+  const totalCell = document.createElement("td");
+  totalCell.colSpan = days.length;
+  const parts = days.map((day) => `${weekdayShort(day.day)} ${formatHours(day.hours)}`).join(" · ");
+  totalCell.textContent = `${t("Day total")} ${parts}`;
+  total.append(totalCell);
   const thead = document.createElement("thead");
   const tbody = document.createElement("tbody");
+  const tfoot = document.createElement("tfoot");
   thead.append(head);
   tbody.append(body);
-  table.append(thead, tbody);
+  tfoot.append(total);
+  table.append(thead, tbody, tfoot);
   return table;
 }
 
