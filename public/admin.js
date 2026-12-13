@@ -17,12 +17,47 @@ function formatWhen(iso) {
   }).format(new Date(iso));
 }
 
-function formatPlace(location) {
-  if (!location || location.status !== "captured" || location.latitude == null || location.longitude == null) {
+export function punchMapUrl(latitude, longitude) {
+  return `https://www.google.com/maps?q=${latitude},${longitude}`;
+}
+
+function locationCaptured(location) {
+  return Boolean(
+    location &&
+      location.status === "captured" &&
+      location.latitude != null &&
+      location.longitude != null &&
+      Number.isFinite(Number(location.latitude)) &&
+      Number.isFinite(Number(location.longitude)),
+  );
+}
+
+function accuracyLabel(location) {
+  if (location?.accuracy == null || location.accuracy === "") return "";
+  const meters = Number(location.accuracy);
+  if (!Number.isFinite(meters) || meters < 0) return "";
+  return ` ${t("±{meters} m", { meters: Math.round(meters) })}`;
+}
+
+function locationLine(label, location) {
+  const line = document.createElement("p");
+  line.className = "loc-line";
+  const placeLabel = t(label);
+  if (!locationCaptured(location)) {
     const reason = location?.reason ? ` (${translateError(location.reason)})` : "";
-    return t("No location{reason}", { reason });
+    line.textContent = t("{label}: No location{reason}", { label: placeLabel, reason });
+    return line;
   }
-  return `${Number(location.latitude).toFixed(5)}, ${Number(location.longitude).toFixed(5)}`;
+  line.append(`${placeLabel}: `);
+  const link = document.createElement("a");
+  link.href = punchMapUrl(location.latitude, location.longitude);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = t("Map");
+  line.append(link);
+  const accuracy = accuracyLabel(location);
+  if (accuracy) line.append(accuracy);
+  return line;
 }
 
 function dayTable(days) {
@@ -102,13 +137,12 @@ function punchItem(punch, actions) {
   const hours = document.createElement("p");
   hours.className = "punch-hours";
   hours.textContent = t("{hours} h", { hours: formatHours(punch.hours) });
-  const clockIn = document.createElement("p");
-  clockIn.className = "loc-line";
-  clockIn.textContent = t("In: {place}", { place: formatPlace(punch.clockInLocation) });
-  const clockOut = document.createElement("p");
-  clockOut.className = "loc-line";
-  clockOut.textContent = t("Out: {place}", { place: formatPlace(punch.clockOutLocation) });
-  item.append(when, hours, clockIn, clockOut);
+  item.append(
+    when,
+    hours,
+    locationLine("In", punch.clockInLocation),
+    locationLine("Out", punch.clockOutLocation),
+  );
   if (!actions?.correct) return item;
   const inn = document.createElement("input");
   inn.type = "datetime-local";
