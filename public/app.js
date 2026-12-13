@@ -44,8 +44,6 @@ const overtimeTotal = document.querySelector("#overtime-total");
 const grandTotal = document.querySelector("#grand-total");
 const overtimeCard = overtimeTotal.closest("div");
 const notesInput = document.querySelector("#notes");
-const signatureInput = document.querySelector("#signature");
-const signatureDateInput = document.querySelector("#signature-date");
 const timesheetForm = document.querySelector("#timesheet-form");
 const submitButton = document.querySelector("#submit-timesheet");
 const approvalStatus = document.querySelector("#approval-status");
@@ -62,20 +60,6 @@ const state = {
 let cachedFix = null;
 let clockTimer = null;
 let weekGeneration = 0;
-
-function chicagoToday() {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const parts = {};
-  for (const part of fmt.formatToParts(new Date())) {
-    if (part.type !== "literal") parts[part.type] = part.value;
-  }
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
 
 function formatCalendar(iso) {
   if (!isValidISODate(iso)) return iso || "";
@@ -153,7 +137,6 @@ function showApp() {
   adminView.hidden = true;
   appView.hidden = false;
   sessionName.textContent = t("Signed in as {name}", { name: state.me.name });
-  if (!signatureDateInput.value) signatureDateInput.value = chicagoToday();
   startClock();
 }
 
@@ -658,7 +641,6 @@ async function onRetryGps() {
 function validateTimesheet() {
   if (!state.week?.projectId) return t("No project assigned yet. Contact the office.");
   if (!state.week?.foreman) return t("No foreman assigned yet. Contact the office.");
-  if (!signatureInput.value.trim()) return t("Signature is required.");
   if (!state.week || Number(state.week.total) <= 0) {
     return t("This week has no hours for that project. Clock in and out before submitting.");
   }
@@ -679,12 +661,9 @@ async function onSubmit(event) {
       method: "POST",
       body: {
         notes: notesInput.value,
-        signature: signatureInput.value,
-        signatureDate: signatureDateInput.value,
       },
     });
     notesInput.value = "";
-    signatureInput.value = "";
     state.holdBanner = true;
     setBanner(
       "success",

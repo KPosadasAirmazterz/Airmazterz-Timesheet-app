@@ -398,12 +398,6 @@ button:disabled {
   color: var(--muted);
 }
 
-.signature-input {
-  font-family: "Segoe Script", "Brush Script MT", "Apple Chancery", cursive;
-  font-size: 28px;
-  line-height: 1.2;
-}
-
 .banner {
   padding: 14px 16px;
   border-radius: 12px;

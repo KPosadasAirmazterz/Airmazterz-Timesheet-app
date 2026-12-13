@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { assertUsername, BCRYPT_COST, normalizeUsername } from "./accounts.js";
+import { assertUsername, BCRYPT_COST, cleanName, normalizeUsername } from "./accounts.js";
 import { recordAdminAudit } from "./audit.js";
 import {
   dummyPasswordHash,
@@ -52,19 +52,56 @@ function credentialLabel(hadHash, pinProvided) {
   return pinProvided ? "updated" : "set";
 }
 
+function cleanForemanName(name) {
+  try {
+    return cleanName(name, "Name", 80);
+  } catch (error) {
+    throw fail(400, error.message);
+  }
+}
+
+function loginForemanName(value) {
+  if (value == null || value === "") return "";
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+  if (cleaned.length > 80) return null;
+  return cleaned;
+}
+
+function foremanAccountKey(username, name) {
+  return `foreman:${username}:${name.toLowerCase()}`;
+}
+
+function revokeForemanSessions(db, foremanId, now) {
+  db.prepare("UPDATE company_sessions SET revoked_at = ? WHERE foreman_id = ? AND revoked_at IS NULL").run(
+    now.toISOString(),
+    foremanId,
+  );
+}
+
 export function readCompanySession(db, token, now = new Date()) {
   if (typeof token !== "string" || token.length < 20 || token.length > 200) return null;
   const row = db
     .prepare(
-      `SELECT s.id AS session_id, s.expires_at, s.revoked_at, c.id, c.name, c.portal_active
+      `SELECT s.id AS session_id, s.expires_at, s.revoked_at, s.foreman_id,
+              c.id, c.name, c.portal_active,
+              f.name AS foreman_name, f.active AS foreman_active
        FROM company_sessions s
        JOIN companies c ON c.id = s.company_id
+       LEFT JOIN company_foremen f ON f.id = s.foreman_id
        WHERE s.token_hash = ?`,
     )
     .get(hashToken(token));
   if (!row || row.revoked_at || row.portal_active !== 1) return null;
   if (new Date(row.expires_at).getTime() <= now.getTime()) return null;
-  return { sessionId: row.session_id, id: row.id, name: row.name };
+  if (row.foreman_id && row.foreman_active !== 1) return null;
+  return {
+    sessionId: row.session_id,
+    id: row.id,
+    name: row.name,
+    foreman: row.foreman_id ? { id: row.foreman_id, name: row.foreman_name } : null,
+  };
 }
 
 export function revokeCompanySession(db, sessionId, now = new Date()) {
@@ -144,16 +181,156 @@ export async function setCompanyPortal(db, companyId, { username, pin, active },
   return { id: company.id, name: company.name, username: nextUsername, active };
 }
 
+export function activeForemenByCompany(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, company_id, name
+       FROM company_foremen
+       WHERE active = 1
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all();
+  const byCompany = new Map();
+  for (const row of rows) {
+    const list = byCompany.get(row.company_id) || [];
+    list.push({ id: row.id, name: row.name });
+    byCompany.set(row.company_id, list);
+  }
+  return byCompany;
+}
+
+export async function addCompanyForeman(db, companyId, { name, pin }, actor) {
+  const company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId);
+  if (!company) throw fail(404, "Company not found.");
+  const cleaned = cleanForemanName(name);
+  assertPin(pin);
+  const clash = db
+    .prepare(
+      `SELECT id FROM company_foremen
+       WHERE company_id = ? AND name = ? COLLATE NOCASE AND active = 1`,
+    )
+    .get(company.id, cleaned);
+  if (clash) throw fail(400, "That name is already used for this company.");
+  const now = new Date();
+  const id = crypto.randomUUID();
+  const pinHash = await bcrypt.hash(pin, BCRYPT_COST);
+  const stamp = now.toISOString();
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO company_foremen (id, company_id, name, pin_hash, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    ).run(id, company.id, cleaned, pinHash, stamp, stamp);
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "company.foreman_add",
+      targetType: "company",
+      targetId: company.id,
+      before: null,
+      after: { name: cleaned, credential: "set" },
+      now,
+    });
+  })();
+  return { id, companyId: company.id, name: cleaned };
+}
+
+export function removeCompanyForeman(db, companyId, foremanId, actor) {
+  const company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId);
+  if (!company) throw fail(404, "Company not found.");
+  const foreman = db
+    .prepare("SELECT id, name, active FROM company_foremen WHERE id = ? AND company_id = ?")
+    .get(foremanId, company.id);
+  if (!foreman || foreman.active !== 1) throw fail(404, "Foreman not found.");
+  const now = new Date();
+  db.transaction(() => {
+    db.prepare("UPDATE company_foremen SET active = 0, updated_at = ? WHERE id = ?").run(now.toISOString(), foreman.id);
+    revokeForemanSessions(db, foreman.id, now);
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "company.foreman_remove",
+      targetType: "company",
+      targetId: company.id,
+      before: { name: foreman.name },
+      after: { name: foreman.name, status: "removed" },
+      now,
+    });
+  })();
+  return { id: foreman.id, companyId: company.id, name: foreman.name };
+}
+
+async function foremanPortalLogin(db, req, { username, pin, foremanName, now }) {
+  const account = foremanAccountKey(username, foremanName);
+  const locked = rejectIfLocked(db, req, account, now, PORTAL_SCOPE);
+  if (locked) return locked;
+  const company = db
+    .prepare("SELECT id, name, portal_active FROM companies WHERE portal_username = ?")
+    .get(username);
+  const foreman = company
+    ? db
+        .prepare(
+          `SELECT id, name, pin_hash, active
+           FROM company_foremen
+           WHERE company_id = ? AND name = ? COLLATE NOCASE AND active = 1`,
+        )
+        .get(company.id, foremanName)
+    : null;
+  const stored = foreman?.pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(pin, stored);
+  const ok = Boolean(company && company.portal_active === 1 && foreman && foreman.pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: account,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) return lockoutResult(lockedUntil, now);
+    return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
+  db.transaction(() => {
+    noteCredentialAttempt(db, req, {
+      username: account,
+      success: true,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (verdict.upgradeHash) {
+      db.prepare("UPDATE company_foremen SET pin_hash = ? WHERE id = ? AND pin_hash = ?").run(
+        verdict.upgradeHash,
+        foreman.id,
+        foreman.pin_hash,
+      );
+    }
+    db.prepare(
+      `INSERT INTO company_sessions (id, token_hash, company_id, foreman_id, created_at, expires_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+    ).run(crypto.randomUUID(), hashToken(token), company.id, foreman.id, createdAt, expiresAt);
+  })();
+  return {
+    status: 200,
+    body: {
+      token,
+      expiresAt,
+      company: { id: company.id, name: company.name },
+      foreman: { id: foreman.id, name: foreman.name },
+    },
+  };
+}
+
 export async function portalLogin(db, req, now = new Date()) {
   const body = req.body;
   const username = normalizeUsername(body?.username);
   const pin = body?.pin;
+  const foremanName = loginForemanName(body?.foreman);
   if (!username || typeof pin !== "string" || !pin) {
     return { status: 400, body: { error: "Enter a username and PIN." } };
   }
-  if (username.length > 40 || pin.length > 200) {
+  if (foremanName == null || username.length > 40 || pin.length > 200) {
     return { status: 401, body: { error: "Invalid username or PIN." } };
   }
+  if (foremanName) return foremanPortalLogin(db, req, { username, pin, foremanName, now });
   const locked = rejectIfLocked(db, req, username, now, PORTAL_SCOPE);
   if (locked) return locked;
   const company = db
@@ -192,7 +369,7 @@ export async function portalLogin(db, req, now = new Date()) {
         company.portal_pin_hash,
       );
     }
-    // Several foremen share one company PIN, so a new login leaves the other phones signed in.
+    // A company PIN is shared, so a new login leaves the other phones signed in.
     db.prepare(
       `INSERT INTO company_sessions (id, token_hash, company_id, created_at, expires_at, revoked_at)
        VALUES (?, ?, ?, ?, ?, NULL)`,
@@ -200,7 +377,7 @@ export async function portalLogin(db, req, now = new Date()) {
   })();
   return {
     status: 200,
-    body: { token, expiresAt, company: { id: company.id, name: company.name } },
+    body: { token, expiresAt, company: { id: company.id, name: company.name }, foreman: null },
   };
 }
 
@@ -235,7 +412,61 @@ function lockoutError(result) {
   return error;
 }
 
+async function assertForemanPin(db, company, pin, now, req) {
+  const row = db
+    .prepare(
+      `SELECT f.id, f.name, f.pin_hash, f.active, c.portal_username, c.portal_active
+       FROM company_foremen f
+       JOIN companies c ON c.id = f.company_id
+       WHERE f.id = ? AND f.company_id = ?`,
+    )
+    .get(company.foreman.id, company.id);
+  if (!row || row.active !== 1 || row.portal_active !== 1 || !row.portal_username) {
+    throw fail(403, "Company login required.");
+  }
+  const account = foremanAccountKey(row.portal_username, row.name);
+  const locked = rejectIfLocked(db, req, account, now, PORTAL_SCOPE);
+  if (locked) throw lockoutError(locked);
+  const supplied = typeof pin === "string" ? pin : "";
+  const stored = row.pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(supplied, stored);
+  const ok = Boolean(row.pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: account,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) throw lockoutError(lockoutResult(lockedUntil, now));
+    throw fail(400, "PIN is wrong.");
+  }
+  noteCredentialAttempt(db, req, {
+    username: account,
+    success: true,
+    now,
+    scope: PORTAL_SCOPE,
+  });
+  if (verdict.upgradeHash) {
+    db.prepare("UPDATE company_foremen SET pin_hash = ? WHERE id = ? AND pin_hash = ?").run(
+      verdict.upgradeHash,
+      row.id,
+      row.pin_hash,
+    );
+  }
+}
+
+function approvalSigner(db, company, sheet) {
+  if (!company.foreman) return sheet.foreman;
+  const row = db
+    .prepare("SELECT name FROM company_foremen WHERE id = ? AND company_id = ? AND active = 1")
+    .get(company.foreman.id, company.id);
+  if (!row) throw fail(403, "Company login required.");
+  return row.name;
+}
+
 async function assertActionPin(db, company, pin, now, req) {
+  if (company.foreman) return assertForemanPin(db, company, pin, now, req);
   const row = db.prepare("SELECT id, portal_pin_hash, portal_active, portal_username FROM companies WHERE id = ?").get(company.id);
   if (!row || row.portal_active !== 1 || !row.portal_username) throw fail(403, "Company login required.");
   const locked = rejectIfLocked(db, req, row.portal_username, now, PORTAL_SCOPE);
@@ -290,6 +521,7 @@ export function portalQueue(db, company) {
     .all(company.id, company.id);
   return {
     company: { id: company.id, name: company.name },
+    foreman: company.foreman || null,
     timesheets: rows.map((row) => ({
       id: row.id,
       workerName: row.worker_name,
@@ -316,6 +548,7 @@ export async function approveTimesheet(db, company, timesheetId, pin, now = new 
   assertCompanySheet(company, sheet);
   if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
   await assertActionPin(db, company, pin, now, req);
+  const signer = approvalSigner(db, company, sheet);
   const approvedAt = now.toISOString();
   const changed = db
     .prepare(
@@ -323,13 +556,13 @@ export async function approveTimesheet(db, company, timesheetId, pin, now = new 
        SET approved_at = ?, approved_company_id = ?, approved_company_name = ?, approved_foreman_name = ?
        WHERE id = ? AND approved_at IS NULL`,
     )
-    .run(approvedAt, company.id, company.name, sheet.foreman, sheet.id);
+    .run(approvedAt, company.id, company.name, signer, sheet.id);
   if (changed.changes !== 1) throw fail(409, "This timesheet is already approved.");
   return {
     id: sheet.id,
     workerName: sheet.worker_name,
     projectName: sheet.project_name,
-    foremanName: sheet.foreman,
+    foremanName: signer,
     companyName: company.name,
     approvedAt,
   };

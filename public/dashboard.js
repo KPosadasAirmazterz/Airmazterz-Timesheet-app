@@ -275,7 +275,7 @@ function renderCompanyCard(company, payload) {
   ownerButton.type = "button";
   ownerButton.dataset.saveCompanyOwner = company.id;
   ownerPair.append(field(t("Change owner"), ownerSelect), ownerButton);
-  view.append(ownerPair, renderPortal(company));
+  view.append(ownerPair, renderPortal(company), renderForemen(company));
 
   if (company.sites.length === 0) view.append(el("p", "hint", t("No job sites yet.")));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
@@ -342,7 +342,7 @@ function renderCompanyCard(company, payload) {
 function renderPortal(company) {
   const block = el("div", "site");
   block.append(el("h3", null, t("Company login")));
-  block.append(el("p", "hint", t("Foremen at this company share this login.")));
+  block.append(el("p", "hint", t("This company PIN still signs in. Add each foreman below so he signs with his own PIN.")));
   const username = document.createElement("input");
   username.className = "portal-username";
   username.maxLength = 40;
@@ -368,6 +368,47 @@ function renderPortal(company) {
   button.dataset.savePortal = company.id;
   const pair = el("div", "dash-pair");
   pair.append(field(t("Username"), username), field(t("PIN"), pin), field(t("Login"), active), button);
+  block.append(pair);
+  return block;
+}
+
+function renderForemen(company) {
+  const block = el("div", "site");
+  block.append(el("h3", null, t("Foremen")));
+  block.append(
+    el(
+      "p",
+      "hint",
+      t("Add each foreman with his name and PIN. He signs in on the approval page with this company's username, his name, and his PIN."),
+    ),
+  );
+  const foremen = company.foremen || [];
+  if (!foremen.length) block.append(el("p", "hint", t("No foremen yet.")));
+  for (const foreman of foremen) {
+    const row = el("div", "dash-pair foreman-row");
+    row.append(el("p", null, foreman.name));
+    const remove = el("button", "ghost", t("Remove"));
+    remove.type = "button";
+    remove.dataset.removeForeman = foreman.id;
+    remove.dataset.foremanName = foreman.name;
+    row.append(remove);
+    block.append(row);
+  }
+  const name = document.createElement("input");
+  name.className = "foreman-name-input";
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  const pin = document.createElement("input");
+  pin.className = "foreman-pin";
+  pin.type = "password";
+  pin.inputMode = "numeric";
+  pin.maxLength = 8;
+  pin.autocomplete = "new-password";
+  const add = el("button", "primary-dark", t("Add foreman"));
+  add.type = "button";
+  add.dataset.addForeman = company.id;
+  const pair = el("div", "dash-pair");
+  pair.append(field(t("Name"), name), field(t("PIN"), pin), add);
   block.append(pair);
   return block;
 }
@@ -937,6 +978,33 @@ function bind() {
         });
         await loadCompanies();
         setStatus(t("Moved the job site."));
+      });
+      return;
+    }
+    if (button.dataset.addForeman && card) {
+      const name = card.querySelector(".foreman-name-input").value;
+      const pin = card.querySelector(".foreman-pin").value;
+      guard(async () => {
+        const added = await api(`/api/admin/companies/${button.dataset.addForeman}/foremen`, {
+          method: "POST",
+          body: { name, pin },
+        });
+        await loadCompanies();
+        setStatus(t("Added foreman {name}.", { name: added.name }));
+      });
+      return;
+    }
+    if (button.dataset.removeForeman && card) {
+      const foremanName = button.dataset.foremanName || "";
+      if (!window.confirm(t("Remove {name}?", { name: foremanName }))) return;
+      const foremanId = button.dataset.removeForeman;
+      guard(async () => {
+        await api(`/api/admin/companies/${card.dataset.companyId}/foremen/${foremanId}/remove`, {
+          method: "POST",
+          body: {},
+        });
+        await loadCompanies();
+        setStatus(t("Removed foreman {name}.", { name: foremanName }));
       });
       return;
     }

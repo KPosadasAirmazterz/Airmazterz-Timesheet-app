@@ -95,22 +95,8 @@
           <textarea id="notes" name="notes" maxlength="2000" placeholder="Optional notes about the week" data-i18n-placeholder="Optional notes about the week"></textarea>
         </section>
 
-        <section class="card" aria-labelledby="sign-heading">
-          <h2 id="sign-heading" data-i18n="Foreman signature">Foreman signature</h2>
-          <div class="fields">
-            <div class="field">
-              <label for="signature" data-i18n="Typed signature">Typed signature</label>
-              <input id="signature" name="signature" class="signature-input" type="text" maxlength="80" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="signature-date" data-i18n="Signature date">Signature date</label>
-              <input id="signature-date" name="signatureDate" type="date">
-            </div>
-          </div>
-          <p class="hint" data-i18n="The submission date is today, Central Time, and is set by the server.">The submission date is today, Central Time, and is set by the server.</p>
-        </section>
-
         <p id="approval-status" hidden></p>
+        <p class="hint" data-i18n="Submit the week. Your foreman signs it with his own login. The date is today, Central Time, and is set by the server.">Submit the week. Your foreman signs it with his own login. The date is today, Central Time, and is set by the server.</p>
         <div id="form-banner" class="banner" hidden></div>
         <button id="submit-timesheet" type="submit" class="primary-red submit" disabled data-i18n="Submit timesheet">Submit timesheet</button>
       </form>

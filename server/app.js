@@ -8,10 +8,12 @@ import {
   activityFeed,
   assignmentPage,
   assignProjectFromBody,
+  addCompanyForemanFromBody,
   companiesPage,
   createCompanyFromBody,
   outNow,
   readScope,
+  removeCompanyForemanFromBody,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
   setCompanyPortalFromBody,
@@ -290,6 +292,22 @@ export function createApp(db, options = {}) {
     requireAdmin,
     asyncRoute(async (req, res) => {
       res.json(await setCompanyPortalFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies/:id/foremen",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await addCompanyForemanFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies/:id/foremen/:foremanId/remove",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(removeCompanyForemanFromBody(db, req.employee, req.params.id, req.params.foremanId));
     }),
   );
 

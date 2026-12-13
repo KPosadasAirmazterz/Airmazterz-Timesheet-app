@@ -171,6 +171,15 @@ body {
   margin-top: 0;
 }
 
+.foreman-row {
+  align-items: center;
+}
+
+.foreman-row p {
+  margin: 0;
+  font-weight: 650;
+}
+
 .dash-pair,
 .dash-actions {
   display: grid;
