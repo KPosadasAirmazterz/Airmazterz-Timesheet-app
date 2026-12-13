@@ -196,6 +196,8 @@ function migrate(db) {
   ensureColumn(db, "companies", "portal_username", "TEXT");
   ensureColumn(db, "companies", "portal_pin_hash", "TEXT");
   ensureColumn(db, "companies", "portal_active", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "companies", "bill_rate", "REAL");
+  ensureColumn(db, "projects", "bill_rate", "REAL");
   ensureColumn(db, "timesheets", "approved_at", "TEXT");
   ensureColumn(db, "timesheets", "approved_company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "timesheets", "approved_company_name", "TEXT");

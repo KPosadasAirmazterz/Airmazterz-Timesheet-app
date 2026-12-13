@@ -27,6 +27,7 @@ import {
   readCompanySession,
   revokeCompanySession,
 } from "./portal.js";
+import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -236,6 +237,25 @@ export function createApp(db, options = {}) {
     try {
       const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
       res.json(adminWeek(db, weekEnding));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/invoice.csv", requireAdmin, (req, res, next) => {
+    try {
+      const file = invoiceCsv(db, req.query, req.employee);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+      res.send(file.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/invoice", requireAdmin, (req, res, next) => {
+    try {
+      res.json(invoiceWeek(db, req.query));
     } catch (error) {
       next(error);
     }

@@ -352,3 +352,17 @@ body {
     gap: 6px 16px;
   }
 }
+
+#invoice-panel {
+  margin-bottom: 12px;
+}
+
+#invoice-panel button {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.invoice-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}

@@ -374,6 +374,27 @@ const spanish = {
   "Project name": "Nombre del proyecto",
   "clockInAt": "Entrada",
   "clockOutAt": "Salida",
+  "Invoice": "Factura",
+  "Create invoice": "Crear factura",
+  "Download CSV": "Descargar CSV",
+  "All companies": "Todas las compañías",
+  "Optional. All companies is the whole crew.": "Opcional. Todas las compañías incluye a toda la cuadrilla.",
+  "Week summary": "Resumen de la semana",
+  "Grand total: regular {regular}, overtime {overtime}, total {total}.":
+    "Total general: regular {regular}, tiempo extra {overtime}, total {total}.",
+  "Company total, {name}: regular {regular}, overtime {overtime}, total {total}.":
+    "Total de la compañía, {name}: regular {regular}, tiempo extra {overtime}, total {total}.",
+  "Project total, {name}: regular {regular}, overtime {overtime}, total {total}.":
+    "Total del proyecto, {name}: regular {regular}, tiempo extra {overtime}, total {total}.",
+  "Worker": "Trabajador",
+  "Week": "Semana",
+  "Day total": "Total del día",
+  "{name}: regular {regular}, overtime {overtime}, total {total}.":
+    "{name}: regular {regular}, tiempo extra {overtime}, total {total}.",
+  "Billed {amount}.": "Facturado {amount}.",
+  "All projects": "Todos los proyectos",
+  "Could not download the CSV.": "No se pudo descargar el CSV.",
+  "Downloaded invoice CSV": "Descargó el CSV de la factura",
 };
 
 export const es = spanish;

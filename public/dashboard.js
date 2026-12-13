@@ -1,6 +1,8 @@
 import { overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
+import { renderInvoice } from "./invoice-view.js";
+import { isValidISODate, snapToSunday } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -29,6 +31,7 @@ const state = {
   timer: null,
   busy: false,
   revealedKey: null,
+  invoice: null,
 };
 
 function el(tag, className, text) {
@@ -999,6 +1002,116 @@ function bind() {
       });
     }
   });
+
+  document.querySelector("#create-invoice").addEventListener("click", () => {
+    guard(async () => {
+      try {
+        await loadInvoice();
+      } catch (error) {
+        if (error?.redirect) throw error;
+        setError(translateError(error.message) || t("Request failed."));
+      }
+    });
+  });
+
+  document.querySelector("#download-csv").addEventListener("click", () => {
+    guard(async () => {
+      try {
+        await downloadCsv();
+      } catch (error) {
+        if (error?.redirect) throw error;
+        setError(translateError(error.message) || t("Could not download the CSV."));
+      }
+    });
+  });
+}
+
+function formatCalendar(iso) {
+  if (!isValidISODate(iso)) return iso || "";
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function fillCompanies(choices, selected) {
+  const select = document.querySelector("#invoice-company");
+  select.replaceChildren();
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = t("All companies");
+  select.append(all);
+  for (const company of choices) {
+    const option = document.createElement("option");
+    option.value = company.id;
+    option.textContent = company.name;
+    select.append(option);
+  }
+  const wanted = selected || "";
+  select.value = [...select.options].some((option) => option.value === wanted) ? wanted : "";
+}
+
+function paintInvoice(payload) {
+  state.invoice = payload;
+  const weekInput = document.querySelector("#invoice-week");
+  weekInput.value = payload.weekEnding;
+  document.querySelector("#invoice-week-help").textContent = t("Monday {start} through Sunday {end}, Central Time.", {
+    start: formatCalendar(payload.weekStart),
+    end: formatCalendar(payload.weekEnding),
+  });
+  fillCompanies(payload.companyChoices, payload.companyId || "");
+  renderInvoice(document.querySelector("#invoice-view"), payload);
+  const download = document.querySelector("#download-csv");
+  download.hidden = false;
+  download.dataset.weekEnding = payload.weekEnding;
+  download.dataset.companyId = payload.companyId || "";
+}
+
+async function loadInvoice() {
+  const weekInput = document.querySelector("#invoice-week");
+  if (weekInput.value && isValidISODate(weekInput.value)) {
+    const snapped = snapToSunday(weekInput.value);
+    if (snapped) weekInput.value = snapped;
+  }
+  const params = new URLSearchParams();
+  if (weekInput.value) params.set("weekEnding", weekInput.value);
+  const companyId = document.querySelector("#invoice-company").value;
+  if (companyId) params.set("companyId", companyId);
+  paintInvoice(await api(`/api/admin/invoice?${params}`));
+}
+
+async function downloadCsv() {
+  const button = document.querySelector("#download-csv");
+  const params = new URLSearchParams();
+  if (button.dataset.weekEnding) params.set("weekEnding", button.dataset.weekEnding);
+  if (button.dataset.companyId) params.set("companyId", button.dataset.companyId);
+  const response = await fetch(`/api/admin/invoice.csv?${params}`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error(t("Not allowed."));
+    error.redirect = true;
+    throw error;
+  }
+  const type = response.headers.get("content-type") || "";
+  if (!response.ok || !type.includes("text/csv")) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || t("Could not download the CSV."));
+  }
+  const blob = await response.blob();
+  const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "");
+  const filename = match?.[1] || `airmazterz-week-${button.dataset.weekEnding || "export"}.csv`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 async function boot() {
@@ -1032,6 +1145,7 @@ async function boot() {
     who.textContent = t("Signed in as {name}", { name: state.me.name });
     setStatus("");
     setError("");
+    if (state.invoice) paintInvoice(state.invoice);
     guard(async () => {
       await showTab(state.tab);
     });

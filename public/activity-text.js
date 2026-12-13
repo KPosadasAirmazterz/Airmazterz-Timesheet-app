@@ -22,6 +22,7 @@ const ACTION_LABELS = {
   "admin.password": "Changed password",
   "api_key.create": "Created API key",
   "api_key.revoke": "Revoked API key",
+  "invoice.csv": "Downloaded invoice CSV",
 };
 
 const FIELD_LABELS = {
