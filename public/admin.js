@@ -200,6 +200,11 @@ export function renderAdminBoard(root, empty, payload, actions) {
     const heading = document.createElement("h2");
     heading.textContent = employee.name;
     section.append(heading);
+    const packetLink = document.createElement("a");
+    packetLink.className = "ghost packet-link";
+    packetLink.href = `/admin/workers/${encodeURIComponent(employee.id)}`;
+    packetLink.textContent = t("New-hire packet");
+    section.append(packetLink);
     const badge = overtimeBadgeLabel(employee.overtime);
     if (badge) {
       const flag = document.createElement("p");

@@ -1,0 +1,815 @@
+import crypto from "node:crypto";
+import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
+import {
+  decryptString,
+  encryptString,
+  formatSsn,
+  MASKED_DATE,
+  maskSsn,
+  maskTail,
+  routingChecksumOk,
+} from "./field-crypto.js";
+import { isValidISODate } from "./time.js";
+
+/**
+ * New-hire packet saved with a public application.
+ * Retention is not implemented. How long to keep a packet is Kevin's decision.
+ * Proposed period (not enforced): keep the packet until the later of
+ * (1) four years after the related federal employment tax is due or paid, and
+ * (2) the I-9 clock of three years after the hire date or one year after
+ * employment ends, whichever of those two I-9 dates is later.
+ *
+ * Acknowledgement wording stored here is only the fact that the person checked
+ * a placeholder. A lawyer or Patrick supplies the real sentences.
+ */
+
+export const ACK_VERSION = "placeholder-1";
+export const W4_REVISION = "2026";
+export const I9_REVISION = "01/20/25";
+export const CHILD_CREDIT_CENTS = 220_000;
+export const OTHER_DEPENDENT_CENTS = 50_000;
+
+const STATES = [
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL",
+  "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME",
+  "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH",
+  "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI",
+  "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI",
+  "WY",
+];
+
+const PACKET_FIELDS = [
+  "firstName",
+  "middleInitial",
+  "lastName",
+  "otherLastNames",
+  "address1",
+  "address2",
+  "city",
+  "state",
+  "zip",
+  "ssn",
+  "w4",
+  "i9",
+  "directDeposit",
+  "emergency",
+  "signature",
+  "packetAcknowledged",
+];
+
+const W4_FIELDS = [
+  "exempt",
+  "filingStatus",
+  "step2",
+  "claimDependents",
+  "qualifyingChildren",
+  "otherDependents",
+  "otherCredits",
+  "otherIncome",
+  "deductions",
+  "extraWithholding",
+];
+
+const I9_FIELDS = [
+  "dateOfBirth",
+  "citizenship",
+  "workAuthorizationUntil",
+  "document",
+  "aNumber",
+  "i94Number",
+  "passportNumber",
+  "passportCountry",
+  "preparerUsed",
+  "preparerFirstName",
+  "preparerLastName",
+  "preparerAddress1",
+  "preparerAddress2",
+  "preparerCity",
+  "preparerState",
+  "preparerZip",
+  "preparerSignature",
+];
+
+const DEPOSIT_FIELDS = ["bankName", "routingNumber", "accountNumber", "accountType", "acknowledged"];
+const EMERGENCY_FIELDS = ["name", "relationship", "phone"];
+
+const FILING = new Set(["single", "married_joint", "head"]);
+const STEP2 = new Set(["none", "estimator", "worksheet", "two_jobs"]);
+const CITIZENSHIP = new Set(["citizen", "noncitizen_national", "permanent_resident", "authorized_alien"]);
+const DOCUMENTS = new Set(["none", "a_number", "i94", "passport"]);
+
+const REVEAL_FIELDS = {
+  ssn: { column: "ssn_ciphertext", label: "Social Security number", format: "ssn" },
+  dateOfBirth: { column: "dob_ciphertext", label: "Date of birth", format: "date" },
+  routingNumber: { column: "routing_ciphertext", label: "Routing number", format: "text" },
+  accountNumber: { column: "account_ciphertext", label: "Account number", format: "text" },
+  aNumber: { column: "a_number_ciphertext", label: "A-Number", format: "text" },
+  i94Number: { column: "i94_ciphertext", label: "I-94 number", format: "text" },
+  passportNumber: { column: "passport_ciphertext", label: "Foreign passport number", format: "text" },
+};
+
+const PACKET_SQL = `
+  SELECT p.*, a.full_name, a.phone AS application_phone, a.email AS application_email,
+         e.display_name AS employee_name
+  FROM new_hire_packets p
+  JOIN applications a ON a.id = p.application_id
+  LEFT JOIN employees e ON e.id = p.employee_id
+`;
+
+function fail(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  throw error;
+}
+
+function assertFields(object, allowed) {
+  for (const key of Object.keys(object)) {
+    if (!allowed.includes(key)) fail(400, `Unknown field: ${String(key).slice(0, 40)}`);
+  }
+}
+
+function plainObject(value, label) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail(400, `${label} could not be read.`);
+  return value;
+}
+
+function cleanText(value, label, max, { required = true } = {}) {
+  if (value == null || value === "") {
+    if (!required) return "";
+    fail(400, `${label} is required.`);
+  }
+  if (typeof value !== "string") fail(400, `${label} is invalid.`);
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (!cleaned) {
+    if (!required) return "";
+    fail(400, `${label} is required.`);
+  }
+  if (cleaned.length > max) fail(400, `${label} must be ${max} characters or fewer.`);
+  return cleaned;
+}
+
+function personName(value, label, max, { required = true } = {}) {
+  const cleaned = cleanText(value, label, max, { required });
+  if (!cleaned) return "";
+  if (!/^[A-Za-z][A-Za-z .'-]*$/.test(cleaned)) fail(400, `${label} is invalid.`);
+  return cleaned;
+}
+
+function flag(value, label) {
+  if (typeof value !== "boolean") fail(400, `${label} is invalid.`);
+  return value;
+}
+
+function normalizePhone(value, label) {
+  if (typeof value !== "string" || !value.trim()) fail(400, `${label} is required.`);
+  const digits = value.replace(/\D/g, "");
+  let national = digits;
+  if (national.length === 11 && national.startsWith("1")) national = national.slice(1);
+  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(national)) {
+    fail(400, `${label} must be a 10-digit US phone number.`);
+  }
+  return `(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}`;
+}
+
+function readState(value, label) {
+  const state = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (!STATES.includes(state)) fail(400, `Choose a state for ${label}.`);
+  return state;
+}
+
+function readZip(value, label) {
+  const zip = cleanText(value, label, 10);
+  if (!/^\d{5}(-\d{4})?$/.test(zip)) fail(400, `${label} must be a 5-digit ZIP code.`);
+  return zip;
+}
+
+function chicagoDate(now) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+function moneyToCents(value, label) {
+  if (value == null || value === "") return 0;
+  const text = typeof value === "number"
+    ? String(value)
+    : typeof value === "string"
+      ? value.replace(/[$,\s]/g, "")
+      : null;
+  if (text == null || !/^\d+(\.\d{1,2})?$/.test(text)) fail(400, `${label} must be dollars and cents.`);
+  const [dollars, fraction = ""] = text.split(".");
+  const cents = Number(dollars) * 100 + Number((fraction + "00").slice(0, 2));
+  if (!Number.isSafeInteger(cents) || cents > 100_000_000) fail(400, `${label} must be dollars and cents.`);
+  return cents;
+}
+
+function wholeCount(value, label) {
+  if (value == null || value === "") return 0;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 15) {
+    fail(400, `${label} must be a whole number from 0 to 15.`);
+  }
+  return value;
+}
+
+function normalizeSsn(value) {
+  if (typeof value !== "string") fail(400, "Enter a 9-digit Social Security number.");
+  const digits = value.replace(/\D/g, "");
+  if (!/^\d{9}$/.test(digits)) fail(400, "Enter a 9-digit Social Security number.");
+  const area = digits.slice(0, 3);
+  const group = digits.slice(3, 5);
+  const serial = digits.slice(5);
+  if (area === "000" || area === "666" || area.startsWith("9") || group === "00" || serial === "0000") {
+    fail(400, "Enter a valid Social Security number.");
+  }
+  return digits;
+}
+
+function normalizeRouting(value) {
+  if (typeof value !== "string") fail(400, "Enter a 9-digit routing number.");
+  const digits = value.replace(/\D/g, "");
+  if (!/^\d{9}$/.test(digits) || !routingChecksumOk(digits)) fail(400, "Enter a valid 9-digit routing number.");
+  return digits;
+}
+
+function normalizeAccount(value) {
+  if (typeof value !== "string") fail(400, "Account number is required.");
+  const digits = value.replace(/[\s-]/g, "");
+  if (!/^\d{4,17}$/.test(digits)) fail(400, "Account number must be 4 to 17 digits.");
+  return digits;
+}
+
+function normalizeANumber(value) {
+  if (typeof value !== "string") fail(400, "Enter the A-Number.");
+  const cleaned = value.replace(/[\s-]/g, "");
+  const digits = cleaned.replace(/^[Aa]/, "");
+  if (!/^\d{7,9}$/.test(digits) || /^0+$/.test(digits)) fail(400, "Enter the A-Number.");
+  return `A${digits}`;
+}
+
+function normalizeI94(value) {
+  if (typeof value !== "string") fail(400, "Enter the I-94 admission number.");
+  const cleaned = value.replace(/[\s-]/g, "").toUpperCase();
+  if (!/^[A-Z0-9]{11}$/.test(cleaned)) fail(400, "Enter the I-94 admission number.");
+  return cleaned;
+}
+
+function normalizePassport(value) {
+  if (typeof value !== "string") fail(400, "Enter the foreign passport number.");
+  const cleaned = value.replace(/[\s-]/g, "").toUpperCase();
+  if (!/^[A-Z0-9]{6,12}$/.test(cleaned)) fail(400, "Enter the foreign passport number.");
+  return cleaned;
+}
+
+function optionalBlank(value, label, max, pattern) {
+  const cleaned = cleanText(value ?? "", label, max, { required: false });
+  if (cleaned && pattern && !pattern.test(cleaned)) fail(400, `${label} is invalid.`);
+  return cleaned;
+}
+
+function readW4(body) {
+  const w4 = plainObject(body.w4, "Form W-4");
+  assertFields(w4, W4_FIELDS);
+  const exempt = flag(w4.exempt, "Exemption from withholding");
+  const filingStatus = w4.filingStatus == null || w4.filingStatus === "" ? "" : w4.filingStatus;
+  if (filingStatus !== "" && (typeof filingStatus !== "string" || !FILING.has(filingStatus))) {
+    fail(400, "Choose a filing status.");
+  }
+  const step2 = w4.step2 == null || w4.step2 === "" ? "" : w4.step2;
+  if (step2 !== "" && (typeof step2 !== "string" || !STEP2.has(step2))) fail(400, "Choose one option for Step 2.");
+  const claimDependents = flag(w4.claimDependents, "Step 3");
+  const qualifyingChildren = wholeCount(w4.qualifyingChildren, "Qualifying children");
+  const otherDependents = wholeCount(w4.otherDependents, "Other dependents");
+  const otherCredits = moneyToCents(w4.otherCredits, "Other credits");
+  const otherIncome = moneyToCents(w4.otherIncome, "Other income");
+  const deductions = moneyToCents(w4.deductions, "Deductions");
+  const extraWithholding = moneyToCents(w4.extraWithholding, "Extra withholding");
+
+  if (exempt) {
+    const blank = filingStatus === ""
+      && (step2 === "" || step2 === "none")
+      && claimDependents === false
+      && qualifyingChildren === 0
+      && otherDependents === 0
+      && otherCredits === 0
+      && otherIncome === 0
+      && deductions === 0
+      && extraWithholding === 0;
+    if (!blank) fail(400, "Exemption from withholding leaves Steps 2, 3, and 4 blank.");
+    return {
+      exempt: true,
+      filingStatus: "",
+      step2: "none",
+      claimDependents: false,
+      qualifyingChildren: 0,
+      otherDependents: 0,
+      otherCredits: 0,
+      step3Total: 0,
+      otherIncome: 0,
+      deductions: 0,
+      extraWithholding: 0,
+    };
+  }
+
+  if (!FILING.has(filingStatus)) fail(400, "Choose a filing status.");
+  if (!STEP2.has(step2)) fail(400, "Choose one option for Step 2.");
+  if (!claimDependents && (qualifyingChildren || otherDependents || otherCredits)) {
+    fail(400, "Step 3 amounts must be zero when you are not claiming Step 3.");
+  }
+  const step3Total = claimDependents
+    ? qualifyingChildren * CHILD_CREDIT_CENTS + otherDependents * OTHER_DEPENDENT_CENTS + otherCredits
+    : 0;
+  return {
+    exempt: false,
+    filingStatus,
+    step2,
+    claimDependents,
+    qualifyingChildren,
+    otherDependents,
+    otherCredits,
+    step3Total,
+    otherIncome,
+    deductions,
+    extraWithholding,
+  };
+}
+
+function readI9(body, now) {
+  const i9 = plainObject(body.i9, "Form I-9");
+  assertFields(i9, I9_FIELDS);
+  if (!isValidISODate(i9.dateOfBirth)) fail(400, "Date of birth is not a real date.");
+  const today = chicagoDate(now);
+  if (i9.dateOfBirth < "1920-01-01") fail(400, "Date of birth is not a real date.");
+  if (i9.dateOfBirth > today) fail(400, "Date of birth cannot be in the future.");
+  if (typeof i9.citizenship !== "string" || !CITIZENSHIP.has(i9.citizenship)) {
+    fail(400, "Choose a citizenship or immigration status.");
+  }
+  const until = i9.workAuthorizationUntil == null ? "" : i9.workAuthorizationUntil;
+  if (until !== "") {
+    if (!isValidISODate(until) || until < "1990-01-01" || until > "2100-12-31") {
+      fail(400, "Work authorization date is not a real date.");
+    }
+  }
+  const document = i9.document == null || i9.document === "" ? "none" : i9.document;
+  if (typeof document !== "string" || !DOCUMENTS.has(document)) {
+    fail(400, "Choose the work-authorization number from Section 1.");
+  }
+  const aNumber = optionalBlank(i9.aNumber, "A-Number", 12);
+  const i94Number = optionalBlank(i9.i94Number, "I-94 number", 14);
+  const passportNumber = optionalBlank(i9.passportNumber, "Foreign passport number", 14);
+  const passportCountry = personName(i9.passportCountry ?? "", "Passport country", 56, { required: false });
+
+  let storedA = "";
+  let storedI94 = "";
+  let storedPassport = "";
+  let storedCountry = "";
+  let storedUntil = "";
+
+  if (i9.citizenship === "citizen" || i9.citizenship === "noncitizen_national") {
+    if (document !== "none" || aNumber || i94Number || passportNumber || passportCountry || until) {
+      fail(400, "That ID number does not belong with the status you chose.");
+    }
+  } else if (i9.citizenship === "permanent_resident") {
+    if (document !== "a_number" || i94Number || passportNumber || passportCountry || until) {
+      fail(400, "A lawful permanent resident enters a USCIS A-Number.");
+    }
+    storedA = normalizeANumber(aNumber);
+  } else {
+    storedUntil = until;
+    if (document === "a_number") {
+      if (i94Number || passportNumber || passportCountry) fail(400, "Enter one number for the noncitizen authorized to work.");
+      storedA = normalizeANumber(aNumber);
+    } else if (document === "i94") {
+      if (aNumber || passportNumber || passportCountry) fail(400, "Enter one number for the noncitizen authorized to work.");
+      storedI94 = normalizeI94(i94Number);
+    } else if (document === "passport") {
+      if (aNumber || i94Number) fail(400, "Enter one number for the noncitizen authorized to work.");
+      storedPassport = normalizePassport(passportNumber);
+      storedCountry = personName(i9.passportCountry, "Passport country", 56);
+    } else {
+      fail(400, "Enter one number for the noncitizen authorized to work: A-Number, I-94, or foreign passport.");
+    }
+  }
+
+  const preparerUsed = flag(i9.preparerUsed, "Preparer or translator");
+  const preparer = {
+    used: preparerUsed,
+    firstName: "",
+    lastName: "",
+    address1: "",
+    address2: "",
+    city: "",
+    state: "",
+    zip: "",
+    signature: "",
+  };
+  if (!preparerUsed) {
+    const leftover = [
+      i9.preparerFirstName,
+      i9.preparerLastName,
+      i9.preparerAddress1,
+      i9.preparerAddress2,
+      i9.preparerCity,
+      i9.preparerState,
+      i9.preparerZip,
+      i9.preparerSignature,
+    ].some((item) => typeof item === "string" && item.trim());
+    if (leftover) fail(400, "Preparer details are only used when someone helped you.");
+  } else {
+    preparer.firstName = personName(i9.preparerFirstName, "Preparer first name", 40);
+    preparer.lastName = personName(i9.preparerLastName, "Preparer last name", 40);
+    preparer.address1 = cleanText(i9.preparerAddress1, "Preparer street", 80);
+    preparer.address2 = optionalBlank(i9.preparerAddress2, "Preparer apartment", 40);
+    preparer.city = personName(i9.preparerCity, "Preparer city", 60);
+    preparer.state = readState(i9.preparerState, "the preparer");
+    preparer.zip = readZip(i9.preparerZip, "Preparer ZIP code");
+    preparer.signature = cleanText(i9.preparerSignature, "Preparer signature", 80);
+    if (!/[A-Za-z]/.test(preparer.signature)) fail(400, "Preparer signature is invalid.");
+    if (!preparer.signature.toLowerCase().includes(preparer.lastName.toLowerCase())) {
+      fail(400, "The preparer signature must include the preparer's last name.");
+    }
+  }
+
+  return {
+    dateOfBirth: i9.dateOfBirth,
+    citizenship: i9.citizenship,
+    workAuthorizationUntil: storedUntil,
+    document: i9.citizenship === "authorized_alien" || i9.citizenship === "permanent_resident" ? document : "none",
+    aNumber: storedA,
+    i94Number: storedI94,
+    passportNumber: storedPassport,
+    passportCountry: storedCountry,
+    preparer,
+  };
+}
+
+export function readPacket(packet, application, now = new Date()) {
+  if (packet == null) fail(400, "New-hire paperwork is required.");
+  const body = plainObject(packet, "New-hire paperwork");
+  assertFields(body, PACKET_FIELDS);
+  const firstName = personName(body.firstName, "First name", 40);
+  const middleInitial = optionalBlank(body.middleInitial, "Middle initial", 1, /^[A-Za-z]$/);
+  const lastName = personName(body.lastName, "Last name", 40);
+  const otherLastNames = personName(body.otherLastNames ?? "", "Other last names", 80, { required: false });
+  const legalName = [firstName, middleInitial, lastName].filter(Boolean).join(" ");
+  if (!application || legalName.toLowerCase() !== String(application.fullName || "").toLowerCase()) {
+    fail(400, "The application name must match the legal name.");
+  }
+  const address1 = cleanText(body.address1, "Street address", 80);
+  const address2 = optionalBlank(body.address2, "Apartment", 40);
+  const city = personName(body.city, "City", 60);
+  const state = readState(body.state, "the mailing address");
+  if (city.toLowerCase() !== String(application.city || "").toLowerCase()) {
+    fail(400, "City on the tax form must match the application.");
+  }
+  if (state !== application.state) fail(400, "State on the tax form must match the application.");
+  const zip = readZip(body.zip, "ZIP code");
+  const ssn = normalizeSsn(body.ssn);
+  const w4 = readW4(body);
+  const i9 = readI9(body, now);
+  const deposit = plainObject(body.directDeposit, "Direct deposit");
+  assertFields(deposit, DEPOSIT_FIELDS);
+  const bankName = cleanText(deposit.bankName, "Bank name", 80);
+  if (!/^[A-Za-z0-9][A-Za-z0-9 .,&'-]*$/.test(bankName)) fail(400, "Bank name is invalid.");
+  const routingNumber = normalizeRouting(deposit.routingNumber);
+  const accountNumber = normalizeAccount(deposit.accountNumber);
+  if (deposit.accountType !== "checking" && deposit.accountType !== "savings") {
+    fail(400, "Choose checking or savings.");
+  }
+  if (deposit.acknowledged !== true) fail(400, "Check the direct-deposit placeholder.");
+  const emergency = plainObject(body.emergency, "Emergency contact");
+  assertFields(emergency, EMERGENCY_FIELDS);
+  const emergencyName = personName(emergency.name, "Emergency contact name", 80);
+  const emergencyRelationship = cleanText(emergency.relationship, "Emergency contact relationship", 40);
+  const emergencyPhone = normalizePhone(emergency.phone, "Emergency contact phone");
+  const signature = cleanText(body.signature, "Signature", 80);
+  if (!/[A-Za-z]/.test(signature)) fail(400, "Type your name as your signature.");
+  if (!signature.toLowerCase().includes(lastName.toLowerCase())) {
+    fail(400, "The signature must include your legal last name.");
+  }
+  if (body.packetAcknowledged !== true) fail(400, "Check the acknowledgement placeholder.");
+
+  return {
+    signedAt: now.toISOString(),
+    signature,
+    firstName,
+    middleInitial: middleInitial.toUpperCase(),
+    lastName,
+    otherLastNames,
+    address1,
+    address2,
+    city,
+    state,
+    zip,
+    ssn,
+    w4,
+    i9,
+    bankName,
+    routingNumber,
+    accountNumber,
+    accountType: deposit.accountType,
+    emergencyName,
+    emergencyRelationship,
+    emergencyPhone,
+  };
+}
+
+function encryptOrNull(value) {
+  return value ? encryptString(value) : null;
+}
+
+export function insertPacket(db, applicationId, packet) {
+  db.prepare(
+    `INSERT INTO new_hire_packets (
+       id, application_id, employee_id, created_at, signed_at, signature_name,
+       first_name, middle_initial, last_name, other_last_names,
+       address1, address2, postal_city, postal_state, postal_zip,
+       ssn_ciphertext, dob_ciphertext,
+       filing_status, w4_exempt, step2, step3_children, step3_other_dependents,
+       step3_other_credits_cents, step3_total_cents, step4a_cents, step4b_cents, step4c_cents,
+       citizenship, work_auth_until, i9_document,
+       a_number_ciphertext, i94_ciphertext, passport_ciphertext, passport_country,
+       preparer_used, preparer_first_name, preparer_last_name, preparer_address1, preparer_address2,
+       preparer_city, preparer_state, preparer_zip, preparer_signature,
+       bank_name, routing_ciphertext, account_ciphertext, account_type, deposit_ack, packet_ack, ack_version,
+       emergency_name, emergency_relationship, emergency_phone, w4_revision, i9_revision
+     ) VALUES (
+       ?, ?, NULL, ?, ?, ?,
+       ?, ?, ?, ?,
+       ?, ?, ?, ?, ?,
+       ?, ?,
+       ?, ?, ?, ?, ?,
+       ?, ?, ?, ?, ?,
+       ?, ?, ?,
+       ?, ?, ?, ?,
+       ?, ?, ?, ?, ?,
+       ?, ?, ?, ?,
+       ?, ?, ?, ?, ?, ?, ?,
+       ?, ?, ?, ?, ?
+     )`,
+  ).run(
+    crypto.randomUUID(),
+    applicationId,
+    packet.signedAt,
+    packet.signedAt,
+    packet.signature,
+    packet.firstName,
+    packet.middleInitial,
+    packet.lastName,
+    packet.otherLastNames,
+    packet.address1,
+    packet.address2,
+    packet.city,
+    packet.state,
+    packet.zip,
+    encryptString(packet.ssn),
+    encryptString(packet.i9.dateOfBirth),
+    packet.w4.filingStatus,
+    packet.w4.exempt ? 1 : 0,
+    packet.w4.step2,
+    packet.w4.qualifyingChildren,
+    packet.w4.otherDependents,
+    packet.w4.otherCredits,
+    packet.w4.step3Total,
+    packet.w4.otherIncome,
+    packet.w4.deductions,
+    packet.w4.extraWithholding,
+    packet.i9.citizenship,
+    packet.i9.workAuthorizationUntil,
+    packet.i9.document,
+    encryptOrNull(packet.i9.aNumber),
+    encryptOrNull(packet.i9.i94Number),
+    encryptOrNull(packet.i9.passportNumber),
+    packet.i9.passportCountry,
+    packet.i9.preparer.used ? 1 : 0,
+    packet.i9.preparer.firstName,
+    packet.i9.preparer.lastName,
+    packet.i9.preparer.address1,
+    packet.i9.preparer.address2,
+    packet.i9.preparer.city,
+    packet.i9.preparer.state,
+    packet.i9.preparer.zip,
+    packet.i9.preparer.signature,
+    packet.bankName,
+    encryptString(packet.routingNumber),
+    encryptString(packet.accountNumber),
+    packet.accountType,
+    1,
+    1,
+    ACK_VERSION,
+    packet.emergencyName,
+    packet.emergencyRelationship,
+    packet.emergencyPhone,
+    W4_REVISION,
+    I9_REVISION,
+  );
+}
+
+function uuidOk(id) {
+  return typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
+}
+
+function loadPacket(db, applicationId) {
+  if (!uuidOk(applicationId)) return null;
+  return db.prepare(`${PACKET_SQL} WHERE p.application_id = ?`).get(applicationId) || null;
+}
+
+function logView(db, row, viewer, surface, extra, now) {
+  recordAdminAudit(db, {
+    actor: adminActor(viewer),
+    action: extra?.field ? "new_hire.reveal" : "new_hire.view",
+    targetType: "application",
+    targetId: row.application_id,
+    after: {
+      name: row.full_name,
+      where: surface,
+      ...(extra?.field ? { field: extra.field } : {}),
+    },
+    now,
+  });
+}
+
+function openSecret(payload) {
+  return payload ? decryptString(payload) : "";
+}
+
+function maskedPacket(row) {
+  const ssn = openSecret(row.ssn_ciphertext);
+  const routing = openSecret(row.routing_ciphertext);
+  const account = openSecret(row.account_ciphertext);
+  const aNumber = openSecret(row.a_number_ciphertext);
+  const i94 = openSecret(row.i94_ciphertext);
+  const passport = openSecret(row.passport_ciphertext);
+  openSecret(row.dob_ciphertext);
+  const legalName = [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(" ");
+  return {
+    applicationId: row.application_id,
+    employeeId: row.employee_id,
+    employeeName: row.employee_name || "",
+    signedAt: row.signed_at,
+    signedCentral: centralStamp(new Date(row.signed_at)),
+    signatureName: row.signature_name,
+    legalName,
+    otherLastNames: row.other_last_names,
+    address: {
+      line1: row.address1,
+      line2: row.address2,
+      city: row.postal_city,
+      state: row.postal_state,
+      zip: row.postal_zip,
+    },
+    phone: row.application_phone,
+    email: row.application_email,
+    w4: {
+      revision: row.w4_revision,
+      filingStatus: row.filing_status,
+      exempt: row.w4_exempt === 1,
+      step2: row.step2,
+      qualifyingChildren: row.step3_children,
+      otherDependents: row.step3_other_dependents,
+      otherCreditsCents: row.step3_other_credits_cents,
+      step3TotalCents: row.step3_total_cents,
+      otherIncomeCents: row.step4a_cents,
+      deductionsCents: row.step4b_cents,
+      extraWithholdingCents: row.step4c_cents,
+      ssnMasked: maskSsn(ssn),
+    },
+    i9: {
+      revision: row.i9_revision,
+      section: 1,
+      dateOfBirthMasked: MASKED_DATE,
+      citizenship: row.citizenship,
+      workAuthorizationUntil: row.work_auth_until,
+      document: row.i9_document,
+      aNumberMasked: aNumber ? maskTail(aNumber) : "",
+      i94Masked: i94 ? maskTail(i94) : "",
+      passportMasked: passport ? maskTail(passport) : "",
+      passportCountry: row.passport_country,
+      preparerUsed: row.preparer_used === 1,
+      preparerName: [row.preparer_first_name, row.preparer_last_name].filter(Boolean).join(" "),
+      preparerAddress: [row.preparer_address1, row.preparer_address2, row.preparer_city, row.preparer_state, row.preparer_zip]
+        .filter(Boolean)
+        .join(", "),
+      preparerSignature: row.preparer_signature,
+    },
+    directDeposit: {
+      bankName: row.bank_name,
+      accountType: row.account_type,
+      routingMasked: maskTail(routing),
+      accountMasked: maskTail(account),
+      acknowledged: row.deposit_ack === 1,
+    },
+    emergency: {
+      name: row.emergency_name,
+      relationship: row.emergency_relationship,
+      phone: row.emergency_phone,
+    },
+    acknowledgements: {
+      version: row.ack_version,
+      depositPlaceholder: row.deposit_ack === 1,
+      packetPlaceholder: row.packet_ack === 1,
+    },
+    section2Collected: false,
+    texasStateWithholding: false,
+  };
+}
+
+export function viewPacket(db, applicationId, viewer, surface = "Applicant record", now = new Date()) {
+  const row = loadPacket(db, applicationId);
+  if (!row) fail(404, "No new-hire packet was submitted.");
+  logView(db, row, viewer, surface, null, now);
+  return maskedPacket(row);
+}
+
+function presentRevealed(spec, plaintext) {
+  if (spec.format === "ssn") return formatSsn(plaintext);
+  if (spec.format === "date") return plaintext;
+  return plaintext;
+}
+
+export function revealField(db, applicationId, viewer, field, surface = "Applicant record", now = new Date()) {
+  const spec = REVEAL_FIELDS[field];
+  if (!spec) fail(400, "Choose a number to show.");
+  const row = loadPacket(db, applicationId);
+  if (!row) fail(404, "No new-hire packet was submitted.");
+  if (!row[spec.column]) fail(404, "That number is not on this packet.");
+  logView(db, row, viewer, surface, { field: spec.label }, now);
+  return {
+    field,
+    label: spec.label,
+    value: presentRevealed(spec, decryptString(row[spec.column])),
+  };
+}
+
+export function revealWorkerField(db, employeeId, viewer, field, now = new Date()) {
+  if (!uuidOk(employeeId)) fail(404, "No new-hire packet was submitted.");
+  const link = db.prepare("SELECT application_id FROM new_hire_packets WHERE employee_id = ?").get(employeeId);
+  if (!link) fail(404, "No new-hire packet was submitted.");
+  return revealField(db, link.application_id, viewer, field, "Worker record", now);
+}
+
+export function attachPacket(db, applicationId, viewer, employeeId, now = new Date()) {
+  const row = loadPacket(db, applicationId);
+  if (!row) fail(404, "No new-hire packet was submitted.");
+  if (!uuidOk(employeeId)) fail(400, "Choose a worker.");
+  const worker = db.prepare("SELECT id, display_name, role, active FROM employees WHERE id = ?").get(employeeId);
+  if (!worker || worker.role !== "employee" || worker.active !== 1) fail(400, "Choose a worker.");
+  const other = db
+    .prepare("SELECT application_id FROM new_hire_packets WHERE employee_id = ? AND application_id != ?")
+    .get(employeeId, row.application_id);
+  if (other) fail(400, "That worker already has a new-hire packet.");
+  if (row.employee_id !== employeeId) {
+    db.prepare("UPDATE new_hire_packets SET employee_id = ? WHERE application_id = ?").run(employeeId, row.application_id);
+    recordAdminAudit(db, {
+      actor: adminActor(viewer),
+      action: "new_hire.attach",
+      targetType: "application",
+      targetId: row.application_id,
+      before: { name: row.full_name, worker: row.employee_name || "" },
+      after: { name: row.full_name, worker: worker.display_name },
+      now,
+    });
+  }
+  return { employeeId: worker.id, employeeName: worker.display_name };
+}
+
+export function listWorkers(db) {
+  const rows = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.username,
+              CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS has_packet
+       FROM employees e
+       LEFT JOIN new_hire_packets p ON p.employee_id = e.id
+       WHERE e.role = 'employee' AND e.active = 1
+       ORDER BY e.display_name COLLATE NOCASE, e.id`,
+    )
+    .all();
+  return {
+    workers: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      username: row.username,
+      hasPacket: row.has_packet === 1,
+    })),
+  };
+}
+
+export function viewWorker(db, employeeId, viewer, now = new Date()) {
+  if (!uuidOk(employeeId)) fail(404, "Worker not found.");
+  const worker = db
+    .prepare("SELECT id, display_name AS name, username, role FROM employees WHERE id = ?")
+    .get(employeeId);
+  if (!worker || worker.role !== "employee") fail(404, "Worker not found.");
+  const row = db.prepare(`${PACKET_SQL} WHERE p.employee_id = ?`).get(employeeId);
+  return {
+    worker: { id: worker.id, name: worker.name, username: worker.username },
+    packet: row ? viewPacket(db, row.application_id, viewer, "Worker record", now) : null,
+  };
+}
+
+export function applicationHasPacket(db, applicationId) {
+  const row = db.prepare("SELECT 1 AS ok FROM new_hire_packets WHERE application_id = ?").get(applicationId);
+  return Boolean(row);
+}

@@ -30,6 +30,7 @@ import {
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
+import { attachPacket, listWorkers, revealField, revealWorkerField, viewPacket, viewWorker } from "./new-hire.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -462,6 +463,54 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/applicants/:id/packet", requireAdmin, (req, res, next) => {
+    try {
+      res.json(viewPacket(db, req.params.id, req.employee, "Applicant record"));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/applicants/:id/packet/reveal", requireAdmin, (req, res, next) => {
+    try {
+      res.json(revealField(db, req.params.id, req.employee, req.body?.field, "Applicant record"));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/applicants/:id/packet/worker", requireAdmin, (req, res, next) => {
+    try {
+      res.json(attachPacket(db, req.params.id, req.employee, req.body?.employeeId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
+    try {
+      res.json(listWorkers(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/workers/:id/packet", requireAdmin, (req, res, next) => {
+    try {
+      res.json(viewWorker(db, req.params.id, req.employee));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/workers/:id/packet/reveal", requireAdmin, (req, res, next) => {
+    try {
+      res.json(revealWorkerField(db, req.params.id, req.employee, req.body?.field));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
   });
@@ -478,6 +527,11 @@ export function createApp(db, options = {}) {
   app.get("/admin/applicants", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "applicants.html"));
+  });
+
+  app.get("/admin/workers/:id", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "workers.html"));
   });
 
   // The session token lives in sessionStorage, so a normal navigation cannot
@@ -511,6 +565,9 @@ export function createApp(db, options = {}) {
     }
     if (error?.status === 413) {
       return res.status(413).json({ error: "Request is too large." });
+    }
+    if (error?.status === 503) {
+      return res.status(503).json({ error: error.message });
     }
     if (error?.status && error.status >= 400 && error.status < 500) {
       if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));

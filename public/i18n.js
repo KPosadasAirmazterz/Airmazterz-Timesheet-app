@@ -397,6 +397,12 @@ const spanish = {
   "All projects": "Todos los proyectos",
   "Could not download the CSV.": "No se pudo descargar el CSV.",
   "Downloaded invoice CSV": "Descargó el CSV de la factura",
+  "New-hire packet": "Documentos de nuevo ingreso",
+  "Viewed new-hire packet": "Vio los documentos de nuevo ingreso",
+  "Showed a hidden number": "Mostró un número oculto",
+  "Attached new-hire packet": "Adjuntó los documentos de nuevo ingreso",
+  "Sent new-hire packet": "Envió los documentos de nuevo ingreso",
+  "Where": "Dónde",
 };
 
 export const es = spanish;

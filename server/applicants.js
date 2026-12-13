@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
-import { clientKeyFromRequest } from "./auth.js";
 import { centralStamp } from "./audit.js";
+import { clientKeyFromRequest } from "./auth.js";
+import { applicationHasPacket, insertPacket, readPacket } from "./new-hire.js";
 import { isValidISODate } from "./time.js";
 
-/** Public applications. No login is created, and no SSN, date of birth, or bank data is stored. */
+/** Public applications. No login is created. The application row has no SSN or bank number; those live only in the encrypted new-hire packet. */
 
 export const APPLY_LIMIT = 8;
 export const APPLY_WINDOW_MS = 15 * 60 * 1000;
@@ -317,13 +318,43 @@ export function receiveApplication(db, req, body, now = new Date()) {
       },
     };
   }
-  const saved = saveApplication(db, body, now);
+  let applicationBody = body;
+  let packetInput;
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    applicationBody = { ...body };
+    packetInput = applicationBody.packet;
+    delete applicationBody.packet;
+  }
+  const persist = db.transaction(() => {
+    const row = saveApplication(db, applicationBody, now);
+    const stored = db.prepare("SELECT full_name, city, state FROM applications WHERE id = ?").get(row.id);
+    const packet = readPacket(
+      packetInput,
+      { fullName: stored.full_name, city: stored.city, state: stored.state },
+      now,
+    );
+    insertPacket(db, row.id, packet);
+    return row;
+  });
+  let saved;
+  try {
+    saved = persist();
+  } catch (error) {
+    if (error?.status === 503) {
+      const wrapped = new Error("We cannot accept this paperwork right now. Please call the office.");
+      wrapped.status = 503;
+      throw wrapped;
+    }
+    throw error;
+  }
   return {
     status: 201,
     body: {
       ok: true,
       id: saved.id,
-      message: "Thanks. We received your application. You can close this page.",
+      signedAt: now.toISOString(),
+      signedCentral: centralStamp(now),
+      message: "Thanks. We received your application and new-hire paperwork. You can close this page.",
     },
   };
 }
@@ -337,6 +368,7 @@ function listItem(row) {
     phone: row.phone,
     submittedAt: row.created_at,
     submittedCentral: centralStamp(new Date(row.created_at)),
+    hasPacket: row.has_packet === 1,
   };
 }
 
@@ -344,9 +376,11 @@ export function listApplicants(db, limit = 200) {
   const capped = Math.min(Math.max(Number(limit) || 200, 1), 500);
   const rows = db
     .prepare(
-      `SELECT id, created_at, position, position_other, years_experience, full_name, phone
-       FROM applications
-       ORDER BY created_at DESC, id DESC
+      `SELECT a.id, a.created_at, a.position, a.position_other, a.years_experience, a.full_name, a.phone,
+              CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS has_packet
+       FROM applications a
+       LEFT JOIN new_hire_packets p ON p.application_id = a.id
+       ORDER BY a.created_at DESC, a.id DESC
        LIMIT ?`,
     )
     .all(capped);
@@ -388,5 +422,5 @@ export function getApplicant(db, id) {
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) fail(404, "Applicant not found.");
   const row = db.prepare("SELECT * FROM applications WHERE id = ?").get(id);
   if (!row) fail(404, "Applicant not found.");
-  return detail(row);
+  return { ...detail(row), hasPacket: applicationHasPacket(db, row.id) };
 }

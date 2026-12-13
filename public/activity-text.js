@@ -23,6 +23,9 @@ const ACTION_LABELS = {
   "api_key.create": "Created API key",
   "api_key.revoke": "Revoked API key",
   "invoice.csv": "Downloaded invoice CSV",
+  "new_hire.view": "Viewed new-hire packet",
+  "new_hire.reveal": "Showed a hidden number",
+  "new_hire.attach": "Attached new-hire packet",
 };
 
 const FIELD_LABELS = {
@@ -47,6 +50,9 @@ const FIELD_LABELS = {
   approvedBy: "Approved by",
   label: "Label",
   status: "Status",
+  where: "Where",
+  field: "Field",
+  worker: "Worker",
 };
 
 const FIELD_ORDER = [
@@ -71,6 +77,9 @@ const FIELD_ORDER = [
   "approvedBy",
   "label",
   "status",
+  "where",
+  "field",
+  "worker",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);
@@ -82,7 +91,13 @@ function normalizedKey(key) {
 export function isSecretKey(key) {
   const flat = normalizedKey(key);
   if (flat === "pin" || flat === "password" || flat === "token" || flat === "secret" || flat === "hash") return true;
-  return flat.includes("password") || flat.includes("token") || flat.endsWith("hash") || flat.endsWith("pin");
+  if (flat.includes("password") || flat.includes("token") || flat.endsWith("hash") || flat.endsWith("pin")) return true;
+  if (flat.includes("ssn") || flat.includes("socialsecurity")) return true;
+  if (flat.includes("accountnumber") || flat.includes("routingnumber") || flat === "routing") return true;
+  if (flat === "dob" || flat.includes("dateofbirth") || flat.includes("birthdate")) return true;
+  if (flat.includes("passport") || flat.includes("anumber") || flat === "i94" || flat.includes("i94number")) return true;
+  if (flat.includes("ciphertext")) return true;
+  return false;
 }
 
 export function isSecretValue(value) {
