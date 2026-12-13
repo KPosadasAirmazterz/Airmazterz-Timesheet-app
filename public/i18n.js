@@ -124,6 +124,7 @@ const spanish = {
   "Fix hours": "Corregir horas",
   "Why this time changed": "Por qué cambió esta hora",
   "{hours} h": "{hours} h",
+  "Overtime {hours} h": "Tiempo extra {hours} h",
   "In: {place}": "Entrada: {place}",
   "Out: {place}": "Salida: {place}",
   "No location{reason}": "Sin ubicación{reason}",
