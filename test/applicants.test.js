@@ -24,7 +24,11 @@ const baseApplication = {
   email: "Mock.Applicant@Example.com",
   city: "Dallas",
   state: "tx",
+  address1: "123 Fake Street",
+  address2: "",
+  zip: "75201",
   availabilityStart: "2026-12-15",
+  emergency: { name: "Pat Example", relationship: "Sibling", phone: "214-555-0198" },
   workHistory: [
     { company: "Fake Metal Co", role: "Welder", dates: "2022-2024", duties: "Shop welding" },
   ],
@@ -37,63 +41,6 @@ const baseApplication = {
 
 function sample(overrides = {}) {
   return { ...structuredClone(baseApplication), ...overrides };
-}
-
-function validPacket(overrides = {}) {
-  return {
-    firstName: "Mock",
-    middleInitial: "",
-    lastName: "Applicant",
-    otherLastNames: "",
-    address1: "123 Fake Street",
-    address2: "",
-    city: "Dallas",
-    state: "TX",
-    zip: "75201",
-    ssn: "123-45-6789",
-    w4: {
-      exempt: false,
-      filingStatus: "single",
-      step2: "none",
-      claimDependents: false,
-      qualifyingChildren: 0,
-      otherDependents: 0,
-      otherCredits: "0",
-      otherIncome: "0",
-      deductions: "0",
-      extraWithholding: "0",
-    },
-    i9: {
-      dateOfBirth: "1990-04-02",
-      citizenship: "citizen",
-      workAuthorizationUntil: "",
-      document: "none",
-      aNumber: "",
-      i94Number: "",
-      passportNumber: "",
-      passportCountry: "",
-      preparerUsed: false,
-      preparerFirstName: "",
-      preparerLastName: "",
-      preparerAddress1: "",
-      preparerAddress2: "",
-      preparerCity: "",
-      preparerState: "",
-      preparerZip: "",
-      preparerSignature: "",
-    },
-    directDeposit: {
-      bankName: "Fake Bank",
-      routingNumber: "111000025",
-      accountNumber: "9876543210",
-      accountType: "checking",
-      acknowledged: true,
-    },
-    emergency: { name: "Pat Example", relationship: "Sibling", phone: "214-555-0198" },
-    signature: "Mock Applicant",
-    packetAcknowledged: true,
-    ...overrides,
-  };
 }
 
 async function start() {
@@ -266,13 +213,12 @@ test("submit is public, the list is admin-only, and no login is created", async 
     assert.match(applyPage.text, /Heavy Equipment Operator/);
     assert.match(applyPage.text, /src="\/apply\.js"/);
     assert.doesNotMatch(applyPage.text, /src="\/app\.js"/);
-    assert.match(applyPage.text, /name="ssn"/);
-    assert.match(applyPage.text, /name="routingNumber"/);
-    assert.match(applyPage.text, /name="accountNumber"/);
-    assert.match(applyPage.text, /Texas does not have a state/);
-    assert.match(applyPage.text, /Section 2/);
+    assert.doesNotMatch(applyPage.text, /name="ssn"/);
+    assert.doesNotMatch(applyPage.text, /name="routingNumber"/);
+    assert.doesNotMatch(applyPage.text, /name="accountNumber"/);
+    assert.match(applyPage.text, /Emergency contact/);
     assert.doesNotMatch(applyPage.text, /type="file"/);
-    assert.equal((applyPage.text.match(/type="date"/g) || []).length, 3);
+    assert.equal((applyPage.text.match(/type="date"/g) || []).length, 1);
 
     const shell = await request(base, "/admin/applicants");
     assert.equal(shell.response.status, 200);
@@ -322,7 +268,7 @@ test("submit is public, the list is admin-only, and no login is created", async 
     const submitted = await request(base, "/api/apply", {
       method: "POST",
       ip: "203.0.113.21",
-      body: { ...sample(), packet: validPacket() },
+      body: sample(),
     });
     assert.equal(submitted.response.status, 201);
     assert.equal(submitted.data.ok, true);

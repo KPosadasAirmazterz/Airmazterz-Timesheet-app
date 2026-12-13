@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { centralStamp } from "./audit.js";
 import { clientKeyFromRequest } from "./auth.js";
-import { applicationHasPacket, insertPacket, readPacket } from "./new-hire.js";
+import { applicationHasPacket } from "./new-hire.js";
 import { isValidISODate } from "./time.js";
 
 /** Public applications. No login is created. The application row has no SSN or bank number; those live only in the encrypted new-hire packet. */
@@ -49,14 +49,19 @@ const TOP_FIELDS = [
   "email",
   "city",
   "state",
+  "address1",
+  "address2",
+  "zip",
   "availabilityStart",
   "workHistory",
   "references",
+  "emergency",
   "consent",
 ];
 
 const HISTORY_FIELDS = ["company", "role", "dates", "duties"];
 const REFERENCE_FIELDS = ["name", "phone", "relationship", "company"];
+const EMERGENCY_FIELDS = ["name", "relationship", "phone"];
 
 const BLOCKED_KEYS = new Set([
   "ssn",
@@ -198,6 +203,16 @@ function readHistory(body) {
   });
 }
 
+function readEmergency(body) {
+  const row = plainObject(body.emergency, "Emergency contact");
+  assertFields(row, EMERGENCY_FIELDS);
+  return {
+    name: cleanText(row.name, "Emergency contact name", 80),
+    relationship: cleanText(row.relationship, "Emergency contact relationship", 40),
+    phone: normalizePhone(row.phone, "Emergency contact phone"),
+  };
+}
+
 function readReferences(body) {
   if (!Array.isArray(body.references) || body.references.length < 2 || body.references.length > 3) {
     fail(400, "Provide two or three references.");
@@ -260,8 +275,13 @@ export function saveApplication(db, body, now = new Date()) {
   if (!isValidISODate(body.availabilityStart)) fail(400, "Availability start date is not a real date.");
   const year = Number(String(body.availabilityStart).slice(0, 4));
   if (year < 2020 || year > 2100) fail(400, "Availability start date is not a real date.");
+  const address1 = cleanText(body.address1, "Street address", 80);
+  const address2 = cleanText(body.address2 ?? "", "Apartment", 40, { required: false });
+  const zip = cleanText(body.zip, "ZIP code", 10);
+  if (!/^\d{5}(-\d{4})?$/.test(zip)) fail(400, "ZIP code must be a 5-digit ZIP code.");
   const workHistory = readHistory(body);
   const references = readReferences(body);
+  const emergency = readEmergency(body);
   if (body.consent !== true) fail(400, "Confirm that the information is accurate.");
 
   const id = crypto.randomUUID();
@@ -270,9 +290,9 @@ export function saveApplication(db, body, now = new Date()) {
     `INSERT INTO applications (
        id, created_at, position, position_other, years_experience, own_tools,
        drivers_license, certifications, willing_to_travel, preferred_language,
-       full_name, phone, email, city, state, availability_start,
-       work_history_json, references_json, consent
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+       full_name, phone, email, city, state, address1, address2, postal_zip, availability_start,
+       work_history_json, references_json, emergency_name, emergency_relationship, emergency_phone, consent
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
   ).run(
     id,
     createdAt,
@@ -289,9 +309,15 @@ export function saveApplication(db, body, now = new Date()) {
     email,
     city,
     state,
+    address1,
+    address2,
+    zip,
     body.availabilityStart,
     JSON.stringify(workHistory),
     JSON.stringify(references),
+    emergency.name,
+    emergency.relationship,
+    emergency.phone,
   );
 
   return { id, createdAt };
@@ -318,43 +344,13 @@ export function receiveApplication(db, req, body, now = new Date()) {
       },
     };
   }
-  let applicationBody = body;
-  let packetInput;
-  if (body && typeof body === "object" && !Array.isArray(body)) {
-    applicationBody = { ...body };
-    packetInput = applicationBody.packet;
-    delete applicationBody.packet;
-  }
-  const persist = db.transaction(() => {
-    const row = saveApplication(db, applicationBody, now);
-    const stored = db.prepare("SELECT full_name, city, state FROM applications WHERE id = ?").get(row.id);
-    const packet = readPacket(
-      packetInput,
-      { fullName: stored.full_name, city: stored.city, state: stored.state },
-      now,
-    );
-    insertPacket(db, row.id, packet);
-    return row;
-  });
-  let saved;
-  try {
-    saved = persist();
-  } catch (error) {
-    if (error?.status === 503) {
-      const wrapped = new Error("We cannot accept this paperwork right now. Please call the office.");
-      wrapped.status = 503;
-      throw wrapped;
-    }
-    throw error;
-  }
+  const saved = saveApplication(db, body, now);
   return {
     status: 201,
     body: {
       ok: true,
       id: saved.id,
-      signedAt: now.toISOString(),
-      signedCentral: centralStamp(now),
-      message: "Thanks. We received your application and new-hire paperwork. You can close this page.",
+      message: "Thanks. We received your application. You can close this page.",
     },
   };
 }
@@ -410,7 +406,15 @@ function detail(row) {
     email: row.email,
     city: row.city,
     state: row.state,
+    address1: row.address1,
+    address2: row.address2,
+    zip: row.postal_zip,
     cityState: `${row.city}, ${row.state}`,
+    emergency: {
+      name: row.emergency_name,
+      relationship: row.emergency_relationship,
+      phone: row.emergency_phone,
+    },
     availabilityStart: row.availability_start,
     workHistory: JSON.parse(row.work_history_json),
     references: JSON.parse(row.references_json),

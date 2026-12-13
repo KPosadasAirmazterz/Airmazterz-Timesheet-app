@@ -26,6 +26,7 @@ const ACTION_LABELS = {
   "new_hire.view": "Viewed new-hire packet",
   "new_hire.reveal": "Showed a hidden number",
   "new_hire.attach": "Attached new-hire packet",
+  "new_hire.send": "Sent new-hire packet",
 };
 
 const FIELD_LABELS = {
