@@ -30,6 +30,7 @@ import {
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
 } from "./dashboard.js";
+import { addWorkerNote, createRosterWorker, rosterPage, workerProfile } from "./roster.js";
 import {
   approveTimesheet,
   flagTimesheet,
@@ -409,6 +410,38 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/projects/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setProjectOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/roster", requireAdmin, (req, res, next) => {
+    try {
+      res.json(rosterPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/admin/employees",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await createRosterWorker(db, req.employee, req.body));
+    }),
+  );
+
+  app.get("/api/admin/employees/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(workerProfile(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/notes", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(addWorkerNote(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }

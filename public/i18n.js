@@ -148,6 +148,7 @@ const spanish = {
   "Admin": "Administración",
   "Airmazterz Admin": "Airmazterz — Administración",
   "Out now": "En obra",
+  "Roster": "Lista",
   "Companies": "Compañías",
   "Activity Log": "Actividad",
   "Password": "Contraseña",

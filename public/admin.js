@@ -198,7 +198,11 @@ export function renderAdminBoard(root, empty, payload, actions) {
     const section = document.createElement("section");
     section.className = "card";
     const heading = document.createElement("h2");
-    heading.textContent = employee.name;
+    const profile = document.createElement("a");
+    profile.className = "text-button";
+    profile.href = `/admin#worker=${encodeURIComponent(employee.id)}`;
+    profile.textContent = employee.name;
+    heading.append(profile);
     section.append(heading);
     const packetLink = document.createElement("a");
     packetLink.className = "ghost packet-link";
