@@ -3,6 +3,7 @@ import { t } from "./i18n.js";
 const ACTION_LABELS = {
   "company.create": "Created company",
   "company.update": "Edited company",
+  "company.attachment": "Uploaded file",
   "company.set_owner": "Changed owner",
   "company.portal": "Updated company login",
   "company.foreman_add": "Added foreman",
@@ -59,6 +60,7 @@ const FIELD_LABELS = {
   contentType: "Type",
   sizeBytes: "Size",
   uploadedBy: "Uploaded by",
+  attachmentId: "Attachment",
   documentId: "Document",
   projectName: "Project",
   foreman: "Foreman",
@@ -98,6 +100,7 @@ const FIELD_ORDER = [
   "contentType",
   "sizeBytes",
   "uploadedBy",
+  "attachmentId",
   "documentId",
   "projectName",
   "foreman",

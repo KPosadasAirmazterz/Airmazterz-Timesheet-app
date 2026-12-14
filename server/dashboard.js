@@ -1,5 +1,6 @@
 import { setWorkerAssignment } from "./accounts.js";
 import { setPayRate } from "./agent.js";
+import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
   assignProject,
@@ -253,6 +254,7 @@ export function companiesPage(db, { scope, viewerId }) {
     )
     .all();
 
+  const files = attachmentsByCompany(db);
   const foremenByCompany = activeForemenByCompany(db);
   const mine = scope === "mine";
   const companies = [];
@@ -276,6 +278,7 @@ export function companiesPage(db, { scope, viewerId }) {
       portalActive: company.portal_active === 1,
       foremen: foremenByCompany.get(company.id) || [],
       sites,
+      attachments: files.get(company.id) || [],
     });
   }
 
