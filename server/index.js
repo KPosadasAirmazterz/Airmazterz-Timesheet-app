@@ -13,6 +13,11 @@ const app = createApp(db, {
   trustProxy: process.env.TRUST_PROXY === "1",
   allowedOrigins,
   uploadDir: resolveUploadDir(dbPath),
+  webauthn: {
+    rpID: process.env.WEBAUTHN_RP_ID,
+    origins: process.env.WEBAUTHN_ORIGINS,
+    rpName: process.env.WEBAUTHN_RP_NAME,
+  },
 });
 
 const port = Number(process.env.PORT || 3000);

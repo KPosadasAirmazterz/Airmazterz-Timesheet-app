@@ -128,7 +128,9 @@ function migrate(db) {
       token_hash TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL,
       last_used_at TEXT,
-      revoked_at TEXT
+      revoked_at TEXT,
+      created_by TEXT REFERENCES employees(id),
+      revoked_by TEXT REFERENCES employees(id)
     );
 
     CREATE TABLE IF NOT EXISTS agent_audit (
@@ -227,10 +229,233 @@ function migrate(db) {
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
   ensureColumn(db, "employees", "company_id", "TEXT REFERENCES companies(id)");
+  ensureColumn(db, "employees", "assigned_project_id", "TEXT REFERENCES projects(id)");
+  ensureColumn(db, "employees", "assigned_foreman", "TEXT");
+  ensureColumn(db, "employees", "in_house_foreman", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "companies", "portal_username", "TEXT");
+  ensureColumn(db, "companies", "portal_pin_hash", "TEXT");
+  ensureColumn(db, "companies", "portal_active", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "companies", "bill_rate", "REAL");
+  ensureColumn(db, "projects", "bill_rate", "REAL");
+  ensureColumn(db, "timesheets", "approved_at", "TEXT");
+  ensureColumn(db, "timesheets", "approved_company_id", "TEXT REFERENCES companies(id)");
+  ensureColumn(db, "timesheets", "approved_company_name", "TEXT");
+  ensureColumn(db, "timesheets", "approved_foreman_name", "TEXT");
+  ensureColumn(db, "timesheets", "approved_admin_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "timesheets", "approved_admin_name", "TEXT");
   db.exec(`
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
+    CREATE INDEX IF NOT EXISTS employees_assigned_project ON employees (assigned_project_id);
     CREATE INDEX IF NOT EXISTS employees_company ON employees (company_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS companies_portal_username
+      ON companies (portal_username)
+      WHERE portal_username IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS company_sessions (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS timesheet_flags (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      week_ending TEXT NOT NULL,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      company_name TEXT NOT NULL,
+      note TEXT NOT NULL,
+      flagged_at TEXT NOT NULL,
+      UNIQUE (employee_id, project_id, week_ending)
+    );
+
+    CREATE TABLE IF NOT EXISTS hour_resets (
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      week_ending TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (employee_id, project_id, week_ending)
+    );
+
+    CREATE TRIGGER IF NOT EXISTS timesheets_lock_approved
+    BEFORE UPDATE ON timesheets
+    WHEN OLD.approved_at IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'approved timesheet is locked');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS timesheets_lock_approved_delete
+    BEFORE DELETE ON timesheets
+    WHEN OLD.approved_at IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'approved timesheet is locked');
+    END;
+  `);
+  ensureColumn(db, "timesheet_flags", "kind", "TEXT NOT NULL DEFAULT 'flag'");
+  ensureColumn(db, "agent_tokens", "created_by", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "agent_tokens", "revoked_by", "TEXT REFERENCES employees(id)");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS company_foremen (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      name TEXT NOT NULL,
+      pin_hash TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS company_foremen_company ON company_foremen (company_id);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS company_foremen_active_name
+      ON company_foremen (company_id, name COLLATE NOCASE)
+      WHERE active = 1;
+  `);
+  ensureColumn(db, "company_sessions", "foreman_id", "TEXT REFERENCES company_foremen(id)");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS webauthn_challenges (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT REFERENCES employees(id),
+      challenge TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK (kind IN ('registration', 'authentication')),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS webauthn_challenges_expires ON webauthn_challenges (expires_at);
+
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key BLOB NOT NULL,
+      sign_count INTEGER NOT NULL DEFAULT 0 CHECK (sign_count >= 0),
+      device_label TEXT NOT NULL,
+      transports TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      revoked_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS passkeys_employee ON passkeys (employee_id);
+
+    CREATE TABLE IF NOT EXISTS applications (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      position TEXT NOT NULL CHECK (position IN (
+        'Commercial HVAC', 'Sheet Metal', 'Pipefitting', 'Plumbing', 'Electrical',
+        'Welding', 'Concrete', 'Carpentry', 'Drywall', 'Masonry', 'Class A CDL Driver',
+        'Heavy Equipment Operator', 'General Labor', 'Other'
+      )),
+      position_other TEXT NOT NULL DEFAULT '',
+      years_experience INTEGER NOT NULL CHECK (years_experience >= 0 AND years_experience <= 60),
+      own_tools TEXT NOT NULL CHECK (own_tools IN ('yes', 'partial', 'no')),
+      drivers_license TEXT NOT NULL CHECK (drivers_license IN ('yes', 'no')),
+      certifications TEXT NOT NULL DEFAULT '',
+      willing_to_travel TEXT NOT NULL CHECK (willing_to_travel IN ('yes', 'no')),
+      preferred_language TEXT NOT NULL CHECK (preferred_language IN ('english', 'spanish')),
+      full_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT NOT NULL,
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      availability_start TEXT NOT NULL,
+      work_history_json TEXT NOT NULL,
+      references_json TEXT NOT NULL,
+      consent INTEGER NOT NULL CHECK (consent = 1)
+    );
+
+    CREATE INDEX IF NOT EXISTS applications_created ON applications (created_at DESC);
+  `);
+  ensureColumn(db, "applications", "address1", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "address2", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "postal_zip", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_relationship", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_phone", "TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS new_hire_packets (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL UNIQUE REFERENCES applications(id),
+      employee_id TEXT REFERENCES employees(id),
+      created_at TEXT NOT NULL,
+      signed_at TEXT NOT NULL,
+      signature_name TEXT NOT NULL,
+      first_name TEXT NOT NULL,
+      middle_initial TEXT NOT NULL DEFAULT '',
+      last_name TEXT NOT NULL,
+      other_last_names TEXT NOT NULL DEFAULT '',
+      address1 TEXT NOT NULL,
+      address2 TEXT NOT NULL DEFAULT '',
+      postal_city TEXT NOT NULL,
+      postal_state TEXT NOT NULL,
+      postal_zip TEXT NOT NULL,
+      ssn_ciphertext TEXT NOT NULL,
+      dob_ciphertext TEXT NOT NULL,
+      filing_status TEXT NOT NULL DEFAULT '' CHECK (filing_status IN ('', 'single', 'married_joint', 'head')),
+      w4_exempt INTEGER NOT NULL CHECK (w4_exempt IN (0, 1)),
+      step2 TEXT NOT NULL CHECK (step2 IN ('none', 'estimator', 'worksheet', 'two_jobs')),
+      step3_children INTEGER NOT NULL CHECK (step3_children >= 0 AND step3_children <= 15),
+      step3_other_dependents INTEGER NOT NULL CHECK (step3_other_dependents >= 0 AND step3_other_dependents <= 15),
+      step3_other_credits_cents INTEGER NOT NULL CHECK (step3_other_credits_cents >= 0),
+      step3_total_cents INTEGER NOT NULL CHECK (step3_total_cents >= 0),
+      step4a_cents INTEGER NOT NULL CHECK (step4a_cents >= 0),
+      step4b_cents INTEGER NOT NULL CHECK (step4b_cents >= 0),
+      step4c_cents INTEGER NOT NULL CHECK (step4c_cents >= 0),
+      citizenship TEXT NOT NULL CHECK (citizenship IN (
+        'citizen', 'noncitizen_national', 'permanent_resident', 'authorized_alien'
+      )),
+      work_auth_until TEXT NOT NULL DEFAULT '',
+      i9_document TEXT NOT NULL CHECK (i9_document IN ('none', 'a_number', 'i94', 'passport')),
+      a_number_ciphertext TEXT,
+      i94_ciphertext TEXT,
+      passport_ciphertext TEXT,
+      passport_country TEXT NOT NULL DEFAULT '',
+      preparer_used INTEGER NOT NULL CHECK (preparer_used IN (0, 1)),
+      preparer_first_name TEXT NOT NULL DEFAULT '',
+      preparer_last_name TEXT NOT NULL DEFAULT '',
+      preparer_address1 TEXT NOT NULL DEFAULT '',
+      preparer_address2 TEXT NOT NULL DEFAULT '',
+      preparer_city TEXT NOT NULL DEFAULT '',
+      preparer_state TEXT NOT NULL DEFAULT '',
+      preparer_zip TEXT NOT NULL DEFAULT '',
+      preparer_signature TEXT NOT NULL DEFAULT '',
+      bank_name TEXT NOT NULL,
+      routing_ciphertext TEXT NOT NULL,
+      account_ciphertext TEXT NOT NULL,
+      account_type TEXT NOT NULL CHECK (account_type IN ('checking', 'savings')),
+      deposit_ack INTEGER NOT NULL CHECK (deposit_ack = 1),
+      packet_ack INTEGER NOT NULL CHECK (packet_ack = 1),
+      ack_version TEXT NOT NULL,
+      emergency_name TEXT NOT NULL,
+      emergency_relationship TEXT NOT NULL,
+      emergency_phone TEXT NOT NULL,
+      w4_revision TEXT NOT NULL,
+      i9_revision TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS new_hire_packets_employee
+      ON new_hire_packets (employee_id)
+      WHERE employee_id IS NOT NULL;
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS new_hire_links (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL REFERENCES applications(id),
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      superseded_at TEXT,
+      created_by TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS new_hire_links_application ON new_hire_links (application_id);
   `);
 }
 
