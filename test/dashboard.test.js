@@ -169,7 +169,7 @@ test("an existing database gains companies and an append-only audit log without 
        id, employee_id, project_id, week_ending, foreman, notes, signature, signature_date,
        date_submitted, regular_hours, overtime_hours, total_hours, days_json, submitted_at
      ) VALUES (
-       'sheet-1', 'emp-1', 'proj-1', '2026-12-06', 'Alex', '', 'Alex', '2026-12-06',
+       'sheet-1', 'emp-1', 'proj-1', '2026-12-06', 'Alex', 'Legacy gate note', 'Alex', '2026-12-06',
        '2026-12-06', 8, 0, 8, '[]', '2026-12-06T00:00:00.000Z'
      )`,
   ).run();
@@ -183,7 +183,18 @@ test("an existing database gains companies and an append-only audit log without 
     assert.equal(project.owner_id, null);
     assert.equal(db.prepare("SELECT hours FROM punches WHERE id = 'punch-1'").get().hours, 8);
     assert.equal(db.prepare("SELECT foreman FROM timesheets WHERE id = 'sheet-1'").get().foreman, "Alex");
+    assert.equal(db.prepare("SELECT notes FROM timesheets WHERE id = 'sheet-1'").get().notes, "Legacy gate note");
     assert.equal(db.prepare("SELECT display_name FROM employees WHERE id = 'emp-1'").get().display_name, "Keep Me");
+    const employeeColumns = db.prepare("PRAGMA table_info(employees)").all().map((column) => column.name);
+    assert.ok(employeeColumns.includes("note"));
+    assert.equal(db.prepare("SELECT note FROM employees WHERE id = 'emp-1'").get().note, "");
+    assert.ok(employeeColumns.includes("assigned_project_id"));
+    assert.ok(employeeColumns.includes("assigned_foreman"));
+    const kept = db.prepare("SELECT assigned_project_id, assigned_foreman FROM employees WHERE id = 'emp-1'").get();
+    assert.equal(kept.assigned_project_id, null);
+    assert.equal(kept.assigned_foreman, null);
+    assert.equal(db.prepare("SELECT approved_at FROM timesheets WHERE id = 'sheet-1'").get().approved_at, null);
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'timesheet_flags'").get());
     const columns = db.prepare("PRAGMA table_info(projects)").all().map((column) => column.name);
     assert.ok(columns.includes("company_id"));
     assert.ok(columns.includes("owner_id"));
@@ -428,13 +439,13 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.equal(mine.timeZone, "America/Chicago");
     const mineNames = mine.groups.map((group) => group.companyName);
     assert.deepEqual(mineNames, ["TEST Co"]);
-    const nightWorker = mine.groups[0].sites.find((site) => site.projectName === "TEST Night Site").workers[0];
+    const nightWorker = mine.groups[0].sites.find((site) => site.projectName.includes("TEST Night Site")).workers[0];
     assert.equal(nightWorker.name, "Test Worker Late");
     assert.equal(nightWorker.longShift, true);
     assert.equal(nightWorker.hoursSoFar, 13);
     assert.equal(nightWorker.clockInCentral, "Thu, Dec 10, 11:00 PM CT");
     assert.equal(nightWorker.location.mapUrl, "https://www.google.com/maps?q=32.7767,-96.797");
-    const recent = mine.groups[0].sites.find((site) => site.projectName === "TEST North Lot").workers[0];
+    const recent = mine.groups[0].sites.find((site) => site.projectName.includes("TEST North Lot")).workers[0];
     assert.equal(recent.longShift, false);
     assert.equal(recent.location.status, "no_location");
     assert.equal(recent.location.mapUrl, null);
@@ -454,7 +465,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
       method: "POST",
       body: { username: "test.worker", pin: "246810" },
     });
-    for (const urlPath of ["/api/admin/out", "/api/admin/companies", "/api/admin/activity"]) {
+    for (const urlPath of ["/api/admin/out", "/api/admin/companies", "/api/admin/activity", "/api/admin/assignments"]) {
       const denied = await request(base, urlPath, { token: crewLogin.data.token });
       assert.equal(denied.response.status, 403, urlPath);
       assert.equal(denied.data.error, "Administrator login required.");
@@ -526,6 +537,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.equal(page.response.status, 200);
     assert.match(page.text, /Out now/);
     assert.match(page.text, /Companies/);
+    assert.match(page.text, /Roster/);
     assert.match(page.text, /Activity Log/);
     assert.match(page.text, /dashboard\.js/);
     assert.doesNotMatch(page.text, /Payroll|Settings|Reports/);
@@ -540,8 +552,9 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.doesNotMatch(crewPage.text, /Out now/);
 
     const projects = await request(base, "/api/projects", { token: crewLogin.data.token });
-    assert.deepEqual(projects.data.projects[0], { id: projects.data.projects[0].id, name: projects.data.projects[0].name });
-    await createEmployee(db, { username: "test.crew", name: "Test Crew", pin: "246811" });
+    assert.deepEqual(projects.data.projects, []);
+    const crewEmployee = await createEmployee(db, { username: "test.crew", name: "Test Crew", pin: "246811" });
+    db.prepare("UPDATE employees SET assigned_project_id = ? WHERE id = ?").run(spare.id, crewEmployee.id);
     const crew = await request(base, "/api/login", {
       method: "POST",
       body: { username: "test.crew", pin: "246811" },

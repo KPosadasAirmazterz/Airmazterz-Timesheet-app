@@ -8,58 +8,110 @@
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/dashboard.css">
   </head>
-  <body>
-    <p id="gate" class="dash-gate">Checking login…</p>
+  <body data-title="Airmazterz Admin">
+    <div class="lang-bar">
+      <button type="button" class="lang-toggle ghost">Español</button>
+    </div>
+    <p id="gate" class="dash-gate" data-i18n="Checking login…">Checking login…</p>
+    <div id="admin-login" class="login-screen" hidden>
+      <main class="login-card">
+        <p class="brand">Airmazterz LLC</p>
+        <h1 data-i18n="Admin">Admin</h1>
+        <p class="tagline" data-i18n="Sign in with your name and password, or with fingerprint or face.">Sign in with your name and password, or with fingerprint or face.</p>
+        <form id="admin-login-form">
+          <label for="admin-username" data-i18n="Username">Username</label>
+          <input id="admin-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+          <label for="admin-password" data-i18n="Password">Password</label>
+          <input id="admin-password" name="password" type="password" autocomplete="current-password" required>
+          <p id="admin-login-error" class="form-error" hidden></p>
+          <button id="admin-login-submit" type="submit" data-i18n="Log in">Log in</button>
+          <p id="admin-passkey-or" class="login-or" hidden data-i18n="or">or</p>
+          <button id="admin-passkey-login" class="primary-dark passkey-button" type="button" hidden data-i18n="Sign in with fingerprint or face">Sign in with fingerprint or face</button>
+        </form>
+        <p class="fine-print" data-i18n="Name and password still work if fingerprint or face is not set up.">Name and password still work if fingerprint or face is not set up.</p>
+        <a class="text-button" href="/" data-i18n="Weekly Timesheet">Weekly Timesheet</a>
+      </main>
+    </div>
     <div id="dash" class="dash" hidden>
       <header class="dash-top">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1>Admin</h1>
-          <p id="who" class="session-name">Signed in</p>
+          <h1 data-i18n="Admin">Admin</h1>
+          <p id="who" class="session-name" data-i18n="Signed in">Signed in</p>
+          <a class="text-button" href="/admin/applicants" data-i18n="Applicants">Applicants</a>
         </div>
         <div class="dash-top-actions">
-          <a class="ghost" href="/">Week review</a>
-          <button id="logout" type="button" class="ghost">Log out</button>
+          <a class="ghost" href="/" data-i18n="Week review">Week review</a>
+          <button id="logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
         </div>
       </header>
 
       <div class="dash-toolbar">
-        <div class="dash-tabs" role="tablist" aria-label="Admin">
-          <button id="tab-out" type="button" role="tab" aria-controls="panel-out" aria-selected="true">Out now</button>
-          <button id="tab-companies" type="button" role="tab" aria-controls="panel-companies" aria-selected="false">Companies</button>
-          <button id="tab-activity" type="button" role="tab" aria-controls="panel-activity" aria-selected="false">Activity Log</button>
-          <button id="tab-password" type="button" role="tab" aria-controls="panel-password" aria-selected="false">Password</button>
+        <div class="dash-tabs" role="tablist" aria-label="Admin" data-i18n-aria="Admin">
+          <button id="tab-out" type="button" role="tab" aria-controls="panel-out" aria-selected="true" data-i18n="Out now">Out now</button>
+          <button id="tab-companies" type="button" role="tab" aria-controls="panel-companies" aria-selected="false" data-i18n="Companies">Companies</button>
+          <button id="tab-roster" type="button" role="tab" aria-controls="panel-roster" aria-selected="false" data-i18n="Roster">Roster</button>
+          <button id="tab-activity" type="button" role="tab" aria-controls="panel-activity" aria-selected="false" data-i18n="Activity Log">Activity Log</button>
+          <button id="tab-notes" type="button" role="tab" aria-controls="panel-notes" aria-selected="false" data-i18n="Notes">Notes</button>
+          <button id="tab-password" type="button" role="tab" aria-controls="panel-password" aria-selected="false" data-i18n="Password">Password</button>
+          <button id="tab-phones" type="button" role="tab" aria-controls="panel-phones" aria-selected="false" data-i18n="Phones">Phones</button>
+          <button id="tab-keys" type="button" role="tab" aria-controls="panel-keys" aria-selected="false" data-i18n="API keys">API keys</button>
         </div>
-        <div id="scope-switch" class="dash-scope" role="group" aria-label="Which records">
-          <button id="scope-mine" type="button" aria-pressed="true">Mine</button>
-          <button id="scope-all" type="button" aria-pressed="false">All</button>
+        <div id="scope-switch" class="dash-scope" role="group" aria-label="Which records" data-i18n-aria="Which records">
+          <button id="scope-mine" type="button" aria-pressed="true" data-i18n="Mine">Mine</button>
+          <button id="scope-all" type="button" aria-pressed="false" data-i18n="All">All</button>
         </div>
       </div>
 
       <p id="dash-error" class="form-error" role="alert" hidden></p>
       <p id="dash-status" class="hint" role="status"></p>
 
+      <section id="dash-passkey" class="card passkey-card" data-passkey-card data-passkey-audience="password" hidden>
+        <h2 data-i18n="Fingerprint or face login">Fingerprint or face login</h2>
+        <p class="hint passkey-status" data-i18n="Use the fingerprint or face on this phone next time, instead of your password.">Use the fingerprint or face on this phone next time, instead of your password.</p>
+        <button type="button" class="primary-dark passkey-enroll" data-i18n="Turn on fingerprint or face login for this phone">Turn on fingerprint or face login for this phone</button>
+      </section>
+
+      <section id="invoice-panel" class="card">
+        <h2 data-i18n="Invoice">Invoice</h2>
+        <label for="invoice-week" data-i18n="Week ending">Week ending</label>
+        <input id="invoice-week" type="date">
+        <p id="invoice-week-help" class="hint" data-i18n="Monday through Sunday, Central Time. The date snaps to Sunday.">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
+        <label for="invoice-company" data-i18n="Company">Company</label>
+        <select id="invoice-company">
+          <option value="" data-i18n="All companies">All companies</option>
+        </select>
+        <p class="hint" data-i18n="Optional. All companies is the whole crew.">Optional. All companies is the whole crew.</p>
+        <button id="create-invoice" type="button" class="primary-dark" data-i18n="Create invoice">Create invoice</button>
+        <div id="invoice-view" class="stack"></div>
+        <button id="download-csv" type="button" class="ghost" hidden data-i18n="Download CSV">Download CSV</button>
+      </section>
+
       <section id="panel-out" role="tabpanel" aria-labelledby="tab-out"></section>
       <section id="panel-companies" role="tabpanel" aria-labelledby="tab-companies" hidden></section>
+      <section id="panel-roster" role="tabpanel" aria-labelledby="tab-roster" hidden></section>
       <section id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden></section>
+      <section id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" hidden></section>
+      <section id="panel-phones" role="tabpanel" aria-labelledby="tab-phones" hidden></section>
       <section id="panel-password" role="tabpanel" aria-labelledby="tab-password" hidden>
         <form id="password-form" class="card">
-          <h2>Change password</h2>
-          <p class="hint">At least 10 characters, including a letter, and different from the current password. This browser stays signed in. Other sessions are signed out.</p>
-          <label for="current-password">Current password</label>
+          <h2 data-i18n="Change password">Change password</h2>
+          <p class="hint" data-i18n="At least 10 characters, including a letter, and different from the current password. This browser stays signed in. Other sessions are signed out.">At least 10 characters, including a letter, and different from the current password. This browser stays signed in. Other sessions are signed out.</p>
+          <label for="current-password" data-i18n="Current password">Current password</label>
           <input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required>
-          <label for="new-password">New password</label>
+          <label for="new-password" data-i18n="New password">New password</label>
           <input id="new-password" name="newPassword" type="password" autocomplete="new-password" required>
-          <label for="confirm-password">Confirm new password</label>
+          <label for="confirm-password" data-i18n="Confirm new password">Confirm new password</label>
           <input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" required>
           <p id="password-error" class="form-error" role="alert" hidden></p>
           <div id="password-success" class="banner success" role="status" hidden></div>
-          <button id="password-submit" type="submit" class="primary-dark">Change password</button>
+          <button id="password-submit" type="submit" class="primary-dark" data-i18n="Change password">Change password</button>
         </form>
       </section>
+      <section id="panel-keys" role="tabpanel" aria-labelledby="tab-keys" hidden></section>
     </div>
     <noscript>
-      <p class="noscript">Turn on JavaScript to use the admin dashboard.</p>
+      <p class="noscript">Turn on JavaScript to use the admin dashboard. Activa JavaScript para usar el panel de administración.</p>
     </noscript>
     <script type="module" src="/dashboard.js"></script>
   </body>

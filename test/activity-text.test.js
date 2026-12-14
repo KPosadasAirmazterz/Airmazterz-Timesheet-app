@@ -23,8 +23,14 @@ test("activity labels are plain English and unknown actions still read as words"
   assert.equal(actionLabel("project.assign"), "Moved job site");
   assert.equal(actionLabel("project.move"), "Moved job site");
   assert.equal(actionLabel("company.set_owner"), "Changed owner");
+  assert.equal(actionLabel("company.portal"), "Updated company login");
+  assert.equal(actionLabel("company.foreman_add"), "Added foreman");
+  assert.equal(actionLabel("company.foreman_remove"), "Removed foreman");
   assert.equal(actionLabel("project.set_owner"), "Changed owner");
+  assert.equal(actionLabel("employee.assign"), "Updated assignment");
+  assert.equal(actionLabel("employee.set_pay_rate"), "Saved hourly rate");
   assert.equal(actionLabel("employee.create"), "Added worker");
+  assert.equal(actionLabel("employee.document"), "Uploaded document");
   assert.equal(actionLabel("admin.create"), "Added admin");
   assert.equal(actionLabel("employee.deactivate"), "Deactivated worker");
   assert.equal(actionLabel("employee.deactivate", { before: { role: "admin" } }), "Deactivated admin");
@@ -32,6 +38,13 @@ test("activity labels are plain English and unknown actions still read as words"
   assert.equal(actionLabel("employee.delete", { before: { role: "admin" } }), "Deleted admin");
   assert.equal(actionLabel("project.deactivate"), "Deactivated job site");
   assert.equal(actionLabel("project.delete"), "Deleted job site");
+  assert.equal(actionLabel("api_key.create"), "Created API key");
+  assert.equal(actionLabel("api_key.revoke"), "Revoked API key");
+  assert.equal(actionLabel("new_hire.view"), "Viewed new-hire packet");
+  assert.equal(actionLabel("new_hire.reveal"), "Showed a hidden number");
+  assert.equal(actionLabel("new_hire.attach"), "Attached new-hire packet");
+  assert.equal(actionLabel("new_hire.send"), "Sent new-hire packet");
+  assert.equal(actionLabel("passkey.revoke"), "Revoked phone login");
   assert.equal(actionLabel("timesheet.export"), "Timesheet export");
   assert.equal(actionLabel(""), "Updated record");
 });
@@ -158,6 +171,12 @@ test("secrets are omitted from the readable lines and the raw details", () => {
   assert.equal(isSecretKey("pin"), true);
   assert.equal(isSecretKey("token"), true);
   assert.equal(isSecretKey("city"), false);
+  assert.equal(isSecretKey("ssn"), true);
+  assert.equal(isSecretKey("accountNumber"), true);
+  assert.equal(isSecretKey("routingNumber"), true);
+  assert.equal(isSecretKey("dateOfBirth"), true);
+  assert.equal(isSecretKey("passportNumber"), true);
+  assert.equal(isSecretKey("accountType"), false);
   const raw = redactRecord({
     name: "Test Worker",
     password_hash: "$2b$12$abcdefghijklmnopqrstuv",

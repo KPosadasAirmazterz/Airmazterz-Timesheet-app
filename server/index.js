@@ -1,6 +1,6 @@
 import { createApp } from "./app.js";
-import { resolveUploadDir } from "./attachments.js";
 import { defaultDbPath, openDatabase } from "./db.js";
+import { resolveUploadDir } from "./documents.js";
 
 const dbPath = process.env.DB_PATH || defaultDbPath();
 const db = openDatabase(dbPath);
@@ -13,6 +13,11 @@ const app = createApp(db, {
   trustProxy: process.env.TRUST_PROXY === "1",
   allowedOrigins,
   uploadDir: resolveUploadDir(dbPath),
+  webauthn: {
+    rpID: process.env.WEBAUTHN_RP_ID,
+    origins: process.env.WEBAUTHN_ORIGINS,
+    rpName: process.env.WEBAUTHN_RP_NAME,
+  },
 });
 
 const port = Number(process.env.PORT || 3000);

@@ -2,22 +2,62 @@ import { createReadStream } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { adminWeek } from "./admin.js";
+import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
 import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
-import { handleAgentCommand } from "./agent.js";
+import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
+  authenticationOptions,
+  authenticationVerify,
+  listOwnPasskeys,
+  listPasskeysForAdmin,
+  registrationOptions,
+  registrationVerify,
+  revokePasskey,
+} from "./passkeys.js";
+import {
   activityFeed,
+  assignmentPage,
   assignProjectFromBody,
+  addCompanyForemanFromBody,
   companiesPage,
   createCompanyFromBody,
   outNow,
   readScope,
+  removeCompanyForemanFromBody,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
+  setWorkerNoteFromBody,
+  setCompanyPortalFromBody,
+  setWorkerAssignmentFromBody,
+  setWorkerPayRateFromBody,
   updateCompanyFromBody,
+  workerNotes,
 } from "./dashboard.js";
-import { clock, submitTimesheet, weekPayload } from "./timesheet.js";
+import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
+import { addWorkerNote, createRosterWorker, rosterPage, workerProfile } from "./roster.js";
+import {
+  approveTimesheet,
+  flagTimesheet,
+  portalLogin,
+  portalQueue,
+  readCompanySession,
+  revokeCompanySession,
+} from "./portal.js";
+import { invoiceCsv, invoiceWeek } from "./invoice.js";
+import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
+import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
+import {
+  attachPacket,
+  listWorkers,
+  openHireLink,
+  revealField,
+  revealWorkerField,
+  sendHireLink,
+  submitHireLink,
+  viewPacket,
+  viewWorker,
+} from "./new-hire.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -62,6 +102,7 @@ export function createApp(db, options = {}) {
   const allowedOrigins = options.allowedOrigins || [];
   const uploadDir = options.uploadDir;
   const maxUploadBytes = uploadByteLimit(options.maxUploadBytes);
+  const webauthn = options.webauthn || {};
 
   app.use(securityHeaders);
   app.use(express.json({ limit: "32kb" }));
@@ -97,13 +138,65 @@ export function createApp(db, options = {}) {
     next();
   }
 
+  function requireCompany(req, res, next) {
+    const token = bearerToken(req);
+    const company = token ? readCompanySession(db, token) : null;
+    if (company) {
+      req.company = company;
+      req.companySessionId = company.sessionId;
+      return next();
+    }
+    if (token && !readSession(db, token).error) {
+      return res.status(403).json({ error: "Company login required." });
+    }
+    return res.status(401).json({ error: "Company login required." });
+  }
+
   function requireAdmin(req, res, next) {
-    requireSession(req, res, () => {
+    const token = bearerToken(req);
+    if (!token) return res.status(401).json({ error: "Login required." });
+    const session = readSession(db, token);
+    if (!session.error) {
+      req.employee = session.employee;
+      req.sessionId = session.sessionId;
       if (req.employee.role !== "admin") {
         return res.status(403).json({ error: "Administrator login required." });
       }
+      return next();
+    }
+    const agent = adminFromAgentToken(db, token);
+    if (!agent) return res.status(401).json({ error: session.error });
+    req.employee = agent.employee;
+    req.sessionId = "api-key";
+    return next();
+  }
+
+  function requireCrew(req, res, next) {
+    requireSession(req, res, () => {
+      if (req.employee.role !== "employee") {
+        return res.status(403).json({ error: "Worker login required." });
+      }
       next();
     });
+  }
+
+  function requireUploadDir() {
+    if (uploadDir) return;
+    const error = new Error("Uploads are not configured.");
+    error.status = 500;
+    throw error;
+  }
+
+  function sendStoredFile(res, file) {
+    res.setHeader("Content-Type", file.contentType);
+    res.setHeader("Content-Disposition", file.disposition);
+    res.setHeader("Content-Length", String(file.size));
+    const stream = createReadStream(file.path);
+    stream.on("error", () => {
+      if (!res.headersSent) res.status(404).json({ error: "File not found." });
+      else res.destroy();
+    });
+    stream.pipe(res);
   }
 
   app.post(
@@ -115,6 +208,55 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post(
+    "/api/passkeys/register/options",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const result = await registrationOptions(db, req, webauthn);
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post(
+    "/api/passkeys/register/verify",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const result = await registrationVerify(db, req, webauthn, req.body);
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/passkeys", requireSession, (req, res) => {
+    res.json(listOwnPasskeys(db, req.employee.id));
+  });
+
+  app.post(
+    "/api/passkeys/login/options",
+    asyncRoute(async (req, res) => {
+      const result = await authenticationOptions(db, req, webauthn);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post(
+    "/api/passkeys/login/verify",
+    asyncRoute(async (req, res) => {
+      const result = await authenticationVerify(db, req, webauthn, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/admin/passkeys", requireAdmin, (req, res) => {
+    res.json(listPasskeysForAdmin(db));
+  });
+
+  app.post("/api/admin/passkeys/:id/revoke", requireAdmin, (req, res) => {
+    const result = revokePasskey(db, req.params.id, req.employee);
+    res.status(result.status).json(result.body);
+  });
+
   app.post("/api/logout", requireSession, (req, res) => {
     revokeSession(db, req.sessionId);
     res.json({ ok: true });
@@ -125,6 +267,11 @@ export function createApp(db, options = {}) {
   });
 
   app.get("/api/projects", requireSession, (req, res) => {
+    if (req.employee.role !== "admin") {
+      const project = workerAssignment(db, req.employee.id).project;
+      res.json({ projects: project ? [{ id: project.id, name: project.name }] : [] });
+      return;
+    }
     const projects = db
       .prepare("SELECT id, name FROM projects WHERE active = 1 ORDER BY name COLLATE NOCASE")
       .all();
@@ -133,9 +280,7 @@ export function createApp(db, options = {}) {
 
   app.get("/api/week", requireSession, (req, res, next) => {
     try {
-      const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
-      const projectId = typeof req.query.projectId === "string" && req.query.projectId ? req.query.projectId : undefined;
-      res.json(weekPayload(db, req.employee.id, { weekEnding, projectId }));
+      res.json(weekPayload(db, req.employee.id));
     } catch (error) {
       next(error);
     }
@@ -145,11 +290,8 @@ export function createApp(db, options = {}) {
     try {
       const punch = clock(db, req.employee, req.body);
       let week = null;
-      const weekEnding = typeof req.body?.weekEnding === "string" ? req.body.weekEnding : undefined;
-      const requestedProject =
-        typeof req.body?.projectId === "string" && req.body.projectId ? req.body.projectId : punch.projectId;
       try {
-        week = weekPayload(db, req.employee.id, { weekEnding, projectId: requestedProject });
+        week = weekPayload(db, req.employee.id);
       } catch {
         week = null;
       }
@@ -167,6 +309,39 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/documents", requireCrew, (req, res, next) => {
+    try {
+      res.json({ documents: listWorkerDocuments(db, req.employee.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/documents",
+    requireCrew,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const saved = await saveWorkerDocument(db, {
+        uploadDir,
+        employee: req.employee,
+        req,
+        maxBytes: maxUploadBytes,
+      });
+      res.status(201).json(saved);
+    }),
+  );
+
+  app.get(
+    "/api/documents/:id",
+    requireCrew,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const file = await readWorkerDocument(db, uploadDir, req.employee.id, req.params.id);
+      sendStoredFile(res, file);
+    }),
+  );
+
   app.post(
     "/api/agent/commands",
     asyncRoute(async (req, res) => {
@@ -176,10 +351,53 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.get("/api/admin/assignments", requireAdmin, (req, res, next) => {
+    try {
+      res.json(assignmentPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/assignment", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerAssignmentFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/pay-rate", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerPayRateFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/week", requireAdmin, (req, res, next) => {
     try {
       const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
       res.json(adminWeek(db, weekEnding));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/invoice.csv", requireAdmin, (req, res, next) => {
+    try {
+      const file = invoiceCsv(db, req.query, req.employee);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+      res.send(file.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/invoice", requireAdmin, (req, res, next) => {
+    try {
+      res.json(invoiceWeek(db, req.query));
     } catch (error) {
       next(error);
     }
@@ -208,6 +426,30 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post(
+    "/api/admin/companies/:id/portal",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await setCompanyPortalFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies/:id/foremen",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await addCompanyForemanFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies/:id/foremen/:foremanId/remove",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(removeCompanyForemanFromBody(db, req.employee, req.params.id, req.params.foremanId));
+    }),
+  );
 
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {
@@ -283,6 +525,124 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
+    try {
+      const notes = workerNotes(db);
+      const packets = new Map(listWorkers(db).workers.map((worker) => [worker.id, worker.hasPacket]));
+      res.json({
+        workers: notes.workers.map((worker) => ({
+          ...worker,
+          hasPacket: packets.get(worker.id) === true,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/workers/:id/note", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerNoteFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/roster", requireAdmin, (req, res, next) => {
+    try {
+      res.json(rosterPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/admin/employees",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await createRosterWorker(db, req.employee, req.body));
+    }),
+  );
+
+  app.get("/api/admin/employees/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(workerProfile(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/notes", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(addWorkerNote(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get(
+    "/api/admin/employees/:id/documents/:documentId",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const file = await readWorkerDocument(db, uploadDir, req.params.id, req.params.documentId);
+      sendStoredFile(res, file);
+    }),
+  );
+
+  app.post(
+    "/api/admin/timesheets/:id/approve",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await approveInHouseTimesheet(db, req.employee, req.params.id, req.body?.password, req));
+    }),
+  );
+
+  app.post("/api/admin/punches/:id/correct", requireAdmin, (req, res, next) => {
+    try {
+      res.json(correctWorkerPunch(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/agent-tokens", requireAdmin, (req, res, next) => {
+    try {
+      res.json({ keys: listApiKeys(db) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/agent-tokens", requireAdmin, (req, res, next) => {
+    try {
+      const created = createAgentToken(db, req.body?.label, { employee: req.employee });
+      res.status(201).json({
+        id: created.id,
+        label: created.label,
+        token: created.token,
+        createdAt: created.createdAt,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/agent-tokens/:id/revoke", requireAdmin, (req, res, next) => {
+    try {
+      const revoked = revokeAgentToken(db, req.params.id, { employee: req.employee });
+      res.json({
+        id: revoked.id,
+        label: revoked.label,
+        revokedAt: revoked.revokedAt,
+        already: revoked.already,
+        status: "revoked",
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/activity", requireAdmin, (req, res, next) => {
     try {
       const limit = typeof req.query.limit === "string" ? req.query.limit : undefined;
@@ -302,18 +662,196 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post(
+    "/api/portal/login",
+    asyncRoute(async (req, res) => {
+      const result = await portalLogin(db, req);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post("/api/portal/logout", requireCompany, (req, res) => {
+    revokeCompanySession(db, req.companySessionId);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalQueue(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/portal/timesheets/:id/approve",
+    requireCompany,
+    asyncRoute(async (req, res) => {
+      res.json(await approveTimesheet(db, req.company, req.params.id, req.body?.pin, undefined, req));
+    }),
+  );
+
+  app.post(
+    "/api/portal/timesheets/:id/flag",
+    requireCompany,
+    asyncRoute(async (req, res) => {
+      res.json(await flagTimesheet(db, req.company, req.params.id, req.body || {}, undefined, req));
+    }),
+  );
+
+  app.post("/api/apply", (req, res, next) => {
+    try {
+      const result = receiveApplication(db, req, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/applicants", requireAdmin, (req, res, next) => {
+    try {
+      res.json(listApplicants(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/applicants/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(getApplicant(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/applicants/:id/packet", requireAdmin, (req, res, next) => {
+    try {
+      res.json(viewPacket(db, req.params.id, req.employee, "Applicant record"));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/applicants/:id/packet/reveal", requireAdmin, (req, res, next) => {
+    try {
+      res.json(revealField(db, req.params.id, req.employee, req.body?.field, "Applicant record"));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/applicants/:id/packet/worker", requireAdmin, (req, res, next) => {
+    try {
+      res.json(attachPacket(db, req.params.id, req.employee, req.body?.employeeId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/applicants/:id/hire-link", requireAdmin, (req, res, next) => {
+    try {
+      const origin = `${req.protocol}://${req.get("host")}`;
+      res.status(201).json(sendHireLink(db, req.params.id, req.employee, origin));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/hire/:token", (req, res, next) => {
+    try {
+      res.json(openHireLink(db, req.params.token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/hire/:token", (req, res, next) => {
+    try {
+      res.status(201).json(submitHireLink(db, req.params.token, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/workers/:id/packet", requireAdmin, (req, res, next) => {
+    try {
+      res.json(viewWorker(db, req.params.id, req.employee));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/workers/:id/packet/reveal", requireAdmin, (req, res, next) => {
+    try {
+      res.json(revealWorkerField(db, req.params.id, req.employee, req.body?.field));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
+  });
+
+  // Public introduction for people who are not crew yet. The page stores an
+  // application only. It does not create a login.
+  app.get("/apply", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "apply.html"));
+  });
+
+  app.get("/hire/:token", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(path.join(publicDir, "hire.html"));
+  });
+
+  // Same idea as /admin: the shell has no applicant data. The page script
+  // sends anyone who is not an admin back to /, and the APIs require an admin.
+  app.get("/admin/applicants", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "applicants.html"));
+  });
+
+  app.get("/admin/workers/:id", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "workers.html"));
   });
 
   // The session token lives in sessionStorage, so a normal navigation cannot
   // prove who is asking. This shell has no crew or company data. The page
   // script sends anyone who is not an admin back to /, and every /api/admin
-  // route rejects a missing or non-admin session.
+  // route rejects a missing or non-admin session. An admin API key is also
+  // accepted there. It is not a crew session and is not a company login.
+  app.get("/portal", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "portal.html"));
+  });
+
   app.get("/admin", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "dashboard.html"));
   });
+
+  const passkeyBrowser = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "node_modules",
+    "@simplewebauthn",
+    "browser",
+    "esm",
+  );
+  app.use(
+    "/vendor/simplewebauthn-browser",
+    express.static(passkeyBrowser, {
+      index: false,
+      fallthrough: false,
+      setHeaders(res) {
+        res.setHeader("Cache-Control", "no-cache");
+      },
+    }),
+  );
 
   app.use(
     express.static(publicDir, {
@@ -333,7 +871,11 @@ export function createApp(db, options = {}) {
       const message = error.type === "entity.too.large" || !error.message ? "Request is too large." : error.message;
       return res.status(413).json({ error: message });
     }
+    if (error?.status === 503) {
+      return res.status(503).json({ error: error.message });
+    }
     if (error?.status && error.status >= 400 && error.status < 500) {
+      if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
       return res.status(error.status).json({ error: error.message });
     }
     console.error(error);
