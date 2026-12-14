@@ -484,7 +484,14 @@ export function createApp(db, options = {}) {
 
   app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
     try {
-      res.json(workerNotes(db));
+      const notes = workerNotes(db);
+      const packets = new Map(listWorkers(db).workers.map((worker) => [worker.id, worker.hasPacket]));
+      res.json({
+        workers: notes.workers.map((worker) => ({
+          ...worker,
+          hasPacket: packets.get(worker.id) === true,
+        })),
+      });
     } catch (error) {
       next(error);
     }
@@ -720,14 +727,6 @@ export function createApp(db, options = {}) {
   app.post("/api/hire/:token", (req, res, next) => {
     try {
       res.status(201).json(submitHireLink(db, req.params.token, req.body));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
-    try {
-      res.json(listWorkers(db));
     } catch (error) {
       next(error);
     }
