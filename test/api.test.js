@@ -316,7 +316,6 @@ test("clock locations, week math, submit, and session rules", async () => {
         weekEnding: "2026-12-09",
         projectId: otherProject.id,
         foreman: "Someone Else",
-        notes: "Gate was locked Monday.",
         signature: "Alex Foreman",
         signatureDate: "2026-11-29",
         employeeId: other.id,
@@ -325,6 +324,7 @@ test("clock locations, week math, submit, and session rules", async () => {
       },
     });
     assert.equal(submitted.response.status, 201);
+    assert.equal(submitted.data.notes, undefined);
     assert.equal(submitted.data.weekEnding, currentEnding);
     assert.equal(submitted.data.projectId, project.id);
     assert.equal(submitted.data.foreman, "Alex Foreman");
@@ -332,6 +332,7 @@ test("clock locations, week math, submit, and session rules", async () => {
     assert.notEqual(submitted.data.total, 48);
     assert.match(submitted.data.id, /^[0-9a-f-]{36}$/i);
     const sheet = db.prepare("SELECT * FROM timesheets WHERE id = ?").get(submitted.data.id);
+    assert.equal(sheet.notes, "");
     assert.equal(sheet.employee_id, worker.id);
     assert.equal(sheet.project_id, project.id);
     assert.equal(sheet.week_ending, currentEnding);
@@ -628,6 +629,8 @@ test("data endpoints reject anonymous calls and foreign origins", async () => {
       ["/api/clock", "POST"],
       ["/api/timesheets", "POST"],
       ["/api/admin/week", "GET"],
+      ["/api/admin/workers", "GET"],
+      ["/api/admin/workers/00000000-0000-0000-0000-000000000000/note", "POST"],
     ];
     for (const [urlPath, method] of paths) {
       const result = await request(base, urlPath, { method, body: method === "POST" ? {} : undefined });
@@ -660,6 +663,8 @@ test("data endpoints reject anonymous calls and foreign origins", async () => {
     assert.match(html.text, /No project assigned yet/);
     assert.match(html.text, /No foreman assigned yet/);
     assert.doesNotMatch(html.text, /Administrator/);
+    assert.doesNotMatch(html.text, /id="notes"/);
+    assert.doesNotMatch(html.text, /Optional notes/);
     assert.doesNotMatch(html.text, /login-employee/);
     assert.match(html.text, /login-username/);
     assert.match(html.text, /viewport-fit=cover/);
