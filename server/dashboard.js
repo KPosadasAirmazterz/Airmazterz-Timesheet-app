@@ -10,7 +10,7 @@ import {
 } from "./companies.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
-import { setCompanyPortal } from "./portal.js";
+import { activeForemenByCompany, addCompanyForeman, removeCompanyForeman, setCompanyPortal } from "./portal.js";
 import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
@@ -253,6 +253,7 @@ export function companiesPage(db, { scope, viewerId }) {
     )
     .all();
 
+  const foremenByCompany = activeForemenByCompany(db);
   const mine = scope === "mine";
   const companies = [];
   for (const company of companyRows) {
@@ -273,6 +274,7 @@ export function companiesPage(db, { scope, viewerId }) {
       owner: { id: company.owner_id, name: company.owner_name, username: company.owner_username },
       portalUsername: company.portal_username || "",
       portalActive: company.portal_active === 1,
+      foremen: foremenByCompany.get(company.id) || [],
       sites,
     });
   }
@@ -346,6 +348,15 @@ export async function setCompanyPortalFromBody(db, employee, companyId, body) {
   const input = pick(body, ["username", "pin", "active"]);
   if (!Object.hasOwn(input, "active")) fail(400, "active must be true or false.");
   return setCompanyPortal(db, companyId, input, adminActor(employee));
+}
+
+export async function addCompanyForemanFromBody(db, employee, companyId, body) {
+  const input = pick(body, ["name", "pin"]);
+  return addCompanyForeman(db, companyId, input, adminActor(employee));
+}
+
+export function removeCompanyForemanFromBody(db, employee, companyId, foremanId) {
+  return removeCompanyForeman(db, companyId, foremanId, adminActor(employee));
 }
 
 export function setProjectOwnerFromBody(db, employee, projectId, body) {

@@ -7,11 +7,13 @@ const loginView = document.querySelector("#login-view");
 const appView = document.querySelector("#app-view");
 const loginForm = document.querySelector("#login-form");
 const loginUsername = document.querySelector("#login-username");
+const loginForeman = document.querySelector("#login-foreman");
 const loginPin = document.querySelector("#login-pin");
 const loginError = document.querySelector("#login-error");
 const loginSubmit = document.querySelector("#login-submit");
 const logoutButton = document.querySelector("#logout");
 const sessionName = document.querySelector("#session-name");
+const signinNote = document.querySelector("#signin-note");
 const queue = document.querySelector("#queue");
 const queueEmpty = document.querySelector("#queue-empty");
 const queueError = document.querySelector("#queue-error");
@@ -19,6 +21,7 @@ const queueError = document.querySelector("#queue-error");
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
   company: null,
+  foreman: null,
 };
 
 function formatCalendar(iso) {
@@ -65,6 +68,30 @@ async function api(path, { method = "GET", body } = {}) {
     throw error;
   }
   return data;
+}
+
+function sessionLabel() {
+  if (!state.company) return t("Signed in");
+  if (state.foreman) {
+    return t("Signed in as {name} · {company}", {
+      name: state.foreman.name,
+      company: state.company.name,
+    });
+  }
+  return state.company.name;
+}
+
+function paintSignin() {
+  sessionName.textContent = sessionLabel();
+  if (!state.company) {
+    signinNote.hidden = true;
+    signinNote.textContent = "";
+    return;
+  }
+  signinNote.hidden = false;
+  signinNote.textContent = state.foreman
+    ? t("You are signing as {name}. The time is set by the server.", { name: state.foreman.name })
+    : t("Ask the office to add you as a foreman.");
 }
 
 function showLogin(message) {
@@ -114,6 +141,8 @@ function renderSheet(sheet) {
   const week = document.createElement("p");
   week.className = "hint";
   week.textContent = weekLine(sheet);
+  card.append(title, project, foreman, week, dayList(sheet.days));
+  if (!state.foreman) return card;
   const pinLabel = document.createElement("label");
   pinLabel.textContent = t("PIN");
   const pin = document.createElement("input");
@@ -144,7 +173,7 @@ function renderSheet(sheet) {
   flag.textContent = t("Flag a problem");
   flag.dataset.flag = sheet.id;
   row.append(approve, flag);
-  card.append(title, project, foreman, week, dayList(sheet.days), pinLabel, pin, noteLabel, note, error, row);
+  card.append(pinLabel, pin, noteLabel, note, error, row);
   return card;
 }
 
@@ -159,7 +188,8 @@ async function loadQueue() {
   queueError.hidden = true;
   const payload = await api("/api/portal/timesheets");
   state.company = payload.company;
-  sessionName.textContent = payload.company.name;
+  state.foreman = payload.foreman || null;
+  paintSignin();
   queue.replaceChildren();
   const sheets = payload.timesheets || [];
   queueEmpty.hidden = sheets.length > 0;
@@ -174,9 +204,12 @@ async function onLogin(event) {
   loginSubmit.disabled = true;
   loginSubmit.textContent = t("Logging in…");
   try {
+    const foreman = loginForeman.value.trim();
     const data = await api("/api/portal/login", {
       method: "POST",
-      body: { username: loginUsername.value.trim(), pin: loginPin.value },
+      body: foreman
+        ? { username: loginUsername.value.trim(), foreman, pin: loginPin.value }
+        : { username: loginUsername.value.trim(), pin: loginPin.value },
     });
     state.token = data.token;
     sessionStorage.setItem(TOKEN_KEY, data.token);
@@ -194,6 +227,7 @@ async function onLogout() {
   const token = state.token;
   state.token = "";
   state.company = null;
+  state.foreman = null;
   sessionStorage.removeItem(TOKEN_KEY);
   showLogin("");
   if (!token) return;
@@ -225,8 +259,8 @@ async function onQueueClick(event) {
         method: "POST",
         body: { pin },
       });
-      finishCard(card, t("Approved by {company} on {when}.", {
-        company: result.companyName,
+      finishCard(card, t("Approved by {name} on {when}.", {
+        name: result.foremanName,
         when: formatWhen(result.approvedAt),
       }));
       return;
@@ -263,7 +297,7 @@ onLanguageChange(() => {
     loginSubmit.textContent = loginSubmit.disabled ? t("Logging in…") : t("Log in");
   }
   if (state.company && !appView.hidden) {
-    sessionName.textContent = state.company.name;
+    paintSignin();
     loadQueue().catch((error) => {
       queueError.hidden = false;
       queueError.textContent = error.displayMessage || translateError(error.message || "Could not save that.");

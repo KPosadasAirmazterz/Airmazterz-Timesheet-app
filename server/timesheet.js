@@ -2,20 +2,12 @@ import crypto from "node:crypto";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
 import { normalizeLocation } from "./location.js";
-import { addDays, chicagoDate, isValidISODate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 function httpError(status, message) {
   const error = new Error(message);
   error.status = status;
   return error;
-}
-
-function cleanRequired(value, label, max) {
-  if (typeof value !== "string") throw httpError(400, `${label} is required.`);
-  const cleaned = value.replace(/\s+/g, " ").trim();
-  if (!cleaned) throw httpError(400, `${label} is required.`);
-  if (cleaned.length > max) throw httpError(400, `${label} must be ${max} characters or fewer.`);
-  return cleaned;
 }
 
 function mapLocation(status, reason, latitude, longitude, accuracy, capturedAt) {
@@ -294,7 +286,9 @@ export function submitTimesheet(db, employee, body) {
   if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
   const foreman = assignment.foreman;
   if (!foreman) throw httpError(400, "No foreman assigned yet. Contact the office.");
-  const signature = cleanRequired(body?.signature, "Signature", 80);
+  // The worker no longer types a signature. A client-supplied name or date is ignored.
+  // The foreman signs later with his own login, and the server stamps today's date.
+  const signature = "";
   let notes = "";
   if (body?.notes != null && body.notes !== "") {
     if (typeof body.notes !== "string") throw httpError(400, "Notes must be text.");
@@ -302,11 +296,7 @@ export function submitTimesheet(db, employee, body) {
     if (notes.length > 2000) throw httpError(400, "Notes must be 2000 characters or fewer.");
   }
   const dateSubmitted = todayChicago(new Date());
-  let signatureDate = dateSubmitted;
-  if (body?.signatureDate) {
-    if (!isValidISODate(body.signatureDate)) throw httpError(400, "Signature date is not a real date.");
-    signatureDate = body.signatureDate;
-  }
+  const signatureDate = dateSubmitted;
 
   return db.transaction(() => {
     const existing = db

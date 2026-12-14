@@ -1,7 +1,8 @@
 import { chicagoWallToIso, renderAdminBoard } from "./admin.js";
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
-import { snapToSunday, isValidISODate } from "./shared/dates.js";
 import { captureLocation, GPS_OPTIONS } from "./location.js";
+import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, showPasskeyLogin, signInWithPasskey } from "./passkey.js";
+import { snapToSunday, isValidISODate } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const OLD_CLOCK_KEY = "airmazterz-timesheet-clock";
@@ -44,8 +45,6 @@ const overtimeTotal = document.querySelector("#overtime-total");
 const grandTotal = document.querySelector("#grand-total");
 const overtimeCard = overtimeTotal.closest("div");
 const notesInput = document.querySelector("#notes");
-const signatureInput = document.querySelector("#signature");
-const signatureDateInput = document.querySelector("#signature-date");
 const timesheetForm = document.querySelector("#timesheet-form");
 const submitButton = document.querySelector("#submit-timesheet");
 const approvalStatus = document.querySelector("#approval-status");
@@ -62,20 +61,6 @@ const state = {
 let cachedFix = null;
 let clockTimer = null;
 let weekGeneration = 0;
-
-function chicagoToday() {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const parts = {};
-  for (const part of fmt.formatToParts(new Date())) {
-    if (part.type !== "literal") parts[part.type] = part.value;
-  }
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
 
 function formatCalendar(iso) {
   if (!isValidISODate(iso)) return iso || "";
@@ -153,7 +138,6 @@ function showApp() {
   adminView.hidden = true;
   appView.hidden = false;
   sessionName.textContent = t("Signed in as {name}", { name: state.me.name });
-  if (!signatureDateInput.value) signatureDateInput.value = chicagoToday();
   startClock();
 }
 
@@ -545,10 +529,44 @@ async function onAdminWeekChange() {
   }
 }
 
+async function refreshPasskeyCards() {
+  let ready = false;
+  if (state.token) {
+    try {
+      const data = await api("/api/passkeys");
+      ready = (data.devices || []).some((device) => device.id === savedPasskeyId());
+      if (!ready) rememberPasskeyId("");
+    } catch (error) {
+      if (error.status === 401) throw error;
+    }
+  }
+  for (const card of document.querySelectorAll("[data-passkey-card]")) {
+    paintPasskeyCard(card, { ready });
+  }
+}
+
+async function onEnroll(card) {
+  const button = card.querySelector(".passkey-enroll");
+  if (!button || button.disabled) return;
+  paintPasskeyCard(card, { ready: false, busy: true });
+  try {
+    const result = await enrollPasskey((path, options) => api(path, options));
+    rememberPasskeyId(result.device?.id || "");
+    await refreshPasskeyCards();
+  } catch (error) {
+    if (error.status === 401) return;
+    paintPasskeyCard(card, { ready: false });
+    card.querySelector(".passkey-status").textContent = translateError(
+      error.message || "Could not turn on fingerprint or face login.",
+    );
+  }
+}
+
 async function loadWorkspace() {
   const me = await api("/api/me");
   state.me = me;
   showApp();
+  await refreshPasskeyCards();
   if (me.role === "admin") {
     await loadAdminWeek();
     return;
@@ -588,6 +606,27 @@ async function onLogin(event) {
     loginError.textContent = translateError(error.message || "Login failed.");
     loginSubmit.disabled = false;
     loginSubmit.textContent = t("Log in");
+  }
+}
+
+async function onPasskeyLogin() {
+  const button = document.querySelector("#passkey-login");
+  loginError.hidden = true;
+  button.disabled = true;
+  button.textContent = t("Checking fingerprint…");
+  try {
+    const data = await signInWithPasskey();
+    clearLocalPunchData();
+    state.token = data.token;
+    sessionStorage.setItem(TOKEN_KEY, data.token);
+    loginPin.value = "";
+    await loadWorkspace();
+  } catch (error) {
+    loginError.hidden = false;
+    loginError.textContent = translateError(error.message || "Fingerprint or face login failed. Use your name and PIN or password.");
+  } finally {
+    button.disabled = false;
+    button.textContent = t("Sign in with fingerprint or face");
   }
 }
 
@@ -658,7 +697,6 @@ async function onRetryGps() {
 function validateTimesheet() {
   if (!state.week?.projectId) return t("No project assigned yet. Contact the office.");
   if (!state.week?.foreman) return t("No foreman assigned yet. Contact the office.");
-  if (!signatureInput.value.trim()) return t("Signature is required.");
   if (!state.week || Number(state.week.total) <= 0) {
     return t("This week has no hours for that project. Clock in and out before submitting.");
   }
@@ -679,12 +717,9 @@ async function onSubmit(event) {
       method: "POST",
       body: {
         notes: notesInput.value,
-        signature: signatureInput.value,
-        signatureDate: signatureDateInput.value,
       },
     });
     notesInput.value = "";
-    signatureInput.value = "";
     state.holdBanner = true;
     setBanner(
       "success",
@@ -722,6 +757,11 @@ async function onSubmit(event) {
 }
 
 loginForm.addEventListener("submit", onLogin);
+document.querySelector("#passkey-login").addEventListener("click", onPasskeyLogin);
+for (const card of document.querySelectorAll("[data-passkey-card]")) {
+  card.querySelector(".passkey-enroll").addEventListener("click", () => onEnroll(card));
+}
+showPasskeyLogin(document.querySelector("#passkey-login"));
 logoutButton.addEventListener("click", onLogout);
 adminLogoutButton.addEventListener("click", onLogout);
 adminWeekInput.addEventListener("change", onAdminWeekChange);
@@ -739,6 +779,15 @@ if (state.token) {
 onLanguageChange(() => {
   if (!loginView.hidden) {
     loginSubmit.textContent = loginSubmit.disabled ? t("Logging in…") : t("Log in");
+    const passkeyButton = document.querySelector("#passkey-login");
+    if (!passkeyButton.hidden && !passkeyButton.disabled) {
+      passkeyButton.textContent = t("Sign in with fingerprint or face");
+    }
+  }
+  if (state.me) {
+    refreshPasskeyCards().catch((error) => {
+      if (error.status === 401) return;
+    });
   }
   paintLocation();
   if (state.me?.role === "admin" && !adminView.hidden) {

@@ -5,13 +5,24 @@ import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
+  authenticationOptions,
+  authenticationVerify,
+  listOwnPasskeys,
+  listPasskeysForAdmin,
+  registrationOptions,
+  registrationVerify,
+  revokePasskey,
+} from "./passkeys.js";
+import {
   activityFeed,
   assignmentPage,
   assignProjectFromBody,
+  addCompanyForemanFromBody,
   companiesPage,
   createCompanyFromBody,
   outNow,
   readScope,
+  removeCompanyForemanFromBody,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
   setCompanyPortalFromBody,
@@ -83,6 +94,7 @@ export function createApp(db, options = {}) {
   app.disable("x-powered-by");
   app.set("trust proxy", options.trustProxy ? 1 : false);
   const allowedOrigins = options.allowedOrigins || [];
+  const webauthn = options.webauthn || {};
 
   app.use(securityHeaders);
   app.use(express.json({ limit: "32kb" }));
@@ -159,6 +171,55 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.post(
+    "/api/passkeys/register/options",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const result = await registrationOptions(db, req, webauthn);
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post(
+    "/api/passkeys/register/verify",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const result = await registrationVerify(db, req, webauthn, req.body);
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/passkeys", requireSession, (req, res) => {
+    res.json(listOwnPasskeys(db, req.employee.id));
+  });
+
+  app.post(
+    "/api/passkeys/login/options",
+    asyncRoute(async (req, res) => {
+      const result = await authenticationOptions(db, req, webauthn);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post(
+    "/api/passkeys/login/verify",
+    asyncRoute(async (req, res) => {
+      const result = await authenticationVerify(db, req, webauthn, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/admin/passkeys", requireAdmin, (req, res) => {
+    res.json(listPasskeysForAdmin(db));
+  });
+
+  app.post("/api/admin/passkeys/:id/revoke", requireAdmin, (req, res) => {
+    const result = revokePasskey(db, req.params.id, req.employee);
+    res.status(result.status).json(result.body);
+  });
 
   app.post("/api/logout", requireSession, (req, res) => {
     revokeSession(db, req.sessionId);
@@ -302,6 +363,22 @@ export function createApp(db, options = {}) {
     requireAdmin,
     asyncRoute(async (req, res) => {
       res.json(await setCompanyPortalFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies/:id/foremen",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await addCompanyForemanFromBody(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies/:id/foremen/:foremanId/remove",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(removeCompanyForemanFromBody(db, req.employee, req.params.id, req.params.foremanId));
     }),
   );
 
@@ -588,6 +665,25 @@ export function createApp(db, options = {}) {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "dashboard.html"));
   });
+
+  const passkeyBrowser = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "node_modules",
+    "@simplewebauthn",
+    "browser",
+    "esm",
+  );
+  app.use(
+    "/vendor/simplewebauthn-browser",
+    express.static(passkeyBrowser, {
+      index: false,
+      fallthrough: false,
+      setHeaders(res) {
+        res.setHeader("Cache-Control", "no-cache");
+      },
+    }),
+  );
 
   app.use(
     express.static(publicDir, {
