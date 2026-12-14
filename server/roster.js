@@ -1,5 +1,5 @@
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
-import { assertHourlyRate, createEmployee } from "./accounts.js";
+import { assertHourlyRate, createEmployee, deactivateEmployee, reactivateEmployee } from "./accounts.js";
 import { listWorkerDocuments } from "./documents.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
 
@@ -236,6 +236,49 @@ export async function createRosterWorker(db, employee, body) {
     if (error.status) throw error;
     fail(400, error.message);
   }
+}
+
+function noExtraFields(body) {
+  if (body == null) return;
+  pick(body, []);
+}
+
+function workerById(db, employeeId) {
+  const worker = db
+    .prepare("SELECT id, username, display_name, role FROM employees WHERE id = ?")
+    .get(employeeId);
+  if (!worker || worker.role !== "employee") fail(404, "Worker not found.");
+  return worker;
+}
+
+function workerStatus(worker, active) {
+  return { id: worker.id, username: worker.username, name: worker.display_name, active };
+}
+
+/** Same writes as CLI deactivate-employee: inactive, deactivated_at, sessions cancelled, activity logged. */
+export function deactivateRosterWorker(db, employee, employeeId, body) {
+  noExtraFields(body);
+  const worker = workerById(db, employeeId);
+  try {
+    deactivateEmployee(db, worker.username, adminActor(employee));
+  } catch (error) {
+    if (error.status) throw error;
+    fail(400, error.message);
+  }
+  return workerStatus(worker, false);
+}
+
+/** Turns the worker's account back on. Old sessions stay cancelled. */
+export function reactivateRosterWorker(db, employee, employeeId, body) {
+  noExtraFields(body);
+  const worker = workerById(db, employeeId);
+  try {
+    reactivateEmployee(db, worker.username, adminActor(employee));
+  } catch (error) {
+    if (error.status) throw error;
+    fail(400, error.message);
+  }
+  return workerStatus(worker, true);
 }
 
 export function addWorkerNote(db, employee, employeeId, body) {

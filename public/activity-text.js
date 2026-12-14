@@ -25,6 +25,7 @@ const ACTION_LABELS = {
   "employee.document": "Uploaded document",
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",
+  "employee.reactivate": "Reactivated worker",
   "employee.delete": "Deleted worker",
   "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",

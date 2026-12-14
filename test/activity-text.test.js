@@ -33,6 +33,7 @@ test("activity labels are plain English and unknown actions still read as words"
   assert.equal(actionLabel("employee.document"), "Uploaded document");
   assert.equal(actionLabel("admin.create"), "Added admin");
   assert.equal(actionLabel("employee.deactivate"), "Deactivated worker");
+  assert.equal(actionLabel("employee.reactivate"), "Reactivated worker");
   assert.equal(actionLabel("employee.deactivate", { before: { role: "admin" } }), "Deactivated admin");
   assert.equal(actionLabel("employee.delete"), "Deleted worker");
   assert.equal(actionLabel("employee.delete", { before: { role: "admin" } }), "Deleted admin");

@@ -1,4 +1,4 @@
-import { setWorkerAssignment } from "./accounts.js";
+import { deleteProject, setWorkerAssignment } from "./accounts.js";
 import { setPayRate } from "./agent.js";
 import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
@@ -465,6 +465,20 @@ export function removeCompanyForemanFromBody(db, employee, companyId, foremanId)
 export function setProjectOwnerFromBody(db, employee, projectId, body) {
   const input = pick(body, ["ownerId"]);
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
+}
+
+/** Same writes as CLI delete-project. Punches and signed timesheets stay. */
+export function deactivateJobSite(db, employee, projectId, body) {
+  if (body != null) pick(body, []);
+  const project = db.prepare("SELECT id, name FROM projects WHERE id = ?").get(projectId);
+  if (!project) fail(404, "Job site not found.");
+  try {
+    deleteProject(db, project.name, adminActor(employee));
+  } catch (error) {
+    if (error.status) throw error;
+    fail(400, error.message);
+  }
+  return { id: project.id, name: project.name, active: false };
 }
 
 function cleanNote(value) {

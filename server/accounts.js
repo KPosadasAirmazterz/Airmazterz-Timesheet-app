@@ -314,6 +314,34 @@ export function deactivateEmployee(db, username, actor) {
   return { username: normalized, active: false };
 }
 
+/**
+ * Turns a deactivated account back on. Sessions stay cancelled; the person signs in again.
+ * Passkeys and API keys were not revoked by deactivate, so they work again once active is on.
+ * This matches employee.update when active is set back to true.
+ */
+export function reactivateEmployee(db, username, actor) {
+  const normalized = normalizeUsername(username);
+  const employee = db
+    .prepare("SELECT id, username, display_name, role, active FROM employees WHERE username = ?")
+    .get(normalized);
+  if (!employee) throw new Error(`No employee with username ${normalized}.`);
+  const before = employeeSnapshot(employee);
+  db.transaction(() => {
+    db.prepare("UPDATE employees SET active = 1, deactivated_at = NULL WHERE id = ?").run(employee.id);
+    if (actor) {
+      recordAdminAudit(db, {
+        actor,
+        action: "employee.reactivate",
+        targetType: "employee",
+        targetId: employee.id,
+        before,
+        after: { ...before, active: true },
+      });
+    }
+  })();
+  return { username: normalized, active: true };
+}
+
 /** Keeps every punch and timesheet. Cancels sessions and marks the account inactive. */
 export function deleteEmployee(db, username, actor) {
   return deactivateEmployee(db, username, actor);
