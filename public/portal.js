@@ -142,6 +142,11 @@ function renderSheet(sheet) {
   week.className = "hint";
   week.textContent = weekLine(sheet);
   card.append(title, project, foreman, week, dayList(sheet.days));
+  for (const edit of sheet.hourEdits || []) {
+    const line = document.createElement("p");
+    line.textContent = t("Hours were changed: {reason}", { reason: edit.reason });
+    card.append(line);
+  }
   if (!state.foreman) return card;
   const pinLabel = document.createElement("label");
   pinLabel.textContent = t("PIN");

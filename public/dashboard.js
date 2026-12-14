@@ -1,4 +1,4 @@
-import { overtimeBadgeLabel } from "./admin.js";
+import { chicagoWallToIso, overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
 import { deletionBody } from "./retention-confirm.js";
@@ -25,6 +25,7 @@ const dashError = document.querySelector("#dash-error");
 const dashStatus = document.querySelector("#dash-status");
 const panels = {
   out: document.querySelector("#panel-out"),
+  mailbox: document.querySelector("#panel-mailbox"),
   companies: document.querySelector("#panel-companies"),
   roster: document.querySelector("#panel-roster"),
   activity: document.querySelector("#panel-activity"),
@@ -35,7 +36,8 @@ const panels = {
   records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const TABS = ["out", "mailbox", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -267,6 +269,45 @@ function filenameFromDisposition(header, fallback) {
   return (plain && plain[1]) || fallback || "document";
 }
 
+async function uploadAttachment(companyId, file) {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch(`/api/admin/companies/${companyId}/attachments`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${state.token}` },
+    body,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error(data.error || "Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) throw new Error(data.error || "Could not upload that file.");
+  return data;
+}
+
+async function fetchAttachment(companyId, attachmentId, fallbackName) {
+  const response = await fetch(`/api/admin/companies/${companyId}/attachments/${attachmentId}`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error("Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Could not open that file.");
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackName),
+  };
+}
+
 async function fetchWorkerDocument(workerId, documentId, fallbackName) {
   const response = await fetch(`/api/admin/employees/${workerId}/documents/${documentId}`, {
     headers: { Authorization: `Bearer ${state.token}` },
@@ -431,6 +472,46 @@ function renderSite(site, companyId, payload) {
   return block;
 }
 
+function renderAttachments(company) {
+  const block = el("div", "attachments");
+  block.append(el("h3", null, "Documents"));
+  const form = el("form", "attachment-form");
+  form.dataset.companyId = company.id;
+  const input = document.createElement("input");
+  input.type = "file";
+  input.name = "file";
+  input.accept = FILE_ACCEPT;
+  input.required = true;
+  const upload = el("button", "primary-dark", "Upload");
+  upload.type = "submit";
+  form.append(field("Attach a file", input), upload);
+  block.append(el("p", "hint", "PDF, images, Word, or Excel. 15 MB maximum."));
+  block.append(form);
+  const files = company.attachments || [];
+  if (files.length === 0) block.append(el("p", "hint attachment-empty", "No files yet."));
+  for (const file of files) {
+    const row = el("div", "attachment-row");
+    row.dataset.attachmentId = file.id;
+    row.append(el("p", "detail attachment-name", file.filename));
+    row.append(el("p", "hint", `${file.centralTime} · ${file.uploadedBy}`));
+    const actions = el("div", "attachment-actions");
+    const open = el("button", "ghost", "Open");
+    open.type = "button";
+    open.dataset.openAttachment = file.id;
+    open.dataset.companyId = company.id;
+    open.dataset.filename = file.filename;
+    const download = el("button", "ghost", "Download");
+    download.type = "button";
+    download.dataset.downloadAttachment = file.id;
+    download.dataset.companyId = company.id;
+    download.dataset.filename = file.filename;
+    actions.append(open, download);
+    row.append(actions);
+    block.append(row);
+  }
+  return block;
+}
+
 function renderCompanyCard(company, payload) {
   const card = el("article", "card company-card");
   card.dataset.companyId = company.id;
@@ -474,7 +555,7 @@ function renderCompanyCard(company, payload) {
   ownerButton.type = "button";
   ownerButton.dataset.saveCompanyOwner = company.id;
   ownerPair.append(field(t("Change owner"), ownerSelect), ownerButton);
-  view.append(ownerPair, renderPortal(company), renderForemen(company));
+  view.append(ownerPair, renderPortal(company), renderForemen(company), renderAttachments(company));
 
   if (company.sites.length === 0) view.append(el("p", "hint", t("No job sites yet.")));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
@@ -1109,6 +1190,97 @@ function renderProfile(worker) {
   panels.roster.append(back, card, documents, notes);
 }
 
+function mailboxPunch(punch) {
+  const item = el("li", "punch");
+  item.append(
+    el("p", "punch-when", `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`),
+    el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
+  );
+  const inn = document.createElement("input");
+  inn.type = "datetime-local";
+  inn.className = "correct-in";
+  inn.value = punch.clockInWall || "";
+  const out = document.createElement("input");
+  out.type = "datetime-local";
+  out.className = "correct-out";
+  out.value = punch.clockOutWall || "";
+  const reason = document.createElement("input");
+  reason.className = "correct-reason";
+  reason.maxLength = 500;
+  reason.placeholder = t("Why this time changed");
+  reason.required = true;
+  const save = el("button", "ghost", t("Fix hours"));
+  save.type = "button";
+  save.dataset.correctPunch = punch.id;
+  const inLabel = el("label", null, t("Clock in"));
+  inLabel.append(inn);
+  const outLabel = el("label", null, t("Clock out"));
+  outLabel.append(out);
+  const reasonLabel = el("label", null, t("Reason"));
+  reasonLabel.append(reason);
+  item.append(inLabel, outLabel, reasonLabel, save);
+  return item;
+}
+
+function renderMailbox(payload) {
+  panels.mailbox.replaceChildren();
+  const stack = el("div", "stack");
+  const items = payload?.items || [];
+  if (!items.length) stack.append(el("p", "empty-copy", t("No mailbox items.")));
+  for (const item of items) {
+    const card = el("article", "card");
+    card.dataset.mailboxId = item.id;
+    card.append(el("h2", null, item.workerName));
+    card.append(el("p", null, item.projectName));
+    card.append(el("p", "hint", t("Week of {start} to {end}", {
+      start: formatCalendar(item.weekStart),
+      end: formatCalendar(item.weekEnding),
+    })));
+    card.append(el("p", null, item.kind === "hours" ? t("Hour edit") : t("Flag")));
+    card.append(el("p", null, item.status === "handled" ? t("Status: handled") : t("Status: open")));
+    card.append(el("p", null, t("Who: {name}", { name: item.actorName })));
+    card.append(el("p", null, `${t("Note")}: ${item.note}`));
+    card.append(el("p", "hint", t("When: {when}", { when: formatWhen(item.createdAt) })));
+    const responsible = item.responsible
+      ? t("Responsible: {name}", {
+          name: item.responsible.username
+            ? `${item.responsible.name} (${item.responsible.username})`
+            : item.responsible.name,
+        })
+      : t("No one assigned");
+    card.append(el("p", null, responsible));
+    const actions = el("div", "button-row");
+    const open = el("button", "ghost", t("Open the week"));
+    open.type = "button";
+    open.dataset.openWeek = item.id;
+    actions.append(open);
+    if (item.status !== "handled") {
+      const handle = el("button", "primary-dark", t("Mark handled"));
+      handle.type = "button";
+      handle.dataset.handle = item.id;
+      actions.append(handle);
+    }
+    card.append(actions);
+    const punches = item.punches || [];
+    if (!punches.length) {
+      card.append(el("p", "hint", t("No punches for this week.")));
+    } else {
+      const list = el("ul", "punch-log");
+      for (const punch of punches) list.append(mailboxPunch(punch));
+      card.append(list);
+    }
+    const error = el("p", "form-error");
+    error.hidden = true;
+    card.append(error);
+    stack.append(card);
+  }
+  panels.mailbox.append(stack);
+}
+
+async function loadMailbox() {
+  renderMailbox(await api("/api/admin/mailbox"));
+}
+
 function renderActivity(payload, directory) {
   const names = nameIndex(directory);
   panels.activity.replaceChildren();
@@ -1477,6 +1649,7 @@ async function showTab(tab) {
     panels[name].hidden = !on;
   }
   scopeSwitch.hidden =
+    tab === "mailbox" ||
     tab === "activity" ||
     tab === "notes" ||
     tab === "password" ||
@@ -1486,6 +1659,7 @@ async function showTab(tab) {
     tab === "records";
   armTimer();
   if (tab === "out") await loadOut();
+  else if (tab === "mailbox") await loadMailbox();
   else if (tab === "companies") await loadCompanies();
   else if (tab === "roster") {
     state.workerId = null;
@@ -1691,6 +1865,26 @@ function bind() {
   panels.companies.addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target;
+    if (form.classList.contains("attachment-form")) {
+      const input = form.querySelector('input[type="file"]');
+      const submit = form.querySelector('button[type="submit"]');
+      guard(async () => {
+        const chosen = input.files && input.files[0];
+        if (!chosen) {
+          setError("Choose a file to upload.");
+          return;
+        }
+        submit.disabled = true;
+        try {
+          const saved = await uploadAttachment(form.dataset.companyId, chosen);
+          await loadCompanies();
+          setStatus(`Uploaded ${saved.filename}.`);
+        } finally {
+          if (submit.isConnected) submit.disabled = false;
+        }
+      });
+      return;
+    }
     guard(async () => {
       if (form.id === "create-company") {
         const data = formData(form);
@@ -1988,6 +2182,32 @@ function bind() {
       });
       return;
     }
+    if (button.dataset.openAttachment || button.dataset.downloadAttachment) {
+      if (state.busy) return;
+      const companyId = button.dataset.companyId;
+      const attachmentId = button.dataset.openAttachment || button.dataset.downloadAttachment;
+      const opening = Boolean(button.dataset.openAttachment);
+      const popup = opening ? window.open("about:blank", "_blank") : null;
+      guard(async () => {
+        try {
+          const file = await fetchAttachment(companyId, attachmentId, button.dataset.filename);
+          if (opening && popup && !popup.closed) {
+            const url = URL.createObjectURL(file.blob);
+            popup.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+            setStatus(`Opened ${file.filename}.`);
+            return;
+          }
+          if (popup && !popup.closed) popup.close();
+          saveBlob(file);
+          setStatus(`Downloaded ${file.filename}.`);
+        } catch (error) {
+          if (popup && !popup.closed) popup.close();
+          throw error;
+        }
+      });
+      return;
+    }
     const card = button.closest("[data-company-id], [data-company-name]");
     if (button.dataset.edit && card) {
       card.querySelector(".company-view").hidden = true;
@@ -2098,6 +2318,66 @@ function bind() {
         });
         await loadCompanies();
         setStatus(t("Updated the job site owner."));
+      });
+    }
+  });
+
+  panels.mailbox.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const card = button.closest("[data-mailbox-id]");
+    const error = card?.querySelector(".form-error");
+    if (button.dataset.openWeek) {
+      guard(async () => {
+        const result = await api(`/api/admin/mailbox/${button.dataset.openWeek}/open`, { method: "POST", body: {} });
+        location.assign(`/?weekEnding=${encodeURIComponent(result.weekEnding)}`);
+      });
+      return;
+    }
+    if (button.dataset.handle) {
+      guard(async () => {
+        await api(`/api/admin/mailbox/${button.dataset.handle}/handled`, { method: "POST", body: {} });
+        await loadMailbox();
+        setStatus(t("Marked handled."));
+      });
+      return;
+    }
+    const punch = button.closest(".punch");
+    if (button.dataset.correctPunch) {
+      const reason = punch.querySelector(".correct-reason").value.trim();
+      if (!reason) {
+        if (error) {
+          error.hidden = false;
+          error.textContent = t("Enter a reason before fixing the hours.");
+        }
+        return;
+      }
+      if (error) error.hidden = true;
+      button.dataset.confirmPunch = button.dataset.correctPunch;
+      delete button.dataset.correctPunch;
+      button.textContent = t("Confirm");
+      return;
+    }
+    if (button.dataset.confirmPunch) {
+      const reason = punch.querySelector(".correct-reason").value.trim();
+      if (!reason) {
+        if (error) {
+          error.hidden = false;
+          error.textContent = t("Enter a reason before fixing the hours.");
+        }
+        return;
+      }
+      guard(async () => {
+        await api(`/api/admin/punches/${button.dataset.confirmPunch}/correct`, {
+          method: "POST",
+          body: {
+            clockInAt: chicagoWallToIso(punch.querySelector(".correct-in").value),
+            clockOutAt: chicagoWallToIso(punch.querySelector(".correct-out").value),
+            reason,
+          },
+        });
+        await loadMailbox();
+        setStatus(t("The office changed these hours. A new signature is needed."));
       });
     }
   });

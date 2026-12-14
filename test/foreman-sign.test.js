@@ -82,7 +82,7 @@ test("a foreman can approve only his own company's weeks, and the stamp comes fr
     assignProject(db, otherProject.id, otherCompany.id, "test");
     db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(
       project.id,
-      "ZZ Foreman",
+      "Luis Mora",
       worker.id,
     );
     db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(

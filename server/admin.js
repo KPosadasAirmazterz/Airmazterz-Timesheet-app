@@ -3,6 +3,7 @@ import { projectLabel } from "./labels.js";
 import { mapPunch } from "./timesheet.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { correctPunch } from "./agent.js";
+import { addMailboxItem } from "./mailbox.js";
 import { lockoutResult, noteCredentialAttempt, rejectIfLocked, verifyStoredSecret } from "./auth.js";
 import { addDays, chicagoDate, isSunday, snapToSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
 
@@ -291,6 +292,15 @@ export function correctWorkerPunch(db, admin, punchId, body, now = new Date()) {
     for (const weekEnding of weeks) {
       if (clearWeekPaper(db, punch.employee_id, punch.project_id, weekEnding, nowIso)) resigned = true;
     }
+    addMailboxItem(db, {
+      kind: "hours",
+      employeeId: punch.employee_id,
+      projectId: punch.project_id,
+      weekEnding: snapToSunday(chicagoDate(updated.clock_in_at)),
+      actorName: admin?.name || adminActor(admin),
+      note: body.reason.trim(),
+      createdAt: nowIso,
+    });
     recordAdminAudit(db, {
       actor: adminActor(admin),
       action: "punch.correct",

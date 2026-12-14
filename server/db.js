@@ -161,6 +161,20 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS companies_owner ON companies (owner_id);
 
+    CREATE TABLE IF NOT EXISTS company_attachments (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      stored_name TEXT NOT NULL UNIQUE,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      uploaded_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS company_attachments_company ON company_attachments (company_id, uploaded_at);
+
     CREATE TABLE IF NOT EXISTS admin_audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at TEXT NOT NULL,
@@ -274,6 +288,22 @@ function migrate(db) {
       flagged_at TEXT NOT NULL,
       UNIQUE (employee_id, project_id, week_ending)
     );
+
+    CREATE TABLE IF NOT EXISTS mailbox_items (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('flag', 'hours')),
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'handled')),
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      week_ending TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      handled_at TEXT,
+      handled_by TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS mailbox_items_created ON mailbox_items (created_at);
 
     CREATE TABLE IF NOT EXISTS hour_resets (
       employee_id TEXT NOT NULL REFERENCES employees(id),

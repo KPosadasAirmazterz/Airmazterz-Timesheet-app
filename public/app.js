@@ -574,6 +574,11 @@ async function loadWorkspace() {
   showApp();
   await refreshPasskeyCards();
   if (me.role === "admin") {
+    const requested = new URLSearchParams(location.search).get("weekEnding");
+    if (requested && isValidISODate(requested)) {
+      const snapped = snapToSunday(requested);
+      if (snapped) adminWeekInput.value = snapped;
+    }
     await loadAdminWeek();
     return;
   }

@@ -1,5 +1,6 @@
 import { setWorkerAssignment } from "./accounts.js";
 import { setPayRate } from "./agent.js";
+import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
   assignProject,
@@ -255,6 +256,7 @@ export function companiesPage(db, { scope, viewerId }) {
     )
     .all();
 
+  const files = attachmentsByCompany(db);
   const foremenByCompany = activeForemenByCompany(db);
   const rateRows = db
     .prepare("SELECT company_id, trade, hourly_rate FROM company_bill_rates ORDER BY position")
@@ -297,6 +299,7 @@ export function companiesPage(db, { scope, viewerId }) {
       billRates: ratesByCompany.get(company.id) || [],
       proposal: proposalByCompany.get(company.id) || null,
       sites,
+      attachments: files.get(company.id) || [],
     });
   }
 

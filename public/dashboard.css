@@ -408,7 +408,7 @@ body {
 
   .dash-tabs {
     flex: 1 1 auto;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .dash-scope {
@@ -540,4 +540,38 @@ label.proposal-filled textarea,
   .dash-tabs {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
+}
+
+.attachments {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.attachments h3 {
+  margin-top: 0;
+}
+
+.attachment-form {
+  display: grid;
+  gap: 8px;
+}
+
+.attachment-row {
+  margin-top: 12px;
+}
+
+.attachment-name {
+  font-weight: 750;
+}
+
+.attachment-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.attachments .attachment-form button,
+.attachments .attachment-actions button {
+  width: 100%;
 }

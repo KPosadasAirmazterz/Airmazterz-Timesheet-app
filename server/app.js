@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
+import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
@@ -35,7 +36,7 @@ import {
   updateCompanyFromBody,
   workerNotes,
 } from "./dashboard.js";
-import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument, uploadByteLimit } from "./documents.js";
+import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
 import { addWorkerNote, createRosterWorker, rosterPage, workerProfile } from "./roster.js";
 import {
   approveTimesheet,
@@ -48,6 +49,7 @@ import {
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { getCompanyProposal } from "./companies.js";
 import { contentDisposition } from "./proposal.js";
+import { handleMailboxItem, listMailbox, openMailboxItem } from "./mailbox.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 import {
@@ -495,6 +497,48 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post(
+    "/api/admin/companies/:id/attachments",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const saved = await saveCompanyAttachment(db, {
+        uploadDir,
+        employee: req.employee,
+        companyId: req.params.id,
+        req,
+        maxBytes: maxUploadBytes,
+      });
+      res.status(201).json(saved);
+    }),
+  );
+
+  app.get(
+    "/api/admin/companies/:id/attachments/:attachmentId",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const file = await readCompanyAttachment(db, uploadDir, req.params.id, req.params.attachmentId);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Disposition", file.disposition);
+      res.setHeader("Content-Length", String(file.size));
+      const stream = createReadStream(file.path);
+      stream.on("error", () => {
+        if (!res.headersSent) res.status(404).json({ error: "File not found." });
+        else res.destroy();
+      });
+      stream.pipe(res);
+    }),
+  );
+
   app.post("/api/admin/projects/:id/company", requireAdmin, (req, res, next) => {
     try {
       res.json(assignProjectFromBody(db, req.employee, req.params.id, req.body));
@@ -624,6 +668,30 @@ export function createApp(db, options = {}) {
         already: revoked.already,
         status: "revoked",
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/mailbox", requireAdmin, (req, res, next) => {
+    try {
+      res.json(listMailbox(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/mailbox/:id/open", requireAdmin, (req, res, next) => {
+    try {
+      res.json(openMailboxItem(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/mailbox/:id/handled", requireAdmin, (req, res, next) => {
+    try {
+      res.json(handleMailboxItem(db, req.employee, req.params.id));
     } catch (error) {
       next(error);
     }
