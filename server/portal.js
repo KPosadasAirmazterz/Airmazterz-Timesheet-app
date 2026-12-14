@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { assertUsername, BCRYPT_COST, cleanName, normalizeUsername } from "./accounts.js";
 import { recordAdminAudit } from "./audit.js";
+import { addMailboxItem } from "./mailbox.js";
 import {
   dummyPasswordHash,
   hashToken,
@@ -12,7 +13,7 @@ import {
   verifyStoredSecret,
 } from "./auth.js";
 import { projectLabel } from "./labels.js";
-import { weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, weekStartMonday } from "./time.js";
 
 const PIN_RE = /^\d{6,8}$/;
 const NOTE_MAX = 500;
@@ -485,10 +486,34 @@ async function assertActionPin(db, company, pin, now, req) {
   return assertForemanPin(db, company, pin, now, req);
 }
 
+function hourEditReasons(db, employeeId, projectId, weekEnding) {
+  const weekStart = weekStartMonday(weekEnding);
+  const rangeStart = `${addDays(weekEnding, -8)}T00:00:00.000Z`;
+  const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
+  const rows = db
+    .prepare(
+      `SELECT clock_in_at, correction_reason
+       FROM punches
+       WHERE employee_id = ? AND project_id = ? AND clock_out_at IS NOT NULL
+         AND correction_reason IS NOT NULL AND correction_reason != ''
+         AND clock_in_at >= ? AND clock_in_at < ?
+       ORDER BY clock_in_at, id`,
+    )
+    .all(employeeId, projectId, rangeStart, rangeEnd);
+  const reasons = [];
+  for (const row of rows) {
+    const date = chicagoDate(row.clock_in_at);
+    if (date < weekStart || date > weekEnding) continue;
+    const reason = String(row.correction_reason).replace(/\s+/g, " ").trim();
+    if (reason && !reasons.includes(reason)) reasons.push(reason);
+  }
+  return reasons.map((reason) => ({ reason }));
+}
+
 export function portalQueue(db, company) {
   const rows = db
     .prepare(
-      `SELECT t.id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
+      `SELECT t.id, t.employee_id, t.project_id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
               t.regular_hours, t.overtime_hours, t.total_hours,
               e.display_name AS worker_name, e.assigned_foreman, pr.name AS project_name,
               c.name AS company_name, c.address AS company_address, c.city AS company_city
@@ -525,6 +550,7 @@ export function portalQueue(db, company) {
       overtime: row.overtime_hours,
       total: row.total_hours,
       submittedAt: row.submitted_at,
+      hourEdits: hourEditReasons(db, row.employee_id, row.project_id, row.week_ending),
     })),
   };
 }
@@ -578,6 +604,24 @@ export async function flagTimesheet(db, company, timesheetId, { pin, note }, now
     ).run(flagId, sheet.employee_id, sheet.project_id, sheet.week_ending, company.id, company.name, cleaned, flaggedAt);
     const removed = db.prepare("DELETE FROM timesheets WHERE id = ? AND approved_at IS NULL").run(sheet.id);
     if (removed.changes !== 1) throw fail(409, "This timesheet is already approved.");
+    const mailboxId = addMailboxItem(db, {
+      kind: "flag",
+      employeeId: sheet.employee_id,
+      projectId: sheet.project_id,
+      weekEnding: sheet.week_ending,
+      actorName: company.name,
+      note: cleaned,
+      createdAt: flaggedAt,
+    });
+    recordAdminAudit(db, {
+      actor: company.name,
+      action: "mailbox.flag",
+      targetType: "mailbox",
+      targetId: mailboxId,
+      before: null,
+      after: { name: sheet.worker_name, note: cleaned, weekEnding: sheet.week_ending, status: "open" },
+      now,
+    });
   })();
   return {
     id: sheet.id,

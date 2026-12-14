@@ -1,4 +1,4 @@
-import { overtimeBadgeLabel } from "./admin.js";
+import { chicagoWallToIso, overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
 import { deletionBody } from "./retention-confirm.js";
@@ -25,6 +25,7 @@ const dashError = document.querySelector("#dash-error");
 const dashStatus = document.querySelector("#dash-status");
 const panels = {
   out: document.querySelector("#panel-out"),
+  mailbox: document.querySelector("#panel-mailbox"),
   companies: document.querySelector("#panel-companies"),
   roster: document.querySelector("#panel-roster"),
   activity: document.querySelector("#panel-activity"),
@@ -35,7 +36,7 @@ const panels = {
   records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const TABS = ["out", "mailbox", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
@@ -1023,6 +1024,97 @@ function renderProfile(worker) {
   panels.roster.append(back, card, documents, notes);
 }
 
+function mailboxPunch(punch) {
+  const item = el("li", "punch");
+  item.append(
+    el("p", "punch-when", `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`),
+    el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
+  );
+  const inn = document.createElement("input");
+  inn.type = "datetime-local";
+  inn.className = "correct-in";
+  inn.value = punch.clockInWall || "";
+  const out = document.createElement("input");
+  out.type = "datetime-local";
+  out.className = "correct-out";
+  out.value = punch.clockOutWall || "";
+  const reason = document.createElement("input");
+  reason.className = "correct-reason";
+  reason.maxLength = 500;
+  reason.placeholder = t("Why this time changed");
+  reason.required = true;
+  const save = el("button", "ghost", t("Fix hours"));
+  save.type = "button";
+  save.dataset.correctPunch = punch.id;
+  const inLabel = el("label", null, t("Clock in"));
+  inLabel.append(inn);
+  const outLabel = el("label", null, t("Clock out"));
+  outLabel.append(out);
+  const reasonLabel = el("label", null, t("Reason"));
+  reasonLabel.append(reason);
+  item.append(inLabel, outLabel, reasonLabel, save);
+  return item;
+}
+
+function renderMailbox(payload) {
+  panels.mailbox.replaceChildren();
+  const stack = el("div", "stack");
+  const items = payload?.items || [];
+  if (!items.length) stack.append(el("p", "empty-copy", t("No mailbox items.")));
+  for (const item of items) {
+    const card = el("article", "card");
+    card.dataset.mailboxId = item.id;
+    card.append(el("h2", null, item.workerName));
+    card.append(el("p", null, item.projectName));
+    card.append(el("p", "hint", t("Week of {start} to {end}", {
+      start: formatCalendar(item.weekStart),
+      end: formatCalendar(item.weekEnding),
+    })));
+    card.append(el("p", null, item.kind === "hours" ? t("Hour edit") : t("Flag")));
+    card.append(el("p", null, item.status === "handled" ? t("Status: handled") : t("Status: open")));
+    card.append(el("p", null, t("Who: {name}", { name: item.actorName })));
+    card.append(el("p", null, `${t("Note")}: ${item.note}`));
+    card.append(el("p", "hint", t("When: {when}", { when: formatWhen(item.createdAt) })));
+    const responsible = item.responsible
+      ? t("Responsible: {name}", {
+          name: item.responsible.username
+            ? `${item.responsible.name} (${item.responsible.username})`
+            : item.responsible.name,
+        })
+      : t("No one assigned");
+    card.append(el("p", null, responsible));
+    const actions = el("div", "button-row");
+    const open = el("button", "ghost", t("Open the week"));
+    open.type = "button";
+    open.dataset.openWeek = item.id;
+    actions.append(open);
+    if (item.status !== "handled") {
+      const handle = el("button", "primary-dark", t("Mark handled"));
+      handle.type = "button";
+      handle.dataset.handle = item.id;
+      actions.append(handle);
+    }
+    card.append(actions);
+    const punches = item.punches || [];
+    if (!punches.length) {
+      card.append(el("p", "hint", t("No punches for this week.")));
+    } else {
+      const list = el("ul", "punch-log");
+      for (const punch of punches) list.append(mailboxPunch(punch));
+      card.append(list);
+    }
+    const error = el("p", "form-error");
+    error.hidden = true;
+    card.append(error);
+    stack.append(card);
+  }
+  panels.mailbox.append(stack);
+}
+
+async function loadMailbox() {
+  renderMailbox(await api("/api/admin/mailbox"));
+}
+
 function renderActivity(payload, directory) {
   const names = nameIndex(directory);
   panels.activity.replaceChildren();
@@ -1391,6 +1483,7 @@ async function showTab(tab) {
     panels[name].hidden = !on;
   }
   scopeSwitch.hidden =
+    tab === "mailbox" ||
     tab === "activity" ||
     tab === "notes" ||
     tab === "password" ||
@@ -1400,6 +1493,7 @@ async function showTab(tab) {
     tab === "records";
   armTimer();
   if (tab === "out") await loadOut();
+  else if (tab === "mailbox") await loadMailbox();
   else if (tab === "companies") await loadCompanies();
   else if (tab === "roster") {
     state.workerId = null;
@@ -2024,6 +2118,66 @@ function bind() {
         });
         await loadCompanies();
         setStatus(t("Updated the job site owner."));
+      });
+    }
+  });
+
+  panels.mailbox.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const card = button.closest("[data-mailbox-id]");
+    const error = card?.querySelector(".form-error");
+    if (button.dataset.openWeek) {
+      guard(async () => {
+        const result = await api(`/api/admin/mailbox/${button.dataset.openWeek}/open`, { method: "POST", body: {} });
+        location.assign(`/?weekEnding=${encodeURIComponent(result.weekEnding)}`);
+      });
+      return;
+    }
+    if (button.dataset.handle) {
+      guard(async () => {
+        await api(`/api/admin/mailbox/${button.dataset.handle}/handled`, { method: "POST", body: {} });
+        await loadMailbox();
+        setStatus(t("Marked handled."));
+      });
+      return;
+    }
+    const punch = button.closest(".punch");
+    if (button.dataset.correctPunch) {
+      const reason = punch.querySelector(".correct-reason").value.trim();
+      if (!reason) {
+        if (error) {
+          error.hidden = false;
+          error.textContent = t("Enter a reason before fixing the hours.");
+        }
+        return;
+      }
+      if (error) error.hidden = true;
+      button.dataset.confirmPunch = button.dataset.correctPunch;
+      delete button.dataset.correctPunch;
+      button.textContent = t("Confirm");
+      return;
+    }
+    if (button.dataset.confirmPunch) {
+      const reason = punch.querySelector(".correct-reason").value.trim();
+      if (!reason) {
+        if (error) {
+          error.hidden = false;
+          error.textContent = t("Enter a reason before fixing the hours.");
+        }
+        return;
+      }
+      guard(async () => {
+        await api(`/api/admin/punches/${button.dataset.confirmPunch}/correct`, {
+          method: "POST",
+          body: {
+            clockInAt: chicagoWallToIso(punch.querySelector(".correct-in").value),
+            clockOutAt: chicagoWallToIso(punch.querySelector(".correct-out").value),
+            reason,
+          },
+        });
+        await loadMailbox();
+        setStatus(t("The office changed these hours. A new signature is needed."));
       });
     }
   });
