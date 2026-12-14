@@ -424,6 +424,49 @@ const spanish = {
   "Attached new-hire packet": "Adjuntó los documentos de nuevo ingreso",
   "Sent new-hire packet": "Envió los documentos de nuevo ingreso",
   "Where": "Dónde",
+  "Records": "Registros",
+  "Record retention": "Conservación de registros",
+  "Years": "Años",
+  "How long to keep personal records for applicants and former workers.":
+    "Por cuánto tiempo se guardan los datos personales de solicitantes y trabajadores anteriores.",
+  "Nothing is deleted on its own. Use Delete expired records when you are ready.":
+    "Nada se borra solo. Usa Eliminar registros vencidos cuando estés listo.",
+  "Tax records such as Form W-4 and pay data are normally kept 4 years. This period is under 4 years. Hours and pay rates stay. A lawyer should confirm this period.":
+    "Los registros de impuestos, como el formulario W-4 y los datos de pago, normalmente se guardan 4 años. Este plazo es menor de 4 años. Las horas y las tarifas de pago se quedan. Un abogado debe confirmar este plazo.",
+  "Saved the retention period.": "Se guardó el plazo de conservación.",
+  "Records past retention": "Registros fuera del plazo",
+  "No records are past the retention period.": "Ningún registro pasó el plazo de conservación.",
+  "Applicant": "Solicitante",
+  "Former worker": "Trabajador anterior",
+  "Former admin": "Administrador anterior",
+  "Applied {date}": "Solicitó el {date}",
+  "Left on {date}": "Salió el {date}",
+  "Eligible since {date}": "Se puede borrar desde el {date}",
+  "Form I-9 is kept until {date}. That is the later of 3 years after the hire date or 1 year after the worker left.":
+    "El formulario I-9 se conserva hasta el {date}. Es lo que ocurra más tarde: 3 años después de la contratación o 1 año después de que el trabajador salió.",
+  "Removes the application and the new-hire packet: W-4, I-9, direct deposit, and signature.":
+    "Quita la solicitud y los documentos de nuevo ingreso: W-4, I-9, depósito directo y firma.",
+  "Removes the application.": "Quita la solicitud.",
+  "Removes the name, sign-in, and new-hire packet. Hours and pay rates stay.":
+    "Quita el nombre, el acceso y los documentos de nuevo ingreso. Las horas y las tarifas de pago se quedan.",
+  "Removes the name and sign-in. Hours and pay rates stay.":
+    "Quita el nombre y el acceso. Las horas y las tarifas de pago se quedan.",
+  "Delete this record": "Eliminar este registro",
+  "Delete expired records": "Eliminar registros vencidos",
+  "This permanently removes personal details from {count} expired record. Hours and pay rates stay. The activity log stores the record ID and field names, not the values.":
+    "Esto quita para siempre los datos personales de {count} registro vencido. Las horas y las tarifas de pago se quedan. El registro de actividad guarda el identificador y los nombres de los campos, no los valores.",
+  "This permanently removes personal details from {count} expired records. Hours and pay rates stay. The activity log stores record IDs and field names, not the values.":
+    "Esto quita para siempre los datos personales de {count} registros vencidos. Las horas y las tarifas de pago se quedan. El registro de actividad guarda los identificadores y los nombres de los campos, no los valores.",
+  "Confirm delete": "Confirmar eliminación",
+  "Deleted {count} expired record.": "Se eliminó {count} registro vencido.",
+  "Deleted {count} expired records.": "Se eliminaron {count} registros vencidos.",
+  "Enter a whole number of years from 1 to 25.": "Escribe un número entero de años del 1 al 25.",
+  "Confirm the deletion before expired records are removed.":
+    "Confirma la eliminación antes de quitar los registros vencidos.",
+  "That record is not past the retention period.": "Ese registro no pasó el plazo de conservación.",
+  "Choose a record to delete.": "Elige un registro para eliminar.",
+  "Saved retention period": "Guardó el plazo de conservación",
+  "Deleted expired personal data": "Eliminó datos personales vencidos",
   "or": "o",
   "Sign in with fingerprint or face": "Entrar con huella o cara",
   "Fingerprint or face login": "Entrar con huella o cara",

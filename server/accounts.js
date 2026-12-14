@@ -115,9 +115,20 @@ export async function createEmployee(db, options = {}) {
   const rateId = hourlyRate == null ? null : crypto.randomUUID();
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at, company_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, normalized, displayName, passwordHash, role, active ? 1 : 0, createdAt, company ? company.id : null);
+      `INSERT INTO employees (
+         id, username, display_name, password_hash, role, active, created_at, hired_at, company_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      normalized,
+      displayName,
+      passwordHash,
+      role,
+      active ? 1 : 0,
+      createdAt,
+      role === "employee" ? createdAt : null,
+      company ? company.id : null,
+    );
     if (hourlyRate != null) {
       db.prepare(
         "INSERT INTO pay_rates (id, employee_id, hourly_rate, effective_date, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -282,7 +293,9 @@ export function deactivateEmployee(db, username, actor) {
   const now = new Date().toISOString();
   const before = employeeSnapshot(employee);
   db.transaction(() => {
-    db.prepare("UPDATE employees SET active = 0 WHERE id = ?").run(employee.id);
+    db.prepare(
+      "UPDATE employees SET active = 0, deactivated_at = COALESCE(deactivated_at, ?) WHERE id = ?",
+    ).run(now, employee.id);
     db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(
       now,
       employee.id,

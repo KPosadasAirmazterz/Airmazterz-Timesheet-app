@@ -130,8 +130,16 @@ function employeeUpdate(db, args) {
   const name = args.name == null ? employee.display_name : cleanName(args.name, "Name");
   const active = args.active == null ? employee.active === 1 : args.active;
   const now = new Date().toISOString();
+  let deactivatedAt = employee.deactivated_at ?? null;
+  if (args.active === true) deactivatedAt = null;
+  if (args.active === false) deactivatedAt = employee.deactivated_at || now;
   db.transaction(() => {
-    db.prepare("UPDATE employees SET display_name = ?, active = ? WHERE id = ?").run(name, active ? 1 : 0, employee.id);
+    db.prepare("UPDATE employees SET display_name = ?, active = ?, deactivated_at = ? WHERE id = ?").run(
+      name,
+      active ? 1 : 0,
+      deactivatedAt,
+      employee.id,
+    );
     if (!active) {
       db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(now, employee.id);
     }
