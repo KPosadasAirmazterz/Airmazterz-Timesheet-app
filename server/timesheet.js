@@ -1,20 +1,13 @@
 import crypto from "node:crypto";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
+import { projectLabel } from "./labels.js";
 import { normalizeLocation } from "./location.js";
-import { addDays, chicagoDate, isSunday, isValidISODate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 function httpError(status, message) {
   const error = new Error(message);
   error.status = status;
   return error;
-}
-
-function cleanRequired(value, label, max) {
-  if (typeof value !== "string") throw httpError(400, `${label} is required.`);
-  const cleaned = value.replace(/\s+/g, " ").trim();
-  if (!cleaned) throw httpError(400, `${label} is required.`);
-  if (cleaned.length > max) throw httpError(400, `${label} must be ${max} characters or fewer.`);
-  return cleaned;
 }
 
 function mapLocation(status, reason, latitude, longitude, accuracy, capturedAt) {
@@ -79,10 +72,47 @@ function inThisWeek(row, weekStart, weekEnding) {
   return date >= weekStart && date <= weekEnding;
 }
 
-export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
-  const ending = weekEnding || weekEndingForInstant(new Date());
-  if (!isSunday(ending)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
+function cleanForeman(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  return cleaned || null;
+}
+
+/** The worker's own assignment. Client week, project, and foreman values are never read. */
+export function workerAssignment(db, employeeId) {
+  const row = db
+    .prepare(
+      `SELECT e.assigned_project_id AS project_id,
+              e.assigned_foreman AS foreman,
+              p.name AS project_name,
+              p.active AS project_active,
+              c.name AS company_name, c.address AS company_address, c.city AS company_city
+       FROM employees e
+       LEFT JOIN projects p ON p.id = e.assigned_project_id
+       LEFT JOIN companies c ON c.id = p.company_id
+       WHERE e.id = ?`,
+    )
+    .get(employeeId);
+  const project =
+    row?.project_id && row.project_name && row.project_active === 1
+      ? {
+          id: row.project_id,
+          name: projectLabel({
+            name: row.project_name,
+            companyName: row.company_name,
+            companyAddress: row.company_address,
+            companyCity: row.company_city,
+          }),
+        }
+      : null;
+  return { project, foreman: cleanForeman(row?.foreman) };
+}
+
+export function weekPayload(db, employeeId) {
+  const ending = weekEndingForInstant(new Date());
   const weekStart = weekStartMonday(ending);
+  const assignment = workerAssignment(db, employeeId);
+  const project = assignment.project;
   const openRow = openPunchRow(db, employeeId);
   const openPunch = openRow
     ? { ...mapPunch(openRow), inThisWeek: inThisWeek(openRow, weekStart, ending) }
@@ -92,7 +122,9 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
     weekEnding: ending,
     weekStart,
     timeZone: "America/Chicago",
-    projectId: null,
+    projectId: project?.id ?? null,
+    projectName: project?.name ?? null,
+    foreman: assignment.foreman,
     days: emptyDays(weekStart),
     regular: 0,
     overtime: 0,
@@ -102,10 +134,7 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
     submission: null,
   };
 
-  if (!projectId) return base;
-
-  const project = db.prepare("SELECT id, name, active FROM projects WHERE id = ?").get(projectId);
-  if (!project) throw httpError(400, "Choose a project.");
+  if (!project) return base;
 
   // Wide UTC bounds, then Central Time dates decide what is actually in the week.
   const rangeStart = `${addDays(ending, -8)}T00:00:00.000Z`;
@@ -127,11 +156,30 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
     .map(mapPunch);
   const submission = db
     .prepare(
-      `SELECT id, submitted_at, foreman, signature, regular_hours, overtime_hours, total_hours
+      `SELECT id, submitted_at, foreman, signature, regular_hours, overtime_hours, total_hours,
+              approved_at, approved_company_name, approved_admin_name
        FROM timesheets
        WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
     )
     .get(employeeId, project.id, ending);
+  const flag = submission
+    ? null
+    : db
+        .prepare(
+          `SELECT company_name, note, flagged_at, kind
+           FROM timesheet_flags
+           WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
+        )
+        .get(employeeId, project.id, ending);
+
+  const reset = submission
+    ? null
+    : db
+        .prepare(
+          `SELECT created_at FROM hour_resets
+           WHERE employee_id = ? AND project_id = ? AND week_ending = ?`,
+        )
+        .get(employeeId, project.id, ending);
 
   return {
     ...base,
@@ -140,7 +188,11 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
     regular: summary.regular,
     overtime: summary.overtime,
     total: summary.total,
-    punches: visible,
+    punches: visible.map((punch) => ({ ...punch, projectName: project.name })),
+    flag: flag
+      ? { companyName: flag.company_name, note: flag.note, flaggedAt: flag.flagged_at, kind: flag.kind || "flag" }
+      : null,
+    reset: reset ? { at: reset.created_at } : null,
     submission: submission
       ? {
           id: submission.id,
@@ -150,6 +202,8 @@ export function weekPayload(db, employeeId, { weekEnding, projectId } = {}) {
           regular: submission.regular_hours,
           overtime: submission.overtime_hours,
           total: submission.total_hours,
+          approvedAt: submission.approved_at,
+          approvedBy: submission.approved_company_name || submission.approved_admin_name,
         }
       : null,
   };
@@ -167,9 +221,8 @@ export function clock(db, employee, body) {
 
     if (action === "in") {
       if (open) throw httpError(400, "You are already clocked in.");
-      const projectId = typeof body?.projectId === "string" ? body.projectId : "";
-      const project = db.prepare("SELECT id FROM projects WHERE id = ? AND active = 1").get(projectId);
-      if (!project) throw httpError(400, "Choose a project before clocking in.");
+      const project = workerAssignment(db, employee.id).project;
+      if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       db.prepare(
@@ -220,7 +273,10 @@ export function clock(db, employee, body) {
     return open.id;
   })();
 
-  return mapPunch(punchById(db, punchId));
+  const punch = mapPunch(punchById(db, punchId));
+  const labeled = workerAssignment(db, employee.id).project;
+  if (labeled && punch.projectId === labeled.id) punch.projectName = labeled.name;
+  return punch;
 }
 
 function rejectCrewNotes(body) {
@@ -232,19 +288,17 @@ function rejectCrewNotes(body) {
 
 export function submitTimesheet(db, employee, body) {
   rejectCrewNotes(body);
-  const weekEnding = body?.weekEnding;
-  if (!isSunday(weekEnding)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
-  const projectId = typeof body?.projectId === "string" ? body.projectId : "";
-  const project = db.prepare("SELECT id, name, active FROM projects WHERE id = ?").get(projectId);
-  if (!project || project.active !== 1) throw httpError(400, "Choose a project.");
-  const foreman = cleanRequired(body?.foreman, "Foreman", 80);
-  const signature = cleanRequired(body?.signature, "Signature", 80);
+  const weekEnding = weekEndingForInstant(new Date());
+  const assignment = workerAssignment(db, employee.id);
+  const project = assignment.project;
+  if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
+  const foreman = assignment.foreman;
+  if (!foreman) throw httpError(400, "No foreman assigned yet. Contact the office.");
+  // The worker no longer types a signature or notes. A client-supplied name or date is ignored.
+  // The foreman signs later with his own login, and the server stamps today's date.
+  const signature = "";
   const dateSubmitted = todayChicago(new Date());
-  let signatureDate = dateSubmitted;
-  if (body?.signatureDate) {
-    if (!isValidISODate(body.signatureDate)) throw httpError(400, "Signature date is not a real date.");
-    signatureDate = body.signatureDate;
-  }
+  const signatureDate = dateSubmitted;
 
   return db.transaction(() => {
     const existing = db
@@ -299,6 +353,12 @@ export function submitTimesheet(db, employee, body) {
       }
       throw error;
     }
+    db.prepare(
+      "DELETE FROM timesheet_flags WHERE employee_id = ? AND project_id = ? AND week_ending = ?",
+    ).run(employee.id, project.id, weekEnding);
+    db.prepare(
+      "DELETE FROM hour_resets WHERE employee_id = ? AND project_id = ? AND week_ending = ?",
+    ).run(employee.id, project.id, weekEnding);
 
     return {
       id,

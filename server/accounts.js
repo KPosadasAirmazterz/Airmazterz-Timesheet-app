@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { recordAdminAudit } from "./audit.js";
+import { isValidISODate } from "./time.js";
 
 export const BCRYPT_COST = 12;
 
@@ -69,7 +70,20 @@ function assertAdminId(db, ownerId) {
   return row.id;
 }
 
-export async function createEmployee(db, { username, name, pin, role = "employee", actor } = {}) {
+export function assertHourlyRate(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 500) {
+    throw new Error("Pay rate must be a dollar amount greater than 0 and at most 500.");
+  }
+  const cents = Math.round(value * 100);
+  if (Math.abs(value * 100 - cents) > 1e-6) {
+    throw new Error("Pay rate must be a dollar amount greater than 0 and at most 500.");
+  }
+  return cents / 100;
+}
+
+export async function createEmployee(db, options = {}) {
+  const { username, name, pin, role = "employee", actor } = options;
+  const active = options.active !== false;
   const normalized = normalizeUsername(username);
   assertUsername(normalized);
   if (role !== "employee" && role !== "admin") throw new Error("Role must be employee or admin.");
@@ -77,15 +91,38 @@ export async function createEmployee(db, { username, name, pin, role = "employee
   const displayName = cleanName(name, "Name");
   const existing = db.prepare("SELECT id FROM employees WHERE username = ?").get(normalized);
   if (existing) throw new Error(`Username ${normalized} already exists.`);
+  let company = null;
+  if (options.companyId != null) {
+    company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(options.companyId);
+    if (!company) throw new Error("Company not found.");
+  }
+  let hourlyRate = null;
+  let effectiveDate = null;
+  if (options.hourlyRate != null) {
+    hourlyRate = assertHourlyRate(options.hourlyRate);
+    if (!isValidISODate(options.effectiveDate)) throw new Error("effectiveDate must be a YYYY-MM-DD date.");
+    effectiveDate = options.effectiveDate;
+  }
   const passwordHash = await bcrypt.hash(pin, BCRYPT_COST);
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  const after = { id, username: normalized, name: displayName, role, active: true };
+  const after = { id, username: normalized, name: displayName, role, active };
+  if (company) after.companyId = company.id;
+  if (hourlyRate != null) {
+    after.hourlyRate = hourlyRate;
+    after.effectiveDate = effectiveDate;
+  }
+  const rateId = hourlyRate == null ? null : crypto.randomUUID();
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?)`,
-    ).run(id, normalized, displayName, passwordHash, role, createdAt);
+      `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at, company_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, normalized, displayName, passwordHash, role, active ? 1 : 0, createdAt, company ? company.id : null);
+    if (hourlyRate != null) {
+      db.prepare(
+        "INSERT INTO pay_rates (id, employee_id, hourly_rate, effective_date, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(rateId, id, hourlyRate, effectiveDate, createdAt);
+    }
     if (actor) {
       recordAdminAudit(db, {
         actor,
@@ -98,6 +135,83 @@ export async function createEmployee(db, { username, name, pin, role = "employee
     }
   })();
   return { id, username: normalized, name: displayName, role };
+}
+
+function httpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function cleanAssignedForeman(value) {
+  if (typeof value !== "string") throw httpError(400, "Foreman must be text.");
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (cleaned.length > 80) throw httpError(400, "Foreman must be 80 characters or fewer.");
+  return cleaned || null;
+}
+
+export function setWorkerAssignment(db, workerId, { projectId, foreman, inHouseForeman }, actor) {
+  const employee = db
+    .prepare(
+      `SELECT id, username, display_name, role, active, assigned_project_id, assigned_foreman, in_house_foreman
+       FROM employees WHERE id = ?`,
+    )
+    .get(workerId);
+  if (!employee || employee.role !== "employee" || employee.active !== 1) {
+    throw httpError(404, "Worker not found.");
+  }
+
+  let nextProject = null;
+  if (projectId != null && projectId !== "") {
+    if (typeof projectId !== "string") throw httpError(400, "projectId must be a project id or null.");
+    nextProject = db.prepare("SELECT id, name, active FROM projects WHERE id = ?").get(projectId);
+    if (!nextProject || nextProject.active !== 1) throw httpError(400, "Choose an active project.");
+  }
+  const nextForeman = cleanAssignedForeman(foreman);
+  if (inHouseForeman != null && typeof inHouseForeman !== "boolean") {
+    throw httpError(400, "inHouseForeman must be true or false.");
+  }
+  const nextInHouse = typeof inHouseForeman === "boolean" ? inHouseForeman : employee.in_house_foreman === 1;
+
+  const beforeProject = employee.assigned_project_id
+    ? db.prepare("SELECT id, name FROM projects WHERE id = ?").get(employee.assigned_project_id)
+    : null;
+  const before = {
+    id: employee.id,
+    name: employee.display_name,
+    username: employee.username,
+    projectName: beforeProject?.name ?? null,
+    foreman: cleanForemanOrNull(employee.assigned_foreman),
+    inHouseForeman: employee.in_house_foreman === 1,
+  };
+  const after = {
+    ...before,
+    projectName: nextProject?.name ?? null,
+    foreman: nextForeman,
+    inHouseForeman: nextInHouse,
+  };
+  if (JSON.stringify(before) === JSON.stringify(after)) return after;
+
+  db.transaction(() => {
+    db.prepare(
+      "UPDATE employees SET assigned_project_id = ?, assigned_foreman = ?, in_house_foreman = ? WHERE id = ?",
+    ).run(nextProject?.id ?? null, nextForeman, nextInHouse ? 1 : 0, employee.id);
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "employee.assign",
+      targetType: "employee",
+      targetId: employee.id,
+      before,
+      after,
+    });
+  })();
+  return after;
+}
+
+function cleanForemanOrNull(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  return cleaned || null;
 }
 
 export function createProject(db, { name, ownerId = null, companyId = null, actor } = {}) {

@@ -8,21 +8,54 @@ export const LOCKOUT_MS = 15 * 60 * 1000;
 export const MAX_FAILURES = 5;
 
 const dummyHashReady = bcrypt.hash("not-a-real-pin", BCRYPT_COST);
+const BCRYPT_RE = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
+
+export function dummyPasswordHash() {
+  return dummyHashReady;
+}
 
 export function hashToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-export function clientKeyFromRequest(req) {
-  const trustProxy = Boolean(req.app?.get("trust proxy"));
-  if (trustProxy) {
-    const forwarded = req.get("x-forwarded-for");
-    if (forwarded) {
-      const first = forwarded.split(",")[0].trim();
-      if (first) return first.replace(/^::ffff:/, "");
+export function isBcryptHash(stored) {
+  return typeof stored === "string" && BCRYPT_RE.test(stored);
+}
+
+function secretsEqual(left, right) {
+  const a = crypto.createHash("sha256").update(String(left), "utf8").digest();
+  const b = crypto.createHash("sha256").update(String(right), "utf8").digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Check a PIN or password. Bcrypt hashes stay as they are.
+ * A legacy plaintext value is compared in constant time and, on a match of
+ * 72 bytes or fewer, replaced by the caller with a bcrypt hash. Longer
+ * legacy values still match and are left unchanged, because bcrypt would
+ * truncate them and the next login would fail.
+ */
+export async function verifyStoredSecret(plain, stored) {
+  if (typeof plain !== "string" || plain.length === 0 || plain.length > 200 || typeof stored !== "string") {
+    return { ok: false, upgradeHash: null };
+  }
+  if (isBcryptHash(stored)) {
+    if (plain.length > 72) return { ok: false, upgradeHash: null };
+    try {
+      return { ok: await bcrypt.compare(plain, stored), upgradeHash: null };
+    } catch {
+      return { ok: false, upgradeHash: null };
     }
   }
-  const raw = req.socket?.remoteAddress || req.ip || "unknown";
+  const ok = secretsEqual(plain, stored);
+  if (!ok || plain.length > 72) return { ok, upgradeHash: null };
+  return { ok: true, upgradeHash: await bcrypt.hash(plain, BCRYPT_COST) };
+}
+
+export function clientKeyFromRequest(req) {
+  // req.ip follows the app's trust-proxy hop count. The left-most
+  // X-Forwarded-For value is client-supplied and must not decide a lockout.
+  const raw = req.ip || req.socket?.remoteAddress || "unknown";
   return String(raw).replace(/^::ffff:/, "");
 }
 
@@ -38,8 +71,15 @@ function lockoutRow(db, type, key) {
     .get(type, key);
 }
 
-export function activeLockout(db, username, clientKey, now = new Date()) {
-  const rows = [lockoutRow(db, "account", username), lockoutRow(db, "client", clientKey)].filter(Boolean);
+function scopeKey(value, scope) {
+  return scope ? `${scope}:${value}` : value;
+}
+
+export function activeLockout(db, username, clientKey, now = new Date(), scope = null) {
+  const rows = [
+    lockoutRow(db, "account", scopeKey(username, scope)),
+    lockoutRow(db, "client", scopeKey(clientKey, scope)),
+  ].filter(Boolean);
   let until = null;
   for (const row of rows) {
     const time = new Date(row.locked_until).getTime();
@@ -76,33 +116,47 @@ function setLock(db, type, key, untilIso) {
   ).run(type, key, untilIso);
 }
 
-function recordAttempt(db, { username, employeeId, clientKey, userAgent, success, now }) {
+export function recordAttempt(db, { username, employeeId, clientKey, userAgent, success, now, scope = null }) {
+  const accountKey = scopeKey(username, scope);
+  const clientLockKey = scopeKey(clientKey, scope);
   const nowIso = now.toISOString();
   db.prepare(
     `INSERT INTO login_attempts (username, employee_id, client_key, success, user_agent, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(username, employeeId, clientKey, success ? 1 : 0, userAgent, nowIso);
+  ).run(accountKey, employeeId, clientLockKey, success ? 1 : 0, userAgent, nowIso);
 
   if (success) return null;
 
   const until = new Date(now.getTime() + LOCKOUT_MS).toISOString();
   let lockedUntil = null;
 
-  const accountRow = lockoutRow(db, "account", username);
+  const accountRow = lockoutRow(db, "account", accountKey);
   const accountLocked = accountRow && new Date(accountRow.locked_until) > now;
-  if (!accountLocked && failureCount(db, "username = ?", "account", username, nowIso) >= MAX_FAILURES) {
-    setLock(db, "account", username, until);
+  if (!accountLocked && failureCount(db, "username = ?", "account", accountKey, nowIso) >= MAX_FAILURES) {
+    setLock(db, "account", accountKey, until);
     lockedUntil = until;
   }
 
-  const clientRow = lockoutRow(db, "client", clientKey);
+  const clientRow = lockoutRow(db, "client", clientLockKey);
   const clientLocked = clientRow && new Date(clientRow.locked_until) > now;
-  if (!clientLocked && failureCount(db, "client_key = ?", "client", clientKey, nowIso) >= MAX_FAILURES) {
-    setLock(db, "client", clientKey, until);
+  if (!clientLocked && failureCount(db, "client_key = ?", "client", clientLockKey, nowIso) >= MAX_FAILURES) {
+    setLock(db, "client", clientLockKey, until);
     lockedUntil = until;
   }
 
-  return lockedUntil || activeLockout(db, username, clientKey, now);
+  return lockedUntil || activeLockout(db, username, clientKey, now, scope);
+}
+
+export function noteCredentialAttempt(db, req, { username, employeeId = null, success, now, scope = null }) {
+  return recordAttempt(db, {
+    username,
+    employeeId,
+    clientKey: clientKeyFromRequest(req),
+    userAgent: userAgentOf(req),
+    success,
+    now,
+    scope,
+  });
 }
 
 function userAgentOf(req) {
@@ -120,32 +174,14 @@ export async function login(db, req, body, now = new Date()) {
     return { status: 401, body: { error: "Invalid username or PIN." } };
   }
 
-  const clientKey = clientKeyFromRequest(req);
-  const already = activeLockout(db, username, clientKey, now);
-  if (already) {
-    recordAttempt(db, {
-      username,
-      employeeId: null,
-      clientKey,
-      userAgent: userAgentOf(req),
-      success: false,
-      now,
-    });
-    const until = activeLockout(db, username, clientKey, now) || already;
-    return {
-      status: 429,
-      retryAfter: Math.max(1, Math.ceil((new Date(until).getTime() - now.getTime()) / 1000)),
-      body: { error: lockoutMessage(until, now) },
-    };
-  }
+  const locked = rejectIfLocked(db, req, username, now);
+  if (locked) return locked;
 
+  const clientKey = clientKeyFromRequest(req);
   const employee = db.prepare("SELECT * FROM employees WHERE username = ?").get(username);
-  const hash = employee?.password_hash || (await dummyHashReady);
-  let match = false;
-  if (pin.length <= 72) {
-    match = await bcrypt.compare(pin, hash);
-  }
-  const ok = Boolean(employee && employee.active === 1 && match);
+  const stored = employee?.password_hash || (await dummyHashReady);
+  const verdict = await verifyStoredSecret(pin, stored);
+  const ok = Boolean(employee && employee.active === 1 && verdict.ok);
 
   if (!ok) {
     const lockedUntil = recordAttempt(db, {
@@ -156,32 +192,38 @@ export async function login(db, req, body, now = new Date()) {
       success: false,
       now,
     });
-    if (lockedUntil) {
-      return {
-        status: 429,
-        retryAfter: Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - now.getTime()) / 1000)),
-        body: { error: lockoutMessage(lockedUntil, now) },
-      };
-    }
+    if (lockedUntil) return lockoutResult(lockedUntil, now);
     return { status: 401, body: { error: "Invalid username or PIN." } };
   }
-
-  recordAttempt(db, {
-    username,
-    employeeId: employee.id,
-    clientKey,
-    userAgent: userAgentOf(req),
-    success: true,
-    now,
-  });
 
   const token = crypto.randomBytes(32).toString("base64url");
   const createdAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
-  db.prepare(
-    `INSERT INTO sessions (id, token_hash, employee_id, created_at, expires_at, revoked_at)
-     VALUES (?, ?, ?, ?, ?, NULL)`,
-  ).run(crypto.randomUUID(), hashToken(token), employee.id, createdAt, expiresAt);
+  db.transaction(() => {
+    recordAttempt(db, {
+      username,
+      employeeId: employee.id,
+      clientKey,
+      userAgent: userAgentOf(req),
+      success: true,
+      now,
+    });
+    if (verdict.upgradeHash) {
+      db.prepare("UPDATE employees SET password_hash = ? WHERE id = ? AND password_hash = ?").run(
+        verdict.upgradeHash,
+        employee.id,
+        employee.password_hash,
+      );
+    }
+    db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(
+      createdAt,
+      employee.id,
+    );
+    db.prepare(
+      `INSERT INTO sessions (id, token_hash, employee_id, created_at, expires_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, NULL)`,
+    ).run(crypto.randomUUID(), hashToken(token), employee.id, createdAt, expiresAt);
+  })();
 
   return {
     status: 200,
@@ -233,12 +275,29 @@ export function revokeSession(db, sessionId, now = new Date()) {
   );
 }
 
-function lockoutResult(untilIso, now) {
+export function lockoutResult(untilIso, now) {
   return {
     status: 429,
     retryAfter: Math.max(1, Math.ceil((new Date(untilIso).getTime() - now.getTime()) / 1000)),
     body: { error: lockoutMessage(untilIso, now) },
   };
+}
+
+export function rejectIfLocked(db, req, username, now = new Date(), scope = null) {
+  const clientKey = clientKeyFromRequest(req);
+  const until = activeLockout(db, username, clientKey, now, scope);
+  if (!until) return null;
+  recordAttempt(db, {
+    username,
+    employeeId: null,
+    clientKey,
+    userAgent: userAgentOf(req),
+    success: false,
+    now,
+    scope,
+  });
+  const fresh = activeLockout(db, username, clientKey, now, scope) || until;
+  return lockoutResult(fresh, now);
 }
 
 /**
@@ -272,11 +331,8 @@ export async function changeAdminPassword(db, req, body, now = new Date()) {
   }
 
   const current = typeof body?.currentPassword === "string" ? body.currentPassword : "";
-  let match = false;
-  if (current.length > 0 && current.length <= 72) {
-    match = await bcrypt.compare(current, row.password_hash);
-  }
-  if (!match) {
+  const verdict = await verifyStoredSecret(current, row.password_hash);
+  if (!verdict.ok) {
     const lockedUntil = recordAttempt(db, {
       username,
       employeeId: row.id,

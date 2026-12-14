@@ -1,0 +1,306 @@
+import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
+import { isValidISODate } from "./shared/dates.js";
+
+const TOKEN_KEY = "airmazterz.portal";
+
+const loginView = document.querySelector("#login-view");
+const appView = document.querySelector("#app-view");
+const loginForm = document.querySelector("#login-form");
+const loginUsername = document.querySelector("#login-username");
+const loginForeman = document.querySelector("#login-foreman");
+const loginPin = document.querySelector("#login-pin");
+const loginError = document.querySelector("#login-error");
+const loginSubmit = document.querySelector("#login-submit");
+const logoutButton = document.querySelector("#logout");
+const sessionName = document.querySelector("#session-name");
+const signinNote = document.querySelector("#signin-note");
+const queue = document.querySelector("#queue");
+const queueEmpty = document.querySelector("#queue-empty");
+const queueError = document.querySelector("#queue-error");
+
+const state = {
+  token: sessionStorage.getItem(TOKEN_KEY) || "",
+  company: null,
+  foreman: null,
+};
+
+function formatCalendar(iso) {
+  if (!isValidISODate(iso)) return iso || "";
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function formatWhen(iso) {
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "America/Chicago",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
+function formatHours(value) {
+  const rounded = Math.round(Number(value) * 100) / 100;
+  if (!Number.isFinite(rounded)) return "0";
+  return rounded.toFixed(2).replace(/\.?0+$/, "");
+}
+
+async function api(path, { method = "GET", body } = {}) {
+  const headers = {};
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || "Request failed.");
+    error.displayMessage = translateError(data.error || "Request failed.");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function sessionLabel() {
+  if (!state.company) return t("Signed in");
+  if (state.foreman) {
+    return t("Signed in as {name} · {company}", {
+      name: state.foreman.name,
+      company: state.company.name,
+    });
+  }
+  return state.company.name;
+}
+
+function paintSignin() {
+  sessionName.textContent = sessionLabel();
+  if (!state.company) {
+    signinNote.hidden = true;
+    signinNote.textContent = "";
+    return;
+  }
+  signinNote.hidden = false;
+  signinNote.textContent = state.foreman
+    ? t("You are signing as {name}. The time is set by the server.", { name: state.foreman.name })
+    : t("Ask the office to add you as a foreman.");
+}
+
+function showLogin(message) {
+  appView.hidden = true;
+  loginView.hidden = false;
+  loginError.hidden = !message;
+  loginError.textContent = message || "";
+  loginSubmit.disabled = false;
+  loginSubmit.textContent = t("Log in");
+}
+
+function weekLine(sheet) {
+  return t("Monday {start} through Sunday {end}, Central Time.", {
+    start: formatCalendar(sheet.weekStart),
+    end: formatCalendar(sheet.weekEnding),
+  });
+}
+
+function dayList(days) {
+  const list = document.createElement("ul");
+  list.className = "days";
+  for (const day of days || []) {
+    const item = document.createElement("li");
+    item.className = "day";
+    const label = document.createElement("span");
+    label.className = "day-label";
+    label.textContent = weekdayShort(day.day);
+    const hours = document.createElement("span");
+    hours.className = "day-hours";
+    hours.textContent = formatHours(day.hours);
+    item.append(label, hours);
+    list.append(item);
+  }
+  return list;
+}
+
+function renderSheet(sheet) {
+  const card = document.createElement("section");
+  card.className = "card";
+  card.dataset.sheetId = sheet.id;
+  const title = document.createElement("h2");
+  title.textContent = sheet.workerName;
+  const project = document.createElement("p");
+  project.textContent = sheet.projectName;
+  const foreman = document.createElement("p");
+  foreman.textContent = t("Foreman: {name}", { name: sheet.foreman });
+  const week = document.createElement("p");
+  week.className = "hint";
+  week.textContent = weekLine(sheet);
+  card.append(title, project, foreman, week, dayList(sheet.days));
+  if (!state.foreman) return card;
+  const pinLabel = document.createElement("label");
+  pinLabel.textContent = t("PIN");
+  const pin = document.createElement("input");
+  pin.type = "password";
+  pin.inputMode = "numeric";
+  pin.maxLength = 8;
+  pin.autocomplete = "current-password";
+  pin.className = "sheet-pin";
+  const noteLabel = document.createElement("label");
+  noteLabel.textContent = t("Note");
+  const note = document.createElement("textarea");
+  note.className = "sheet-note";
+  note.maxLength = 500;
+  note.placeholder = t("Required to flag a problem");
+  const error = document.createElement("p");
+  error.className = "form-error";
+  error.hidden = true;
+  const row = document.createElement("div");
+  row.className = "button-row";
+  const approve = document.createElement("button");
+  approve.type = "button";
+  approve.className = "primary-dark";
+  approve.textContent = t("Approve");
+  approve.dataset.approve = sheet.id;
+  const flag = document.createElement("button");
+  flag.type = "button";
+  flag.className = "ghost";
+  flag.textContent = t("Flag a problem");
+  flag.dataset.flag = sheet.id;
+  row.append(approve, flag);
+  card.append(pinLabel, pin, noteLabel, note, error, row);
+  return card;
+}
+
+function finishCard(card, text) {
+  card.replaceChildren();
+  const done = document.createElement("p");
+  done.textContent = text;
+  card.append(done);
+}
+
+async function loadQueue() {
+  queueError.hidden = true;
+  const payload = await api("/api/portal/timesheets");
+  state.company = payload.company;
+  state.foreman = payload.foreman || null;
+  paintSignin();
+  queue.replaceChildren();
+  const sheets = payload.timesheets || [];
+  queueEmpty.hidden = sheets.length > 0;
+  for (const sheet of sheets) queue.append(renderSheet(sheet));
+  loginView.hidden = true;
+  appView.hidden = false;
+}
+
+async function onLogin(event) {
+  event.preventDefault();
+  loginError.hidden = true;
+  loginSubmit.disabled = true;
+  loginSubmit.textContent = t("Logging in…");
+  try {
+    const foreman = loginForeman.value.trim();
+    const data = await api("/api/portal/login", {
+      method: "POST",
+      body: foreman
+        ? { username: loginUsername.value.trim(), foreman, pin: loginPin.value }
+        : { username: loginUsername.value.trim(), pin: loginPin.value },
+    });
+    state.token = data.token;
+    sessionStorage.setItem(TOKEN_KEY, data.token);
+    loginPin.value = "";
+    await loadQueue();
+  } catch (error) {
+    loginError.hidden = false;
+    loginError.textContent = error.displayMessage || translateError(error.message || "Login failed.");
+    loginSubmit.disabled = false;
+    loginSubmit.textContent = t("Log in");
+  }
+}
+
+async function onLogout() {
+  const token = state.token;
+  state.token = "";
+  state.company = null;
+  state.foreman = null;
+  sessionStorage.removeItem(TOKEN_KEY);
+  showLogin("");
+  if (!token) return;
+  try {
+    await fetch("/api/portal/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    // The local session is already gone.
+  }
+}
+
+async function onQueueClick(event) {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const card = button.closest("[data-sheet-id]");
+  if (!card) return;
+  const pin = card.querySelector(".sheet-pin")?.value || "";
+  const error = card.querySelector(".form-error");
+  const approveId = button.dataset.approve;
+  const flagId = button.dataset.flag;
+  if (!approveId && !flagId) return;
+  if (error) {
+    error.hidden = true;
+    error.textContent = "";
+  }
+  button.disabled = true;
+  try {
+    if (approveId) {
+      const result = await api(`/api/portal/timesheets/${approveId}/approve`, {
+        method: "POST",
+        body: { pin },
+      });
+      finishCard(card, t("Approved by {name} on {when}.", {
+        name: result.foremanName,
+        when: formatWhen(result.approvedAt),
+      }));
+      return;
+    }
+    const note = card.querySelector(".sheet-note").value;
+    const result = await api(`/api/portal/timesheets/${flagId}/flag`, {
+      method: "POST",
+      body: { pin, note },
+    });
+    finishCard(card, t("Flagged for {worker}. The office will review it.", { worker: result.workerName }));
+  } catch (caught) {
+    if (error) {
+      error.hidden = false;
+      error.textContent = caught.displayMessage || translateError(caught.message || "Could not save that.");
+    }
+    button.disabled = false;
+  }
+}
+
+loginForm.addEventListener("submit", onLogin);
+logoutButton.addEventListener("click", onLogout);
+queue.addEventListener("click", onQueueClick);
+
+if (state.token) {
+  loadQueue().catch((error) => {
+    state.token = "";
+    sessionStorage.removeItem(TOKEN_KEY);
+    showLogin(error.status === 401 || error.status === 403 ? "" : (error.displayMessage || translateError(error.message)));
+  });
+}
+
+onLanguageChange(() => {
+  if (!loginView.hidden) {
+    loginSubmit.textContent = loginSubmit.disabled ? t("Logging in…") : t("Log in");
+  }
+  if (state.company && !appView.hidden) {
+    paintSignin();
+    loadQueue().catch((error) => {
+      queueError.hidden = false;
+      queueError.textContent = error.displayMessage || translateError(error.message || "Could not save that.");
+    });
+  }
+});

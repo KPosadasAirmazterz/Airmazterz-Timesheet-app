@@ -1,0 +1,13 @@
+# Admin design rule
+
+Admins do not use developer tools, a command line, or a terminal.
+
+Every admin action is a plain button with a plain-English label on an admin screen. That includes punch corrections, hour edits, crew assignments, project names, and approvals. A non-technical admin can use the button without instructions.
+
+The hour correction is the **Fix hours** button on the week review. The admin types a reason, clicks **Fix hours**, then clicks **Confirm**. The button calls the normal admin route `/api/admin/punches/:id/correct`. It does not call `/api/agent/commands`. That route runs the existing `punch.correct` logic.
+
+Turning off a phone's fingerprint or face login is the **Revoke this phone** button on the Phones tab of `/admin`. The button calls `/api/admin/passkeys/:id/revoke`.
+
+In-house foreman approval is the **Approve** button on that same week review, and only for those sheets.
+
+A company foreman is added with **Add foreman** and removed with **Remove** on that company's card. He then signs in at `/portal` with the company username, his name, and his PIN. The company PIN can view the queue. Approve and Flag require that foreman login.
