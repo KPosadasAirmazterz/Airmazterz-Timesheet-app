@@ -5,6 +5,15 @@ import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
+  authenticationOptions,
+  authenticationVerify,
+  listOwnPasskeys,
+  listPasskeysForAdmin,
+  registrationOptions,
+  registrationVerify,
+  revokePasskey,
+} from "./passkeys.js";
+import {
   activityFeed,
   assignmentPage,
   assignProjectFromBody,
@@ -31,6 +40,7 @@ import {
 } from "./portal.js";
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
+import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -73,6 +83,7 @@ export function createApp(db, options = {}) {
   app.disable("x-powered-by");
   app.set("trust proxy", options.trustProxy ? 1 : false);
   const allowedOrigins = options.allowedOrigins || [];
+  const webauthn = options.webauthn || {};
 
   app.use(securityHeaders);
   app.use(express.json({ limit: "32kb" }));
@@ -149,6 +160,55 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.post(
+    "/api/passkeys/register/options",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const result = await registrationOptions(db, req, webauthn);
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post(
+    "/api/passkeys/register/verify",
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const result = await registrationVerify(db, req, webauthn, req.body);
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/passkeys", requireSession, (req, res) => {
+    res.json(listOwnPasskeys(db, req.employee.id));
+  });
+
+  app.post(
+    "/api/passkeys/login/options",
+    asyncRoute(async (req, res) => {
+      const result = await authenticationOptions(db, req, webauthn);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.post(
+    "/api/passkeys/login/verify",
+    asyncRoute(async (req, res) => {
+      const result = await authenticationVerify(db, req, webauthn, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/admin/passkeys", requireAdmin, (req, res) => {
+    res.json(listPasskeysForAdmin(db));
+  });
+
+  app.post("/api/admin/passkeys/:id/revoke", requireAdmin, (req, res) => {
+    const result = revokePasskey(db, req.params.id, req.employee);
+    res.status(result.status).json(result.body);
+  });
 
   app.post("/api/logout", requireSession, (req, res) => {
     revokeSession(db, req.sessionId);
@@ -453,8 +513,48 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post("/api/apply", (req, res, next) => {
+    try {
+      const result = receiveApplication(db, req, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/applicants", requireAdmin, (req, res, next) => {
+    try {
+      res.json(listApplicants(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/applicants/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(getApplicant(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found." });
+  });
+
+  // Public introduction for people who are not crew yet. The page stores an
+  // application only. It does not create a login.
+  app.get("/apply", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "apply.html"));
+  });
+
+  // Same idea as /admin: the shell has no applicant data. The page script
+  // sends anyone who is not an admin back to /, and the APIs require an admin.
+  app.get("/admin/applicants", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(publicDir, "applicants.html"));
   });
 
   // The session token lives in sessionStorage, so a normal navigation cannot
@@ -471,6 +571,25 @@ export function createApp(db, options = {}) {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "dashboard.html"));
   });
+
+  const passkeyBrowser = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "node_modules",
+    "@simplewebauthn",
+    "browser",
+    "esm",
+  );
+  app.use(
+    "/vendor/simplewebauthn-browser",
+    express.static(passkeyBrowser, {
+      index: false,
+      fallthrough: false,
+      setHeaders(res) {
+        res.setHeader("Cache-Control", "no-cache");
+      },
+    }),
+  );
 
   app.use(
     express.static(publicDir, {

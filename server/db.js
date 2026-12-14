@@ -276,6 +276,62 @@ function migrate(db) {
       WHERE active = 1;
   `);
   ensureColumn(db, "company_sessions", "foreman_id", "TEXT REFERENCES company_foremen(id)");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS webauthn_challenges (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT REFERENCES employees(id),
+      challenge TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK (kind IN ('registration', 'authentication')),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS webauthn_challenges_expires ON webauthn_challenges (expires_at);
+
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key BLOB NOT NULL,
+      sign_count INTEGER NOT NULL DEFAULT 0 CHECK (sign_count >= 0),
+      device_label TEXT NOT NULL,
+      transports TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      revoked_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS passkeys_employee ON passkeys (employee_id);
+
+    CREATE TABLE IF NOT EXISTS applications (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      position TEXT NOT NULL CHECK (position IN (
+        'Commercial HVAC', 'Sheet Metal', 'Pipefitting', 'Plumbing', 'Electrical',
+        'Welding', 'Concrete', 'Carpentry', 'Drywall', 'Masonry', 'Class A CDL Driver',
+        'Heavy Equipment Operator', 'General Labor', 'Other'
+      )),
+      position_other TEXT NOT NULL DEFAULT '',
+      years_experience INTEGER NOT NULL CHECK (years_experience >= 0 AND years_experience <= 60),
+      own_tools TEXT NOT NULL CHECK (own_tools IN ('yes', 'partial', 'no')),
+      drivers_license TEXT NOT NULL CHECK (drivers_license IN ('yes', 'no')),
+      certifications TEXT NOT NULL DEFAULT '',
+      willing_to_travel TEXT NOT NULL CHECK (willing_to_travel IN ('yes', 'no')),
+      preferred_language TEXT NOT NULL CHECK (preferred_language IN ('english', 'spanish')),
+      full_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      email TEXT NOT NULL,
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      availability_start TEXT NOT NULL,
+      work_history_json TEXT NOT NULL,
+      references_json TEXT NOT NULL,
+      consent INTEGER NOT NULL CHECK (consent = 1)
+    );
+
+    CREATE INDEX IF NOT EXISTS applications_created ON applications (created_at DESC);
+  `);
 }
 
 function ensureColumn(db, table, name, definition) {

@@ -19,8 +19,11 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 |---|---|
 | `PORT` | HTTP port. Default `3000`. |
 | `DB_PATH` | SQLite file. Default `data/airmazterz.sqlite` (not committed). |
-| `APP_ORIGIN` | Comma-separated browser origins allowed to call the API. When unset, only the site serving the app is allowed. |
-| `TRUST_PROXY` | Set to `1` only behind a reverse proxy you control, so lockouts use the crew member's address instead of the proxy. |
+| `APP_ORIGIN` | Comma-separated browser origins allowed to call the API. When unset, only the site serving the app is allowed. Also used as the passkey origin when `WEBAUTHN_ORIGINS` is unset. |
+| `TRUST_PROXY` | Set to `1` only behind a reverse proxy you control, so lockouts use the crew member's address instead of the proxy. On Railway this also lets passkeys see `https` when `WEBAUTHN_ORIGINS` is unset. |
+| `WEBAUTHN_RP_ID` | Passkey relying party id: the site hostname, with no scheme and no port (`localhost` or the Railway domain). When unset, the request host is used. |
+| `WEBAUTHN_ORIGINS` | Comma-separated passkey origins, for example `https://your-app.up.railway.app`. When unset, `APP_ORIGIN` is used, then the request origin. |
+| `WEBAUTHN_RP_NAME` | Name shown by the phone in the fingerprint prompt. Default `Airmazterz`. |
 | `AIRMAZTERZ_PIN` | PIN for `create-employee` when you would rather not put it on the command line. |
 
 `data/` is gitignored. Do not commit the database: it holds password hashes, session records, and GPS coordinates.
@@ -59,12 +62,13 @@ Company names are unique ignoring case. `Unassigned` is reserved. Deactivating s
 
 ## Admin dashboard
 
-A logged-in admin can open `/admin`. Everyone else is sent back to the crew page. The page uses the same login as the timesheet. It has four tabs:
+A logged-in admin can open `/admin`. Someone who is not signed in uses the admin sign-in on that page (name and password, or fingerprint or face). A crew session is sent back to the crew page. The page has these tabs:
 
 - **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
 - **Companies** — create and edit companies, move job sites, reassign the owning admin, and add or remove foremen. Each foreman is a name and a PIN, saved with **Add foreman** and removed with **Remove**. The company PIN stays on the same card. It can sign in and view the queue. Only a named foreman can approve or flag.
 - **Activity Log** — the append-only log, newest first.
 - **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
+- **Phones** — fingerprint and face login for each worker and each admin. **Revoke this phone** turns off one device. The name and PIN, or the admin password, still work. The activity log records the revoke and does not store the key.
 
 Mine is the default and shows companies and job sites owned by the signed-in admin. All shows every company. Ownership is for organizing that list. It does not hide data from other admins, and every admin can change any company or job site.
 
@@ -72,7 +76,7 @@ Do not reuse example PINs for a real crew.
 
 ## What the crew sees
 
-1. Log in with a username and PIN. The screen does not list names, and there is no Administrator choice.
+1. Log in with a username and PIN. The screen does not list names, and there is no Administrator choice. After that, **Turn on fingerprint or face login for this phone** saves this phone. Next time, **Sign in with fingerprint or face** works, and the name and PIN still work. `/admin` has the same choice for an admin password.
 2. The week starts on the current week. The office assigns the project and the foreman.
 3. Clock in and clock out. Each one asks for GPS and saves the result with that punch.
 4. Review Monday–Sunday hours, regular time, overtime, and the total. Those numbers are calculated on the server from closed punches.
@@ -88,8 +92,10 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 
 ## Security
 
-- Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout.
+- Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout. A new PIN login or fingerprint login signs out that person's other sessions, the same way a new PIN login already did.
+- Fingerprint and face login is a passkey (WebAuthn) stored as a credential id, public key, sign count, device label, and created and last-used times. A revoked phone, or a person who has been deactivated, cannot use that passkey. Five bad tries use the same lock as a bad PIN. Set `WEBAUTHN_RP_ID` to the public hostname before a store wrapper ships. The server does not yet host `/.well-known/apple-app-site-association` or `/.well-known/assetlinks.json`; those files need the Apple team id, bundle id, Android package name, and signing certificate, which are not chosen yet. An iOS wrapper needs the Associated Domains entitlement `webcredentials:<rp-id>`. An Android wrapper needs Digital Asset Links relation `delegate_permission/common.get_login_creds` for the same host, or passkeys will not be offered inside the app.
 - `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a crew or admin session. `/api/admin/week`, `/api/admin/password`, and the other `/admin` dashboard APIs require an admin session or an admin API key: no credential is 401, and a crew session is 403. An API key is not a crew login and does not open company-portal routes. There is no public employee registry.
+- `POST /api/apply` is public and limited to 8 tries per address every 15 minutes. `/api/admin/applicants` requires an admin session. An application does not create a login.
 - Five wrong attempts lock that username and that client address for 15 minutes. A wrong current password on the admin password change counts as one of those attempts. Failures are stored and can be listed with `login-attempts`.
 - API responses are `Cache-Control: no-store`. A browser `Origin` that is not this app is rejected. `Access-Control-Allow-Origin: *` is not used.
 - Headers include a content security policy (`script-src 'self'`), `nosniff`, frame denial, a referrer policy, and a geolocation permission policy. HSTS is sent on HTTPS only, so local HTTP is unaffected.
@@ -135,6 +141,12 @@ npm test
 ```
 
 The tests use temporary databases and delete them afterward.
+
+## Applications
+
+Someone who is not on the crew yet can open **New to Airmazterz? Apply here** on the sign-in page. `/apply` is one short form: welcome, the trade they want, a few experience questions, then name, phone, email, city and state, a start date, up to three recent employers, and two or three references. It does not ask for a Social Security number, date of birth, ID number, or bank information.
+
+Submitting checks the answers, stores one row, and shows a thank-you message. The same address can submit 8 times in 15 minutes. A signed-in admin opens **Applicants** for a newest-first list and a read-only detail page. Crew accounts cannot open those APIs. Public submissions and admin views are not written to the activity log. That log records admin changes only.
 
 ## Out of scope for this phase
 

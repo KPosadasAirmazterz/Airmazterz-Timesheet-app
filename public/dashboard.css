@@ -294,6 +294,33 @@ body {
   margin-top: 12px;
 }
 
+#admin-login.login-screen {
+  min-height: auto;
+  padding-top: 8px;
+}
+
+#admin-login-submit {
+  width: 100%;
+  margin-top: 18px;
+  background: var(--red);
+  color: #fff;
+}
+
+.phone-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.phone-row h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.phone-row button {
+  margin-top: 8px;
+}
+
 @media (min-width: 800px) {
   .dash-toolbar {
     flex-direction: row;
@@ -302,7 +329,7 @@ body {
 
   .dash-tabs {
     flex: 1 1 auto;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .dash-scope {
@@ -374,4 +401,10 @@ body {
 .invoice-scroll {
   max-width: 100%;
   overflow-x: auto;
+}
+
+@media (min-width: 1100px) {
+  .dash-tabs {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }

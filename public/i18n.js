@@ -52,6 +52,8 @@ const spanish = {
   "Submit timesheet": "Enviar hoja de horas",
   "Week review": "Revisión de la semana",
   "Dashboard": "Panel",
+  "Applicants": "Solicitudes",
+  "New to Airmazterz? Apply here": "¿Nuevo en Airmazterz? Solicita aquí",
   "Week ending": "Semana que termina",
   "Monday through Sunday, Central Time. The date snaps to Sunday.":
     "De lunes a domingo, hora del centro. La fecha se ajusta al domingo.",
@@ -415,6 +417,46 @@ const spanish = {
   "All projects": "Todos los proyectos",
   "Could not download the CSV.": "No se pudo descargar el CSV.",
   "Downloaded invoice CSV": "Descargó el CSV de la factura",
+  "or": "o",
+  "Sign in with fingerprint or face": "Entrar con huella o cara",
+  "Fingerprint or face login": "Entrar con huella o cara",
+  "Use the fingerprint or face on this phone next time, instead of your PIN.":
+    "La próxima vez usa la huella o la cara de este teléfono, en vez del PIN.",
+  "Use the fingerprint or face on this phone next time, instead of your password.":
+    "La próxima vez usa la huella o la cara de este teléfono, en vez de la contraseña.",
+  "Turn on fingerprint or face login for this phone": "Activar huella o cara en este teléfono",
+  "Turning on…": "Activando…",
+  "This phone is ready for fingerprint or face login.": "Este teléfono ya puede entrar con huella o cara.",
+  "This phone is already set up for fingerprint or face login.": "Este teléfono ya tiene huella o cara.",
+  "This phone already has fingerprint or face login saved. If it does not sign you in, ask the office to revoke it, then delete the saved Airmazterz login in the phone's settings and try again.":
+    "Este teléfono ya tiene guardada la huella o la cara. Si no te deja entrar, pide a la oficina que la revoque, borra el acceso de Airmazterz en los ajustes del teléfono e inténtalo otra vez.",
+  "Could not turn on fingerprint or face login.": "No se pudo activar la huella o la cara.",
+  "Fingerprint or face login failed. Use your name and PIN or password.":
+    "No se pudo entrar con huella o cara. Usa tu nombre y tu PIN o contraseña.",
+  "Fingerprint or face login is not available on this phone.": "Este teléfono no puede entrar con huella o cara.",
+  "Checking fingerprint…": "Revisando la huella…",
+  "Name and password still work if fingerprint or face is not set up.":
+    "El nombre y la contraseña siguen funcionando si no activas la huella o la cara.",
+  "Sign in with your name and password, or with fingerprint or face.":
+    "Entra con tu nombre y contraseña, o con huella o cara.",
+  "Phones": "Teléfonos",
+  "Phones set up": "Teléfonos activados",
+  "Each person can turn this on from their phone after they sign in with a PIN or password. Revoke a phone here if it is lost.":
+    "Cada persona lo activa en su teléfono después de entrar con PIN o contraseña. Revoca un teléfono aquí si se pierde.",
+  "No phones are set up yet.": "Todavía no hay teléfonos.",
+  "Revoke this phone": "Revocar este teléfono",
+  "Revoke fingerprint login on {label} for {name}?": "¿Revocar la huella de {label} para {name}?",
+  "That phone is already revoked.": "Ese teléfono ya está revocado.",
+  "No phone with that id.": "No hay un teléfono con ese id.",
+  "Added {when}": "Agregado {when}",
+  "Last used {when}": "Último uso {when}",
+  "Not used yet": "Todavía no se ha usado",
+  "Revoked phone login": "Revocó el acceso del teléfono",
+  "This person is inactive, so fingerprint login is off.": "Esta persona está inactiva, así que la huella no funciona.",
+  "Too many phones are set up. Ask the office to revoke one.": "Hay demasiados teléfonos. Pide a la oficina que revoque uno.",
+  "Fingerprint login is not available on this site.": "La huella no está disponible en este sitio.",
+  "Use fingerprint or face on this phone the next time you sign in.":
+    "Usa la huella o la cara de este teléfono la próxima vez que entres.",
 };
 
 export const es = spanish;
