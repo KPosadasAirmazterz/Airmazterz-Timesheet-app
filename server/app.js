@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
+import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
@@ -33,7 +34,7 @@ import {
   updateCompanyFromBody,
   workerNotes,
 } from "./dashboard.js";
-import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument, uploadByteLimit } from "./documents.js";
+import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
 import { addWorkerNote, createRosterWorker, rosterPage, workerProfile } from "./roster.js";
 import {
   approveTimesheet,
@@ -466,6 +467,48 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post(
+    "/api/admin/companies/:id/attachments",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const saved = await saveCompanyAttachment(db, {
+        uploadDir,
+        employee: req.employee,
+        companyId: req.params.id,
+        req,
+        maxBytes: maxUploadBytes,
+      });
+      res.status(201).json(saved);
+    }),
+  );
+
+  app.get(
+    "/api/admin/companies/:id/attachments/:attachmentId",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const file = await readCompanyAttachment(db, uploadDir, req.params.id, req.params.attachmentId);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Disposition", file.disposition);
+      res.setHeader("Content-Length", String(file.size));
+      const stream = createReadStream(file.path);
+      stream.on("error", () => {
+        if (!res.headersSent) res.status(404).json({ error: "File not found." });
+        else res.destroy();
+      });
+      stream.pipe(res);
+    }),
+  );
 
   app.post("/api/admin/projects/:id/company", requireAdmin, (req, res, next) => {
     try {

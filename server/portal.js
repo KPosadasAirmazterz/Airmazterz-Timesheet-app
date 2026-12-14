@@ -387,7 +387,7 @@ function loadSheet(db, timesheetId) {
       .prepare(
         `SELECT t.*, pr.company_id AS project_company_id, pr.name AS project_name,
                 e.display_name AS worker_name, e.in_house_foreman, e.assigned_project_id,
-                assigned.company_id AS assigned_company_id
+                e.assigned_foreman, assigned.company_id AS assigned_company_id
          FROM timesheets t
          JOIN projects pr ON pr.id = t.project_id
          JOIN employees e ON e.id = t.employee_id
@@ -398,12 +398,23 @@ function loadSheet(db, timesheetId) {
   );
 }
 
+function crewName(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function onThisForemanCrew(company, row) {
+  if (!company?.foreman) return true;
+  const name = crewName(company.foreman.name);
+  return crewName(row.assigned_foreman) === name || crewName(row.foreman) === name;
+}
+
 function assertCompanySheet(company, sheet) {
   if (!sheet) throw fail(404, "Timesheet not found.");
   if (sheet.in_house_foreman === 1) throw fail(403, "The office approves that timesheet.");
   if (sheet.project_company_id !== company.id || sheet.assigned_company_id !== company.id) {
     throw fail(403, "That timesheet is not for your company.");
   }
+  if (!onThisForemanCrew(company, sheet)) throw fail(403, "That timesheet is not for your crew.");
 }
 
 function lockoutError(result) {
@@ -479,7 +490,7 @@ export function portalQueue(db, company) {
     .prepare(
       `SELECT t.id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
               t.regular_hours, t.overtime_hours, t.total_hours,
-              e.display_name AS worker_name, pr.name AS project_name,
+              e.display_name AS worker_name, e.assigned_foreman, pr.name AS project_name,
               c.name AS company_name, c.address AS company_address, c.city AS company_city
        FROM timesheets t
        JOIN employees e ON e.id = t.employee_id
@@ -492,7 +503,8 @@ export function portalQueue(db, company) {
          AND assigned.company_id = ?
        ORDER BY t.submitted_at, e.display_name COLLATE NOCASE`,
     )
-    .all(company.id, company.id);
+    .all(company.id, company.id)
+    .filter((row) => onThisForemanCrew(company, row));
   return {
     company: { id: company.id, name: company.name },
     foreman: company.foreman || null,
