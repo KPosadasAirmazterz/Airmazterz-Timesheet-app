@@ -283,6 +283,41 @@ const spanish = {
   "All · every company and job site.": "Todas · cada compañía y cada obra.",
   "New company": "Compañía nueva",
   "Create company": "Crear compañía",
+  "Upload proposal": "Subir propuesta",
+  "Remove proposal": "Quitar propuesta",
+  "Reading proposal…": "Leyendo la propuesta…",
+  "PDF or Word, up to 15 MB. Nothing is saved until you press Save.":
+    "PDF o Word, hasta 15 MB. No se guarda nada hasta que pulses Guardar.",
+  "Filled in from {filename}. Review the highlighted fields, then press Save.":
+    "Se llenó con {filename}. Revisa los campos resaltados y luego pulsa Guardar.",
+  "No text found in this proposal. The fields were left blank.":
+    "No hay texto en esta propuesta. Los campos quedaron en blanco.",
+  "No company fields were found in this proposal. The fields were left blank.":
+    "No se encontraron datos de la compañía en esta propuesta. Los campos quedaron en blanco.",
+  "Proposal removed. Nothing was saved.": "Se quitó la propuesta. No se guardó nada.",
+  "From the proposal: {snippet}": "De la propuesta: {snippet}",
+  "Trade or position": "Oficio o puesto",
+  "Bill rate": "Tarifa de cobro",
+  "Bill rates": "Tarifas de cobro",
+  "Add bill rate": "Agregar tarifa",
+  "Overtime terms": "Condiciones de tiempo extra",
+  "Choose a PDF or Word file (.docx).": "Elige un archivo PDF o Word (.docx).",
+  "The proposal must be 15 MB or smaller.": "La propuesta debe pesar 15 MB o menos.",
+  "The proposal could not be read.": "No se pudo leer la propuesta.",
+  "Download proposal": "Descargar propuesta",
+  "Proposal": "Propuesta",
+  "That company has no proposal.": "Esa compañía no tiene propuesta.",
+  "Bill rate must be greater than 0 and at most 10000.":
+    "La tarifa de cobro debe ser mayor que 0 y de 10000 como máximo.",
+  "Enter a trade or position and a bill rate, or remove the row.":
+    "Escribe el oficio o puesto y la tarifa, o quita la fila.",
+  "Each trade or position can only be listed once.": "Cada oficio o puesto solo puede aparecer una vez.",
+  "Too many bill rates.": "Hay demasiadas tarifas.",
+  "Uploaded proposal": "Subió una propuesta",
+  "File": "Archivo",
+  "Text found": "Texto encontrado",
+  "Size": "Tamaño",
+  "Error": "Error",
   "No companies in Mine.": "No hay compañías en Mías.",
   "No companies yet.": "Todavía no hay compañías.",
   "Job sites with no company. Existing projects stay here until you assign them.":

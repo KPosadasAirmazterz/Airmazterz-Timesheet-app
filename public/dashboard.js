@@ -69,6 +69,81 @@ function field(labelText, control, className) {
   return label;
 }
 
+function billRateRow({ trade = "", rate = "", snippet = "" } = {}) {
+  const row = el("div", "proposal-rate");
+  const tradeInput = document.createElement("input");
+  tradeInput.name = "trade";
+  tradeInput.maxLength = 80;
+  tradeInput.autocomplete = "off";
+  tradeInput.value = trade;
+  const rateInput = document.createElement("input");
+  rateInput.name = "rate";
+  rateInput.inputMode = "decimal";
+  rateInput.maxLength = 12;
+  rateInput.autocomplete = "off";
+  rateInput.value = rate === "" || rate == null ? "" : String(rate);
+  const remove = el("button", "ghost", t("Remove"));
+  remove.type = "button";
+  remove.dataset.removeRate = "1";
+  row.append(field(t("Trade or position"), tradeInput), field(t("Bill rate"), rateInput), remove);
+  if (snippet) {
+    row.classList.add("proposal-filled");
+    row.append(el("p", "proposal-snippet", t("From the proposal: {snippet}", { snippet })));
+  }
+  return row;
+}
+
+function readBillRates(form) {
+  return [...form.querySelectorAll(".proposal-rate")]
+    .map((row) => ({
+      trade: row.querySelector("[name=trade]").value,
+      rate: row.querySelector("[name=rate]").value,
+    }))
+    .filter((row) => row.trade.trim() || String(row.rate).trim());
+}
+
+function fillProposalField(input, source) {
+  const value = source?.value || "";
+  input.value = value;
+  const label = input.closest("label");
+  if (!label) return;
+  label.classList.remove("proposal-filled");
+  const old = label.querySelector(".proposal-snippet");
+  if (old) old.remove();
+  if (!value) return;
+  label.classList.add("proposal-filled");
+  label.append(el("span", "proposal-snippet", t("From the proposal: {snippet}", { snippet: source.snippet || value })));
+}
+
+function applyProposal(form, result) {
+  const fields = result.fields || {};
+  fillProposalField(form.elements.name, fields.name);
+  fillProposalField(form.elements.contactName, fields.contactName);
+  fillProposalField(form.elements.phone, fields.phone);
+  fillProposalField(form.elements.overtimeTerms, fields.overtimeTerms);
+  const list = form.querySelector(".bill-rates");
+  list.replaceChildren();
+  for (const rate of fields.billRates || []) {
+    list.append(billRateRow({ trade: rate.trade, rate: rate.rate, snippet: rate.snippet }));
+  }
+}
+
+function appendBillRateEditor(form, rates) {
+  const overtime = document.createElement("textarea");
+  overtime.name = "overtimeTerms";
+  overtime.maxLength = 500;
+  overtime.value = "";
+  const list = el("div", "bill-rates span-2");
+  for (const rate of rates || []) list.append(billRateRow(rate));
+  const add = el("button", "ghost", t("Add bill rate"));
+  add.type = "button";
+  add.dataset.addRate = "1";
+  const addWrap = el("div", "span-2");
+  addWrap.append(add);
+  form.append(field(t("Overtime terms"), overtime, "span-2"), list, addWrap);
+  return overtime;
+}
+
 function selectEl(options, selected) {
   const select = document.createElement("select");
   for (const option of options) {
@@ -149,13 +224,20 @@ function showAdminLogin(message) {
   showPasskeyLogin(passkeyButton);
 }
 
-async function api(path, { method = "GET", body } = {}) {
+const proposalFiles = new WeakMap();
+
+async function api(path, { method = "GET", body, form } = {}) {
   const headers = { Authorization: `Bearer ${state.token}` };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let payload;
+  if (form) payload = form;
+  else if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
   const response = await fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: payload,
   });
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) {
@@ -444,6 +526,23 @@ function renderCompanyCard(company, payload) {
   view.append(detailLine(t("City"), company.city));
   view.append(detailLine(t("Address"), company.address));
   view.append(detailLine(t("Owner"), ownerText(company.owner)));
+  if (company.overtimeTerms) view.append(detailLine(t("Overtime terms"), company.overtimeTerms));
+  if (company.billRates?.length) {
+    view.append(el("h3", null, t("Bill rates")));
+    const rates = el("ul", "proposal-saved-rates");
+    for (const rate of company.billRates) {
+      rates.append(el("li", null, `${rate.trade}: $${Number(rate.rate).toFixed(2)}`));
+    }
+    view.append(rates);
+  }
+  if (company.proposal) {
+    view.append(detailLine(t("Proposal"), company.proposal.filename));
+    const download = el("button", "ghost", t("Download proposal"));
+    download.type = "button";
+    download.dataset.downloadProposal = company.id;
+    download.dataset.proposalName = company.proposal.filename;
+    view.append(download);
+  }
   const edit = el("button", "ghost edit-button", t("Edit"));
   edit.type = "button";
   edit.dataset.edit = "1";
@@ -507,6 +606,8 @@ function renderCompanyCard(company, payload) {
     field(t("Address"), address),
     field(t("Active"), active),
   );
+  const overtime = appendBillRateEditor(form, company.billRates);
+  overtime.value = company.overtimeTerms || "";
   const actions = el("div", "dash-actions span-2");
   const save = el("button", "primary-dark", t("Save changes"));
   save.type = "submit";
@@ -743,6 +844,67 @@ function renderCompanies(payload, assignments) {
   createCard.append(el("h2", null, t("New company")));
   const form = el("form", "dash-form");
   form.id = "create-company";
+  const uploadRow = el("div", "proposal-actions span-2");
+  const upload = el("button", "primary-dark", t("Upload proposal"));
+  upload.type = "button";
+  upload.id = "upload-proposal";
+  const removeProposal = el("button", "ghost", t("Remove proposal"));
+  removeProposal.type = "button";
+  removeProposal.hidden = true;
+  const file = document.createElement("input");
+  file.type = "file";
+  file.id = "proposal-file";
+  file.className = "proposal-file";
+  file.accept = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  file.tabIndex = -1;
+  file.setAttribute("aria-hidden", "true");
+  uploadRow.append(upload, removeProposal, file);
+  const note = el(
+    "p",
+    "hint span-2",
+    t("PDF or Word, up to 15 MB. Nothing is saved until you press Save."),
+  );
+  upload.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => {
+    const chosen = file.files && file.files[0];
+    file.value = "";
+    if (!chosen) return;
+    guard(async () => {
+      upload.disabled = true;
+      const label = upload.textContent;
+      upload.textContent = t("Reading proposal…");
+      try {
+        const body = new FormData();
+        body.append("proposal", chosen, chosen.name);
+        const result = await api("/api/admin/proposals/extract", { method: "POST", form: body });
+        applyProposal(form, result);
+        proposalFiles.set(form, chosen);
+        removeProposal.hidden = false;
+        const filled =
+          result.fields?.name?.value ||
+          result.fields?.contactName?.value ||
+          result.fields?.phone?.value ||
+          result.fields?.overtimeTerms?.value ||
+          result.fields?.billRates?.length;
+        if (!result.textFound) setStatus(t("No text found in this proposal. The fields were left blank."));
+        else if (!filled) setStatus(t("No company fields were found in this proposal. The fields were left blank."));
+        else {
+          setStatus(
+            t("Filled in from {filename}. Review the highlighted fields, then press Save.", { filename: result.filename }),
+          );
+        }
+      } finally {
+        upload.disabled = false;
+        upload.textContent = label;
+      }
+    });
+  });
+  removeProposal.addEventListener("click", () => {
+    proposalFiles.delete(form);
+    removeProposal.hidden = true;
+    applyProposal(form, { fields: { name: {}, contactName: {}, phone: {}, overtimeTerms: {}, billRates: [] } });
+    setStatus(t("Proposal removed. Nothing was saved."));
+  });
   const name = document.createElement("input");
   name.name = "name";
   name.required = true;
@@ -776,9 +938,12 @@ function renderCompanies(payload, assignments) {
     "yes",
   );
   active.name = "active";
-  const submit = el("button", "primary-dark span-2", t("Create company"));
+  const submit = el("button", "primary-dark span-2", t("Save"));
   submit.type = "submit";
+  submit.id = "save-company";
   form.append(
+    uploadRow,
+    note,
     field(t("Company name"), name, "span-2"),
     field(t("Contact name"), contact),
     field(t("Phone"), phone),
@@ -786,8 +951,9 @@ function renderCompanies(payload, assignments) {
     field(t("Address"), address),
     field(t("Owner"), owner),
     field(t("Active"), active),
-    submit,
   );
+  appendBillRateEditor(form, []);
+  form.append(submit);
   createCard.append(form);
   columns.append(renderAssignments(assignments), createCard);
 
@@ -1722,18 +1888,36 @@ function bind() {
     guard(async () => {
       if (form.id === "create-company") {
         const data = formData(form);
-        const created = await api("/api/admin/companies", {
-          method: "POST",
-          body: {
-            name: data.name,
-            contactName: data.contactName,
-            phone: data.phone,
-            city: data.city,
-            address: data.address,
-            ownerId: data.ownerId,
-            active: data.active === "yes",
-          },
-        });
+        const payload = {
+          name: data.name,
+          contactName: data.contactName,
+          phone: data.phone,
+          city: data.city,
+          address: data.address,
+          ownerId: data.ownerId,
+          active: data.active === "yes",
+          overtimeTerms: data.overtimeTerms || "",
+          billRates: readBillRates(form),
+        };
+        const proposal = proposalFiles.get(form);
+        let created;
+        if (proposal) {
+          const body = new FormData();
+          body.append("name", payload.name);
+          body.append("contactName", payload.contactName || "");
+          body.append("phone", payload.phone || "");
+          body.append("city", payload.city || "");
+          body.append("address", payload.address || "");
+          body.append("ownerId", payload.ownerId);
+          body.append("active", payload.active ? "yes" : "no");
+          body.append("overtimeTerms", payload.overtimeTerms);
+          body.append("billRates", JSON.stringify(payload.billRates));
+          body.append("proposal", proposal, proposal.name);
+          created = await api("/api/admin/companies", { method: "POST", form: body });
+        } else {
+          created = await api("/api/admin/companies", { method: "POST", body: payload });
+        }
+        proposalFiles.delete(form);
         await loadCompanies();
         setStatus(t("Created {name}.", { name: created.name }));
         return;
@@ -1749,6 +1933,8 @@ function bind() {
             city: data.city,
             address: data.address,
             active: data.active === "yes",
+            overtimeTerms: data.overtimeTerms || "",
+            billRates: readBillRates(form),
           },
         });
         await loadCompanies();
@@ -1982,6 +2168,20 @@ function bind() {
   panels.companies.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.addRate) {
+      button.closest("form")?.querySelector(".bill-rates")?.append(billRateRow());
+      return;
+    }
+    if (button.dataset.removeRate) {
+      button.closest(".proposal-rate")?.remove();
+      return;
+    }
+    if (button.dataset.downloadProposal) {
+      guard(async () => {
+        await downloadProposal(button);
+      });
+      return;
+    }
     if (button.dataset.openAttachment || button.dataset.downloadAttachment) {
       if (state.busy) return;
       const companyId = button.dataset.companyId;
@@ -2259,6 +2459,38 @@ async function loadInvoice() {
   const companyId = document.querySelector("#invoice-company").value;
   if (companyId) params.set("companyId", companyId);
   paintInvoice(await api(`/api/admin/invoice?${params}`));
+}
+
+async function downloadProposal(button) {
+  const response = await fetch(`/api/admin/companies/${button.dataset.downloadProposal}/proposal`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401) {
+    showAdminLogin();
+    const error = new Error("Login required.");
+    error.redirect = true;
+    throw error;
+  }
+  if (response.status === 403) {
+    goCrew();
+    const error = new Error("Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || t("That company has no proposal."));
+  }
+  const blob = await response.blob();
+  const filename = button.dataset.proposalName || "proposal";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 async function downloadCsv() {
