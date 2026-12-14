@@ -10,7 +10,7 @@ import { createApp } from "../server/app.js";
 import { verifyStoredSecret } from "../server/auth.js";
 import { createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
-import { setCompanyPortal } from "../server/portal.js";
+import { addCompanyForeman, setCompanyPortal } from "../server/portal.js";
 import { weekEndingForInstant, weekStartMonday } from "../server/time.js";
 
 async function start(options = {}) {
@@ -326,7 +326,7 @@ test("five wrong portal PINs lock that company for 15 minutes and do not lock th
   }
 });
 
-test("a legacy company PIN upgrades on portal login and wrong action PINs share that lockout", async () => {
+test("a legacy company PIN upgrades on login, cannot approve, and a foreman's wrong action PINs share that lockout", async () => {
   const harness = await start();
   const { db, base } = harness;
   try {
@@ -375,10 +375,37 @@ test("a legacy company PIN upgrades on portal login and wrong action PINs share 
       body: { signature: "Crew One" },
     });
     assert.equal(submitted.response.status, 201);
+    const viewing = await request(base, "/api/portal/timesheets", { token: portal.data.token });
+    assert.equal(viewing.response.status, 200);
+    assert.equal(viewing.data.timesheets.length, 1);
+    const companyDenied = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
+      method: "POST",
+      token: portal.data.token,
+      body: { pin: "135790" },
+    });
+    assert.equal(companyDenied.response.status, 403);
+    assert.equal(companyDenied.data.error, "Ask the office to add you as a foreman.");
+    const companyFlag = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
+      method: "POST",
+      token: portal.data.token,
+      body: { pin: "135790", note: "Hours look short." },
+    });
+    assert.equal(companyFlag.response.status, 403);
+    assert.equal(
+      db.prepare("SELECT approved_at FROM timesheets WHERE id = ?").get(submitted.data.id).approved_at,
+      null,
+    );
+
+    await addCompanyForeman(db, company.id, { name: "ZZ Foreman", pin: "222333" }, "test");
+    const foremanLogin = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.portal", foreman: "ZZ Foreman", pin: "222333" },
+    });
+    assert.equal(foremanLogin.response.status, 200);
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       const result = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
         method: "POST",
-        token: portal.data.token,
+        token: foremanLogin.data.token,
         body: { pin: "000000" },
       });
       assert.equal(result.response.status, attempt === 5 ? 429 : 400, `attempt ${attempt}`);
@@ -386,7 +413,7 @@ test("a legacy company PIN upgrades on portal login and wrong action PINs share 
     }
     const still = await request(base, "/api/portal/login", {
       method: "POST",
-      body: { username: "zz.portal", pin: "135790" },
+      body: { username: "zz.portal", foreman: "ZZ Foreman", pin: "222333" },
     });
     assert.equal(still.response.status, 429);
     assert.equal(
@@ -396,12 +423,12 @@ test("a legacy company PIN upgrades on portal login and wrong action PINs share 
     db.prepare("UPDATE lockouts SET locked_until = ?").run(new Date(Date.now() - 1000).toISOString());
     const fresh = await request(base, "/api/portal/login", {
       method: "POST",
-      body: { username: "zz.portal", pin: "135790" },
+      body: { username: "zz.portal", foreman: "ZZ Foreman", pin: "222333" },
     });
     const approved = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
       method: "POST",
       token: fresh.data.token,
-      body: { pin: "135790" },
+      body: { pin: "222333" },
     });
     assert.equal(approved.response.status, 200);
   } finally {

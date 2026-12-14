@@ -19,6 +19,13 @@ const spanish = {
     "Tu PIN solo se guarda cifrado. La ubicación se guarda al marcar entrada y al marcar salida.",
   "Signed in": "Sesión iniciada",
   "Signed in as {name}": "Sesión de {name}",
+  "Signed in as {name} · {company}": "Sesión de {name} · {company}",
+  "Your name": "Tu nombre",
+  "Leave your name blank to use the company PIN. A foreman enters his name and his own PIN.":
+    "Deja el nombre en blanco para usar el PIN de la compañía. Un encargado escribe su nombre y su propio PIN.",
+  "You are signing as {name}. The time is set by the server.":
+    "Estás firmando como {name}. La hora la marca el sistema.",
+  "Ask the office to add you as a foreman.": "Pídele a la oficina que te agregue como encargado.",
   "This job": "Este trabajo",
   "No project assigned yet. Contact the office.": "Todavía no tienes proyecto. Llama a la oficina.",
   "No foreman assigned yet. Contact the office.": "Todavía no tienes encargado. Llama a la oficina.",
@@ -40,11 +47,8 @@ const spanish = {
   "Notes": "Notas",
   "Notes, optional": "Notas, opcionales",
   "Optional notes about the week": "Notas de la semana, si quieres",
-  "Foreman signature": "Firma del encargado",
-  "Typed signature": "Firma escrita",
-  "Signature date": "Fecha de la firma",
-  "The submission date is today, Central Time, and is set by the server.":
-    "La fecha de envío es hoy, hora del centro, y la marca el sistema.",
+  "Submit the week. Your foreman signs it with his own login. The date is today, Central Time, and is set by the server.":
+    "Envía la semana. Tu encargado la firma con su propio acceso. La fecha es hoy, hora del centro, y la marca el sistema.",
   "Submit timesheet": "Enviar hoja de horas",
   "Week review": "Revisión de la semana",
   "Dashboard": "Panel",
@@ -221,7 +225,17 @@ const spanish = {
   "Save changes": "Guardar cambios",
   "Cancel": "Cancelar",
   "Company login": "Acceso de la compañía",
-  "Foremen at this company share this login.": "Los encargados de esta compañía comparten este acceso.",
+  "This company PIN can sign in and view the queue. Add each foreman below so he can approve or flag with his own PIN.":
+    "Este PIN de la compañía puede entrar y ver la lista. Agrega a cada encargado abajo para que pueda aprobar o marcar un problema con su propio PIN.",
+  "Foremen": "Encargados",
+  "Add each foreman with his name and PIN. He signs in on the approval page with this company's username, his name, and his PIN.":
+    "Agrega a cada encargado con su nombre y su PIN. Entra en la página de aprobación con el usuario de esta compañía, su nombre y su PIN.",
+  "No foremen yet.": "Todavía no hay encargados.",
+  "Add foreman": "Agregar encargado",
+  "Remove": "Quitar",
+  "Remove {name}?": "¿Quitar a {name}?",
+  "Added foreman {name}.": "Se agregó al encargado {name}.",
+  "Removed foreman {name}.": "Se quitó al encargado {name}.",
   "New PIN": "PIN nuevo",
   "On": "Activado",
   "Off": "Apagado",
@@ -269,6 +283,8 @@ const spanish = {
   "Edited company": "Compañía editada",
   "Changed owner": "Cambió el responsable",
   "Updated company login": "Actualizó el acceso de la compañía",
+  "Added foreman": "Agregó al encargado",
+  "Removed foreman": "Quitó al encargado",
   "Approved timesheet": "Aprobó la hoja de horas",
   "Corrected hours": "Corrigió las horas",
   "Added job site": "Agregó la obra",
@@ -343,6 +359,10 @@ const spanish = {
   "The office approves that timesheet.": "Esa hoja la aprueba la oficina.",
   "That timesheet is not for your company.": "Esa hoja no es de tu compañía.",
   "PIN is wrong.": "El PIN es incorrecto.",
+  "Name is required.": "El nombre es obligatorio.",
+  "Name must be 80 characters or fewer.": "El nombre debe tener 80 caracteres o menos.",
+  "That name is already used for this company.": "Ese nombre ya se usa en esta compañía.",
+  "Foreman not found.": "No se encontró al encargado.",
   "Scope must be mine or all.": "El filtro tiene que ser Mías o Todas.",
   "Nothing to change.": "No hay nada que cambiar.",
   "companyId is required.": "La compañía es obligatoria.",
@@ -446,6 +466,46 @@ const spanish = {
   "Choose a record to delete.": "Elige un registro para eliminar.",
   "Saved retention period": "Guardó el plazo de conservación",
   "Deleted expired personal data": "Eliminó datos personales vencidos",
+  "or": "o",
+  "Sign in with fingerprint or face": "Entrar con huella o cara",
+  "Fingerprint or face login": "Entrar con huella o cara",
+  "Use the fingerprint or face on this phone next time, instead of your PIN.":
+    "La próxima vez usa la huella o la cara de este teléfono, en vez del PIN.",
+  "Use the fingerprint or face on this phone next time, instead of your password.":
+    "La próxima vez usa la huella o la cara de este teléfono, en vez de la contraseña.",
+  "Turn on fingerprint or face login for this phone": "Activar huella o cara en este teléfono",
+  "Turning on…": "Activando…",
+  "This phone is ready for fingerprint or face login.": "Este teléfono ya puede entrar con huella o cara.",
+  "This phone is already set up for fingerprint or face login.": "Este teléfono ya tiene huella o cara.",
+  "This phone already has fingerprint or face login saved. If it does not sign you in, ask the office to revoke it, then delete the saved Airmazterz login in the phone's settings and try again.":
+    "Este teléfono ya tiene guardada la huella o la cara. Si no te deja entrar, pide a la oficina que la revoque, borra el acceso de Airmazterz en los ajustes del teléfono e inténtalo otra vez.",
+  "Could not turn on fingerprint or face login.": "No se pudo activar la huella o la cara.",
+  "Fingerprint or face login failed. Use your name and PIN or password.":
+    "No se pudo entrar con huella o cara. Usa tu nombre y tu PIN o contraseña.",
+  "Fingerprint or face login is not available on this phone.": "Este teléfono no puede entrar con huella o cara.",
+  "Checking fingerprint…": "Revisando la huella…",
+  "Name and password still work if fingerprint or face is not set up.":
+    "El nombre y la contraseña siguen funcionando si no activas la huella o la cara.",
+  "Sign in with your name and password, or with fingerprint or face.":
+    "Entra con tu nombre y contraseña, o con huella o cara.",
+  "Phones": "Teléfonos",
+  "Phones set up": "Teléfonos activados",
+  "Each person can turn this on from their phone after they sign in with a PIN or password. Revoke a phone here if it is lost.":
+    "Cada persona lo activa en su teléfono después de entrar con PIN o contraseña. Revoca un teléfono aquí si se pierde.",
+  "No phones are set up yet.": "Todavía no hay teléfonos.",
+  "Revoke this phone": "Revocar este teléfono",
+  "Revoke fingerprint login on {label} for {name}?": "¿Revocar la huella de {label} para {name}?",
+  "That phone is already revoked.": "Ese teléfono ya está revocado.",
+  "No phone with that id.": "No hay un teléfono con ese id.",
+  "Added {when}": "Agregado {when}",
+  "Last used {when}": "Último uso {when}",
+  "Not used yet": "Todavía no se ha usado",
+  "Revoked phone login": "Revocó el acceso del teléfono",
+  "This person is inactive, so fingerprint login is off.": "Esta persona está inactiva, así que la huella no funciona.",
+  "Too many phones are set up. Ask the office to revoke one.": "Hay demasiados teléfonos. Pide a la oficina que revoque uno.",
+  "Fingerprint login is not available on this site.": "La huella no está disponible en este sitio.",
+  "Use fingerprint or face on this phone the next time you sign in.":
+    "Usa la huella o la cara de este teléfono la próxima vez que entres.",
 };
 
 export const es = spanish;
