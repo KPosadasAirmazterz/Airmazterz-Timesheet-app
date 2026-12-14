@@ -490,6 +490,25 @@ function migrate(db) {
           AND action IN ('employee.deactivate', 'employee.delete')
       );
   `);
+  ensureColumn(db, "companies", "overtime_terms", "TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS company_bill_rates (
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      position INTEGER NOT NULL,
+      trade TEXT NOT NULL,
+      hourly_rate REAL NOT NULL,
+      PRIMARY KEY (company_id, position)
+    );
+
+    CREATE TABLE IF NOT EXISTS company_proposals (
+      company_id TEXT PRIMARY KEY REFERENCES companies(id),
+      filename TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      body BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
 }
 
 function ensureColumn(db, table, name, definition) {

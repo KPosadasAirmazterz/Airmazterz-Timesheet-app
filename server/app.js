@@ -21,7 +21,9 @@ import {
   addCompanyForemanFromBody,
   companiesPage,
   createCompanyFromBody,
+  createCompanyFromUpload,
   outNow,
+  previewProposalFromUpload,
   readScope,
   removeCompanyForemanFromBody,
   setCompanyOwnerFromBody,
@@ -44,6 +46,8 @@ import {
   revokeCompanySession,
 } from "./portal.js";
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
+import { getCompanyProposal } from "./companies.js";
+import { contentDisposition } from "./proposal.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 import {
@@ -419,9 +423,33 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/companies", requireAdmin, (req, res, next) => {
-    try {
+  app.post(
+    "/api/admin/proposals/extract",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await previewProposalFromUpload(db, req.employee, req));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if ((req.get("content-type") || "").includes("multipart/form-data")) {
+        res.status(201).json(await createCompanyFromUpload(db, req.employee, req));
+        return;
+      }
       res.status(201).json(createCompanyFromBody(db, req.employee, req.body));
+    }),
+  );
+
+  app.get("/api/admin/companies/:id/proposal", requireAdmin, (req, res, next) => {
+    try {
+      const file = getCompanyProposal(db, req.params.id);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Disposition", contentDisposition(file.filename));
+      res.setHeader("Content-Length", String(file.body.length));
+      res.end(file.body);
     } catch (error) {
       next(error);
     }
