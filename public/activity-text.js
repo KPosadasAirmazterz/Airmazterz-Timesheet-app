@@ -9,6 +9,9 @@ const ACTION_LABELS = {
   "company.foreman_remove": "Removed foreman",
   "timesheet.approve": "Approved timesheet",
   "punch.correct": "Corrected hours",
+  "mailbox.flag": "Flagged a problem",
+  "mailbox.open": "Opened the week",
+  "mailbox.handle": "Marked handled",
   "project.create": "Added job site",
   "project.assign": "Moved job site",
   "project.move": "Moved job site",
@@ -63,6 +66,8 @@ const FIELD_LABELS = {
   credential: "PIN",
   inHouseForeman: "Airmazterz foreman",
   reason: "Reason",
+  note: "Note",
+  weekEnding: "Week ending",
   clockInAt: "Clock in",
   clockOutAt: "Clock out",
   approvedBy: "Approved by",
@@ -100,6 +105,8 @@ const FIELD_ORDER = [
   "credential",
   "inHouseForeman",
   "reason",
+  "note",
+  "weekEnding",
   "clockInAt",
   "clockOutAt",
   "approvedBy",
@@ -189,6 +196,8 @@ function displayValue(key, value, names) {
   if (key === "status") {
     if (value === "active") return t("Active");
     if (value === "revoked") return t("Revoked");
+    if (value === "open") return t("Open");
+    if (value === "handled") return t("Handled");
   }
   if (key === "hourlyRate") {
     if (value == null || value === "") return "—";

@@ -44,6 +44,7 @@ import {
   revokeCompanySession,
 } from "./portal.js";
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
+import { handleMailboxItem, listMailbox, openMailboxItem } from "./mailbox.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 import {
@@ -596,6 +597,30 @@ export function createApp(db, options = {}) {
         already: revoked.already,
         status: "revoked",
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/mailbox", requireAdmin, (req, res, next) => {
+    try {
+      res.json(listMailbox(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/mailbox/:id/open", requireAdmin, (req, res, next) => {
+    try {
+      res.json(openMailboxItem(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/mailbox/:id/handled", requireAdmin, (req, res, next) => {
+    try {
+      res.json(handleMailboxItem(db, req.employee, req.params.id));
     } catch (error) {
       next(error);
     }
