@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEmployee, createProject } from "../server/accounts.js";
+import { weekEndingForInstant } from "../server/time.js";
 import { createApp } from "../server/app.js";
 import { openDatabase } from "../server/db.js";
 import { activitySummary } from "../public/activity-text.js";
@@ -139,6 +140,11 @@ test("crew APIs neither return nor accept notes, and an admin can read and write
     assert.equal(notText.response.status, 400);
     assert.equal(notText.data.error, "Notes are not accepted.");
 
+    db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(
+      project.id,
+      "Alex Foreman",
+      worker.id,
+    );
     const emptyWeek = await request(base, "/api/timesheets", {
       method: "POST",
       token: crewToken,
@@ -153,6 +159,20 @@ test("crew APIs neither return nor accept notes, and an admin can read and write
     assert.equal(emptyWeek.response.status, 400);
     assert.match(emptyWeek.data.error, /no hours/);
 
+    const weekEnding = weekEndingForInstant(new Date());
+    db.prepare(
+      `INSERT INTO punches (
+         id, employee_id, project_id, clock_in_at, clock_out_at, hours,
+         in_status, out_status
+       ) VALUES (?, ?, ?, ?, ?, 8, 'captured', 'captured')`,
+    ).run(
+      crypto.randomUUID(),
+      worker.id,
+      project.id,
+      new Date().toISOString(),
+      new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    );
+
     const submitted = await request(base, "/api/timesheets", {
       method: "POST",
       token: crewToken,
@@ -166,7 +186,7 @@ test("crew APIs neither return nor accept notes, and an admin can read and write
     assert.equal(sheet.notes, "");
 
     db.prepare("UPDATE timesheets SET notes = ? WHERE id = ?").run(LEGACY_NOTE, submitted.data.id);
-    const week = await request(base, `/api/week?weekEnding=2026-11-29&projectId=${project.id}`, {
+    const week = await request(base, `/api/week?weekEnding=${weekEnding}&projectId=${project.id}`, {
       token: crewToken,
     });
     assert.equal(week.response.status, 200);
