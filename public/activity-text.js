@@ -27,6 +27,8 @@ const ACTION_LABELS = {
   "new_hire.reveal": "Showed a hidden number",
   "new_hire.attach": "Attached new-hire packet",
   "new_hire.send": "Sent new-hire packet",
+  "retention.save": "Saved retention period",
+  "retention.delete": "Deleted expired personal data",
 };
 
 const FIELD_LABELS = {
@@ -54,6 +56,7 @@ const FIELD_LABELS = {
   where: "Where",
   field: "Field",
   worker: "Worker",
+  years: "Years",
 };
 
 const FIELD_ORDER = [

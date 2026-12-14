@@ -41,6 +41,7 @@ import {
   viewPacket,
   viewWorker,
 } from "./new-hire.js";
+import { deleteExpiredRecords, retentionPage, saveRetentionYears } from "./retention.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -394,6 +395,30 @@ export function createApp(db, options = {}) {
     try {
       const limit = typeof req.query.limit === "string" ? req.query.limit : undefined;
       res.json(activityFeed(db, limit));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/retention", requireAdmin, (req, res, next) => {
+    try {
+      res.json(retentionPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/retention", requireAdmin, (req, res, next) => {
+    try {
+      res.json(saveRetentionYears(db, req.employee, req.body?.years));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/retention/delete", requireAdmin, (req, res, next) => {
+    try {
+      res.json(deleteExpiredRecords(db, req.employee, req.body));
     } catch (error) {
       next(error);
     }

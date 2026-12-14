@@ -83,9 +83,9 @@ export async function createEmployee(db, { username, name, pin, role = "employee
   const after = { id, username: normalized, name: displayName, role, active: true };
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?)`,
-    ).run(id, normalized, displayName, passwordHash, role, createdAt);
+      `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at, hired_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+    ).run(id, normalized, displayName, passwordHash, role, createdAt, role === "employee" ? createdAt : null);
     if (actor) {
       recordAdminAudit(db, {
         actor,
@@ -245,7 +245,9 @@ export function deactivateEmployee(db, username, actor) {
   const now = new Date().toISOString();
   const before = employeeSnapshot(employee);
   db.transaction(() => {
-    db.prepare("UPDATE employees SET active = 0 WHERE id = ?").run(employee.id);
+    db.prepare(
+      "UPDATE employees SET active = 0, deactivated_at = COALESCE(deactivated_at, ?) WHERE id = ?",
+    ).run(now, employee.id);
     db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(
       now,
       employee.id,

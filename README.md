@@ -152,6 +152,14 @@ Someone who is not on the crew yet can open **New to Airmazterz? Apply here** on
 
 Submitting checks the answers, stores one row, and shows a thank-you message. The same address can submit 8 times in 15 minutes. A signed-in admin opens **Applicants** for a newest-first list and a read-only detail page. Crew accounts cannot open those APIs. Public submissions and admin views are not written to the activity log. That log records admin changes only.
 
+## Record retention
+
+An admin opens **Records** on the admin screen. **Years** and **Save** set how long personal records are kept. The period is stored in the database and starts at 4 years. Saving writes an activity-log row. Nothing is deleted on a schedule. Patrick or a lawyer should confirm this period.
+
+**Records past retention** lists people whose period has passed. A former worker is counted from the deactivation date. An applicant who was never hired is counted from the application date. Form I-9 is not eligible before the later of 3 years after the hire date or 1 year after the worker left. When the period is under 4 years, the screen warns that Form W-4 and pay data are normally kept 4 years.
+
+**Delete expired records** asks for **Confirm delete**, then clears personal fields and removes the new-hire packet. Hours, timesheet totals, and pay rates stay. The activity log stores the record ID and the field names, not the values.
+
 ## Out of scope for this phase
 
 Editing hours, payroll export, geofencing, offline punch queue, app-store packaging, and deployment. The week review is read-only.
