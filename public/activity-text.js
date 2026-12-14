@@ -1,11 +1,20 @@
+import { t } from "./i18n.js";
+
 const ACTION_LABELS = {
   "company.create": "Created company",
   "company.update": "Edited company",
   "company.set_owner": "Changed owner",
+  "company.portal": "Updated company login",
+  "company.foreman_add": "Added foreman",
+  "company.foreman_remove": "Removed foreman",
+  "timesheet.approve": "Approved timesheet",
+  "punch.correct": "Corrected hours",
   "project.create": "Added job site",
   "project.assign": "Moved job site",
   "project.move": "Moved job site",
   "project.set_owner": "Changed owner",
+  "employee.assign": "Updated assignment",
+  "employee.set_pay_rate": "Saved hourly rate",
   "employee.create": "Added worker",
   "employee.note": "Added note",
   "admin.create": "Added admin",
@@ -14,6 +23,14 @@ const ACTION_LABELS = {
   "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",
   "admin.password": "Changed password",
+  "api_key.create": "Created API key",
+  "api_key.revoke": "Revoked API key",
+  "passkey.revoke": "Revoked phone login",
+  "invoice.csv": "Downloaded invoice CSV",
+  "new_hire.view": "Viewed new-hire packet",
+  "new_hire.reveal": "Showed a hidden number",
+  "new_hire.attach": "Attached new-hire packet",
+  "new_hire.send": "Sent new-hire packet",
 };
 
 const FIELD_LABELS = {
@@ -30,6 +47,20 @@ const FIELD_LABELS = {
   hourlyRate: "Pay rate",
   effectiveDate: "Effective date",
   note: "Note",
+  projectName: "Project",
+  foreman: "Foreman",
+  login: "Login",
+  credential: "PIN",
+  inHouseForeman: "Airmazterz foreman",
+  reason: "Reason",
+  clockInAt: "Clock in",
+  clockOutAt: "Clock out",
+  approvedBy: "Approved by",
+  label: "Label",
+  status: "Status",
+  where: "Where",
+  field: "Field",
+  worker: "Worker",
 };
 
 const FIELD_ORDER = [
@@ -46,6 +77,20 @@ const FIELD_ORDER = [
   "hourlyRate",
   "effectiveDate",
   "note",
+  "projectName",
+  "foreman",
+  "login",
+  "credential",
+  "inHouseForeman",
+  "reason",
+  "clockInAt",
+  "clockOutAt",
+  "approvedBy",
+  "label",
+  "status",
+  "where",
+  "field",
+  "worker",
 ];
 
 const HIDDEN_KEYS = new Set(["id"]);
@@ -57,7 +102,13 @@ function normalizedKey(key) {
 export function isSecretKey(key) {
   const flat = normalizedKey(key);
   if (flat === "pin" || flat === "password" || flat === "token" || flat === "secret" || flat === "hash") return true;
-  return flat.includes("password") || flat.includes("token") || flat.endsWith("hash") || flat.endsWith("pin");
+  if (flat.includes("password") || flat.includes("token") || flat.endsWith("hash") || flat.endsWith("pin")) return true;
+  if (flat.includes("ssn") || flat.includes("socialsecurity")) return true;
+  if (flat.includes("accountnumber") || flat.includes("routingnumber") || flat === "routing") return true;
+  if (flat === "dob" || flat.includes("dateofbirth") || flat.includes("birthdate")) return true;
+  if (flat.includes("passport") || flat.includes("anumber") || flat === "i94" || flat.includes("i94number")) return true;
+  if (flat.includes("ciphertext")) return true;
+  return false;
 }
 
 export function isSecretValue(value) {
@@ -67,22 +118,22 @@ export function isSecretValue(value) {
 export function actionLabel(action, entry) {
   if (action === "employee.deactivate" || action === "employee.delete") {
     const role = entry?.before?.role || entry?.after?.role;
-    if (role === "admin") return action === "employee.delete" ? "Deleted admin" : "Deactivated admin";
+    if (role === "admin") return t(action === "employee.delete" ? "Deleted admin" : "Deactivated admin");
   }
-  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
-  if (typeof action !== "string" || !action.trim()) return "Updated record";
+  if (ACTION_LABELS[action]) return t(ACTION_LABELS[action]);
+  if (typeof action !== "string" || !action.trim()) return t("Updated record");
   const words = action.replace(/[._-]+/g, " ").trim();
-  if (!words) return "Updated record";
+  if (!words) return t("Updated record");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function fieldLabel(key) {
-  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  if (FIELD_LABELS[key]) return t(FIELD_LABELS[key]);
   const spaced = String(key)
     .replace(/[_-]+/g, " ")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .trim();
-  if (!spaced) return "Field";
+  if (!spaced) return t("Field");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
@@ -107,16 +158,20 @@ export function nameIndex(directory) {
 
 function displayValue(key, value, names) {
   if (key === "companyId") {
-    if (value == null || value === "") return "Unassigned";
-    return names.companies.get(value) || "Unknown company";
+    if (value == null || value === "") return t("Unassigned");
+    return names.companies.get(value) || t("Unknown company");
   }
   if (key === "ownerId") {
-    if (value == null || value === "") return "No owner";
-    return names.owners.get(value) || "Unknown admin";
+    if (value == null || value === "") return t("No owner");
+    return names.owners.get(value) || t("Unknown admin");
   }
   if (key === "active") {
-    if (value == null || value === "") return "No";
-    return value === true || value === 1 || value === "yes" ? "Yes" : "No";
+    if (value == null || value === "") return t("No");
+    return value === true || value === 1 || value === "yes" ? t("Yes") : t("No");
+  }
+  if (key === "status") {
+    if (value === "active") return t("Active");
+    if (value === "revoked") return t("Revoked");
   }
   if (key === "hourlyRate") {
     if (value == null || value === "") return "—";
@@ -125,7 +180,7 @@ function displayValue(key, value, names) {
     return `$${number.toFixed(2)}`;
   }
   if (value == null || value === "") return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "boolean") return value ? t("Yes") : t("No");
   return String(value);
 }
 

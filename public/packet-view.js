@@ -1,0 +1,190 @@
+import { getLang, t, translateError } from "./packet-i18n.js";
+
+const FILING = {
+  single: "Single or Married filing separately",
+  married_joint: "Married filing jointly or Qualifying surviving spouse",
+  head: "Head of household",
+};
+
+const STEP2 = {
+  none: "Skip Step 2",
+  estimator: "Use the estimator at irs.gov/W4App",
+  worksheet: "Use the Multiple Jobs Worksheet and enter the result as extra withholding",
+  two_jobs: "Only two jobs total. Check Step 2(c) on both forms.",
+};
+
+const CITIZENSHIP = {
+  citizen: "A citizen of the United States",
+  noncitizen_national: "A noncitizen national of the United States",
+  permanent_resident: "A lawful permanent resident",
+  authorized_alien: "A noncitizen authorized to work",
+};
+
+const DOCUMENT = {
+  none: "Not on this form",
+  a_number: "USCIS A-Number",
+  i94: "Form I-94 admission number",
+  passport: "Foreign passport number and country of issuance",
+};
+
+const ACCOUNT = {
+  checking: "Checking",
+  savings: "Savings",
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function money(cents) {
+  const locale = getLang() === "es" ? "es-US" : "en-US";
+  return (Number(cents) / 100).toLocaleString(locale, { style: "currency", currency: "USD" });
+}
+
+function term(label, value) {
+  const wrap = el("div");
+  wrap.append(el("dt", null, t(label)), el("dd", null, value || "—"));
+  return wrap;
+}
+
+function addSecret(parent, label, masked, field, onReveal) {
+  if (!masked) return;
+  const block = el("div", "secret-block");
+  const line = el("div", "mask-line");
+  const value = el("span", "sensitive-value", masked);
+  const button = el("button", "ghost");
+  button.type = "button";
+  let shown = false;
+  const paint = () => {
+    button.textContent = t(shown ? "Hide {label}" : "Show {label}", { label: t(label) });
+  };
+  paint();
+  button.addEventListener("click", async () => {
+    if (shown) {
+      value.textContent = masked;
+      shown = false;
+      paint();
+      return;
+    }
+    button.disabled = true;
+    try {
+      value.textContent = await onReveal(field);
+      shown = true;
+      paint();
+    } catch (error) {
+      value.textContent = masked;
+      shown = false;
+      paint();
+      block.append(el("p", "form-error", translateError(error.message || "Could not show that number.")));
+    } finally {
+      button.disabled = false;
+    }
+  });
+  line.append(value, button);
+  block.append(el("p", "hint", t(label)), line);
+  parent.append(block);
+}
+
+export function renderPacket(parent, packet, { onReveal }) {
+  parent.replaceChildren();
+  const card = el("article", "card packet-card");
+  card.append(el("h2", null, t("New-hire packet")));
+  card.append(el("p", null, t("Signed as {name}", { name: packet.signatureName })));
+  card.append(el("p", "hint", t("Recorded {when}", { when: packet.signedCentral })));
+  card.append(el(
+    "p",
+    "hint",
+    t("This signature covers Form W-4 Step 5, Form I-9 Section 1, direct deposit, and the acknowledgement placeholders."),
+  ));
+  card.append(el("p", null, t("Texas has no state income-tax withholding form.")));
+  card.append(el(
+    "p",
+    null,
+    t("ID documents were not collected. Section 2 happens after a hire."),
+  ));
+  card.append(el(
+    "p",
+    "placeholder-banner",
+    t("The acknowledgement boxes were placeholders ({version}). A lawyer or Patrick still has to supply the real wording.", {
+      version: packet.acknowledgements?.version || "",
+    }),
+  ));
+
+  const facts = el("dl", "detail-list");
+  const address = [packet.address.line1, packet.address.line2, `${packet.address.city}, ${packet.address.state} ${packet.address.zip}`]
+    .filter(Boolean)
+    .join(", ");
+  facts.append(
+    term("Legal name", packet.legalName),
+    term("Other last names", packet.otherLastNames),
+    term("Mailing address", address),
+    term("Phone", packet.phone),
+    term("Email", packet.email),
+  );
+  card.append(facts);
+
+  card.append(el("h3", null, t("Form W-4 ({revision})", { revision: packet.w4.revision })));
+  const w4 = el("dl", "detail-list");
+  w4.append(
+    term("Filing status", packet.w4.filingStatus ? t(FILING[packet.w4.filingStatus] || packet.w4.filingStatus) : t("Not entered")),
+    term("Exempt from withholding", packet.w4.exempt ? t("Yes") : t("No")),
+    term("Step 2", t(STEP2[packet.w4.step2] || packet.w4.step2)),
+    term("Qualifying children under age 17", String(packet.w4.qualifyingChildren)),
+    term("Other dependents", String(packet.w4.otherDependents)),
+    term("Other credits", money(packet.w4.otherCreditsCents)),
+    term("Step 3 total", money(packet.w4.step3TotalCents)),
+    term("Other income", money(packet.w4.otherIncomeCents)),
+    term("Deductions", money(packet.w4.deductionsCents)),
+    term("Extra withholding", money(packet.w4.extraWithholdingCents)),
+  );
+  card.append(w4);
+  addSecret(card, "Social Security number", packet.w4.ssnMasked, "ssn", onReveal);
+
+  card.append(el("h3", null, t("Form I-9, Section {section} ({revision})", {
+    section: packet.i9.section,
+    revision: packet.i9.revision,
+  })));
+  const i9 = el("dl", "detail-list");
+  i9.append(
+    term("Citizenship or immigration status", t(CITIZENSHIP[packet.i9.citizenship] || packet.i9.citizenship)),
+    term("Work authorization until", packet.i9.workAuthorizationUntil || t("Not entered")),
+    term("Section 1 number", t(DOCUMENT[packet.i9.document] || packet.i9.document)),
+    term("Passport country", packet.i9.passportCountry),
+    term("Preparer or translator", packet.i9.preparerUsed ? packet.i9.preparerName : t("No")),
+  );
+  if (packet.i9.preparerUsed) {
+    i9.append(term("Preparer address", packet.i9.preparerAddress));
+    i9.append(term("Preparer signature", packet.i9.preparerSignature));
+  }
+  card.append(i9);
+  addSecret(card, "Date of birth", packet.i9.dateOfBirthMasked, "dateOfBirth", onReveal);
+  addSecret(card, "A-Number", packet.i9.aNumberMasked, "aNumber", onReveal);
+  addSecret(card, "I-94 number", packet.i9.i94Masked, "i94Number", onReveal);
+  addSecret(card, "Foreign passport number", packet.i9.passportMasked, "passportNumber", onReveal);
+
+  card.append(el("h3", null, t("Direct deposit")));
+  const deposit = el("dl", "detail-list");
+  deposit.append(
+    term("Bank name", packet.directDeposit.bankName),
+    term("Account type", t(ACCOUNT[packet.directDeposit.accountType] || packet.directDeposit.accountType)),
+    term("Direct-deposit placeholder checked", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
+  );
+  card.append(deposit);
+  addSecret(card, "Routing number", packet.directDeposit.routingMasked, "routingNumber", onReveal);
+  addSecret(card, "Account number", packet.directDeposit.accountMasked, "accountNumber", onReveal);
+
+  card.append(el("h3", null, t("Emergency contact")));
+  const emergency = el("dl", "detail-list");
+  emergency.append(
+    term("Name", packet.emergency.name),
+    term("Relationship", packet.emergency.relationship),
+    term("Phone", packet.emergency.phone),
+  );
+  card.append(emergency);
+  card.append(term("Acknowledgement placeholder checked", packet.acknowledgements?.packetPlaceholder ? t("Yes") : t("No")));
+
+  parent.append(card);
+}

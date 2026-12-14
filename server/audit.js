@@ -21,6 +21,9 @@ export function centralStamp(date) {
 
 export function adminActor(employee) {
   if (!employee) return "cli";
+  if (typeof employee.apiKeyLabel === "string" && employee.apiKeyLabel.trim()) {
+    return `API key: ${employee.apiKeyLabel.trim()}`.slice(0, ACTOR_MAX);
+  }
   if (employee.name && employee.username) return `${employee.name} (${employee.username})`;
   return employee.name || employee.username || "cli";
 }

@@ -1,0 +1,578 @@
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
+import { assertUsername, BCRYPT_COST, cleanName, normalizeUsername } from "./accounts.js";
+import { recordAdminAudit } from "./audit.js";
+import {
+  dummyPasswordHash,
+  hashToken,
+  lockoutResult,
+  noteCredentialAttempt,
+  rejectIfLocked,
+  SESSION_HOURS,
+  verifyStoredSecret,
+} from "./auth.js";
+import { projectLabel } from "./labels.js";
+import { weekStartMonday } from "./time.js";
+
+const PIN_RE = /^\d{6,8}$/;
+const NOTE_MAX = 500;
+const PORTAL_SCOPE = "portal";
+
+function fail(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function assertPin(pin) {
+  if (typeof pin !== "string" || !PIN_RE.test(pin)) {
+    throw fail(400, "PIN must be 6 to 8 digits.");
+  }
+}
+
+function cleanNote(note) {
+  if (typeof note !== "string") throw fail(400, "A note is required.");
+  const cleaned = note.replace(/\s+/g, " ").trim();
+  if (!cleaned) throw fail(400, "A note is required.");
+  if (cleaned.length > NOTE_MAX) throw fail(400, `Note must be ${NOTE_MAX} characters or fewer.`);
+  return cleaned;
+}
+
+function daysOf(json) {
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed?.days) ? parsed.days : [];
+  } catch {
+    return [];
+  }
+}
+
+function credentialLabel(hadHash, pinProvided) {
+  if (!hadHash) return pinProvided ? "set" : "not set";
+  return pinProvided ? "updated" : "set";
+}
+
+function cleanForemanName(name) {
+  try {
+    return cleanName(name, "Name", 80);
+  } catch (error) {
+    throw fail(400, error.message);
+  }
+}
+
+function loginForemanName(value) {
+  if (value == null || value === "") return "";
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+  if (cleaned.length > 80) return null;
+  return cleaned;
+}
+
+function foremanAccountKey(username, name) {
+  return `foreman:${username}:${name.toLowerCase()}`;
+}
+
+function revokeForemanSessions(db, foremanId, now) {
+  db.prepare("UPDATE company_sessions SET revoked_at = ? WHERE foreman_id = ? AND revoked_at IS NULL").run(
+    now.toISOString(),
+    foremanId,
+  );
+}
+
+export function readCompanySession(db, token, now = new Date()) {
+  if (typeof token !== "string" || token.length < 20 || token.length > 200) return null;
+  const row = db
+    .prepare(
+      `SELECT s.id AS session_id, s.expires_at, s.revoked_at, s.foreman_id,
+              c.id, c.name, c.portal_active,
+              f.name AS foreman_name, f.active AS foreman_active
+       FROM company_sessions s
+       JOIN companies c ON c.id = s.company_id
+       LEFT JOIN company_foremen f ON f.id = s.foreman_id
+       WHERE s.token_hash = ?`,
+    )
+    .get(hashToken(token));
+  if (!row || row.revoked_at || row.portal_active !== 1) return null;
+  if (new Date(row.expires_at).getTime() <= now.getTime()) return null;
+  if (row.foreman_id && row.foreman_active !== 1) return null;
+  return {
+    sessionId: row.session_id,
+    id: row.id,
+    name: row.name,
+    foreman: row.foreman_id ? { id: row.foreman_id, name: row.foreman_name } : null,
+  };
+}
+
+export function revokeCompanySession(db, sessionId, now = new Date()) {
+  db.prepare("UPDATE company_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(
+    now.toISOString(),
+    sessionId,
+  );
+}
+
+function revokeCompanySessions(db, companyId, now) {
+  db.prepare("UPDATE company_sessions SET revoked_at = ? WHERE company_id = ? AND revoked_at IS NULL").run(
+    now.toISOString(),
+    companyId,
+  );
+}
+
+export async function setCompanyPortal(db, companyId, { username, pin, active }, actor) {
+  const company = db.prepare("SELECT * FROM companies WHERE id = ?").get(companyId);
+  if (!company) throw fail(404, "Company not found.");
+  if (typeof active !== "boolean") throw fail(400, "active must be true or false.");
+  const hadHash = Boolean(company.portal_pin_hash);
+  const pinProvided = typeof pin === "string" && pin.length > 0;
+  let nextUsername = company.portal_username || null;
+  if (username != null && username !== "") {
+    nextUsername = normalizeUsername(username);
+    try {
+      assertUsername(nextUsername);
+    } catch (error) {
+      throw fail(400, error.message);
+    }
+  } else if (!active) {
+    nextUsername = null;
+  }
+  if (active && !nextUsername) throw fail(400, "Username is required.");
+  if (active && !hadHash && !pinProvided) throw fail(400, "PIN must be 6 to 8 digits.");
+  if (pinProvided) assertPin(pin);
+  if (nextUsername) {
+    const clash = db
+      .prepare("SELECT id FROM companies WHERE portal_username = ? AND id != ?")
+      .get(nextUsername, company.id);
+    if (clash) throw fail(400, `Username ${nextUsername} is already used.`);
+  }
+  const before = {
+    id: company.id,
+    name: company.name,
+    username: company.portal_username || null,
+    login: company.portal_active === 1 ? "on" : "off",
+    credential: hadHash ? "set" : "not set",
+  };
+  const after = {
+    ...before,
+    username: nextUsername,
+    login: active ? "on" : "off",
+    credential: credentialLabel(hadHash, pinProvided),
+  };
+  const now = new Date();
+  const pinHash = pinProvided ? await bcrypt.hash(pin, BCRYPT_COST) : company.portal_pin_hash;
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE companies
+       SET portal_username = ?, portal_pin_hash = ?, portal_active = ?, updated_at = ?
+       WHERE id = ?`,
+    ).run(nextUsername, pinHash, active ? 1 : 0, now.toISOString(), company.id);
+    if (!active || pinProvided || nextUsername !== company.portal_username) {
+      revokeCompanySessions(db, company.id, now);
+    }
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "company.portal",
+      targetType: "company",
+      targetId: company.id,
+      before,
+      after,
+      now,
+    });
+  })();
+  return { id: company.id, name: company.name, username: nextUsername, active };
+}
+
+export function activeForemenByCompany(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, company_id, name
+       FROM company_foremen
+       WHERE active = 1
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all();
+  const byCompany = new Map();
+  for (const row of rows) {
+    const list = byCompany.get(row.company_id) || [];
+    list.push({ id: row.id, name: row.name });
+    byCompany.set(row.company_id, list);
+  }
+  return byCompany;
+}
+
+export async function addCompanyForeman(db, companyId, { name, pin }, actor) {
+  const company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId);
+  if (!company) throw fail(404, "Company not found.");
+  const cleaned = cleanForemanName(name);
+  assertPin(pin);
+  const clash = db
+    .prepare(
+      `SELECT id FROM company_foremen
+       WHERE company_id = ? AND name = ? COLLATE NOCASE AND active = 1`,
+    )
+    .get(company.id, cleaned);
+  if (clash) throw fail(400, "That name is already used for this company.");
+  const now = new Date();
+  const id = crypto.randomUUID();
+  const pinHash = await bcrypt.hash(pin, BCRYPT_COST);
+  const stamp = now.toISOString();
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO company_foremen (id, company_id, name, pin_hash, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    ).run(id, company.id, cleaned, pinHash, stamp, stamp);
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "company.foreman_add",
+      targetType: "company",
+      targetId: company.id,
+      before: null,
+      after: { name: cleaned, credential: "set" },
+      now,
+    });
+  })();
+  return { id, companyId: company.id, name: cleaned };
+}
+
+export function removeCompanyForeman(db, companyId, foremanId, actor) {
+  const company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId);
+  if (!company) throw fail(404, "Company not found.");
+  const foreman = db
+    .prepare("SELECT id, name, active FROM company_foremen WHERE id = ? AND company_id = ?")
+    .get(foremanId, company.id);
+  if (!foreman || foreman.active !== 1) throw fail(404, "Foreman not found.");
+  const now = new Date();
+  db.transaction(() => {
+    db.prepare("UPDATE company_foremen SET active = 0, updated_at = ? WHERE id = ?").run(now.toISOString(), foreman.id);
+    revokeForemanSessions(db, foreman.id, now);
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "company.foreman_remove",
+      targetType: "company",
+      targetId: company.id,
+      before: { name: foreman.name },
+      after: { name: foreman.name, status: "removed" },
+      now,
+    });
+  })();
+  return { id: foreman.id, companyId: company.id, name: foreman.name };
+}
+
+async function foremanPortalLogin(db, req, { username, pin, foremanName, now }) {
+  const account = foremanAccountKey(username, foremanName);
+  const locked = rejectIfLocked(db, req, account, now, PORTAL_SCOPE);
+  if (locked) return locked;
+  const company = db
+    .prepare("SELECT id, name, portal_active FROM companies WHERE portal_username = ?")
+    .get(username);
+  const foreman = company
+    ? db
+        .prepare(
+          `SELECT id, name, pin_hash, active
+           FROM company_foremen
+           WHERE company_id = ? AND name = ? COLLATE NOCASE AND active = 1`,
+        )
+        .get(company.id, foremanName)
+    : null;
+  const stored = foreman?.pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(pin, stored);
+  const ok = Boolean(company && company.portal_active === 1 && foreman && foreman.pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: account,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) return lockoutResult(lockedUntil, now);
+    return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
+  db.transaction(() => {
+    noteCredentialAttempt(db, req, {
+      username: account,
+      success: true,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (verdict.upgradeHash) {
+      db.prepare("UPDATE company_foremen SET pin_hash = ? WHERE id = ? AND pin_hash = ?").run(
+        verdict.upgradeHash,
+        foreman.id,
+        foreman.pin_hash,
+      );
+    }
+    db.prepare(
+      `INSERT INTO company_sessions (id, token_hash, company_id, foreman_id, created_at, expires_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+    ).run(crypto.randomUUID(), hashToken(token), company.id, foreman.id, createdAt, expiresAt);
+  })();
+  return {
+    status: 200,
+    body: {
+      token,
+      expiresAt,
+      company: { id: company.id, name: company.name },
+      foreman: { id: foreman.id, name: foreman.name },
+    },
+  };
+}
+
+export async function portalLogin(db, req, now = new Date()) {
+  const body = req.body;
+  const username = normalizeUsername(body?.username);
+  const pin = body?.pin;
+  const foremanName = loginForemanName(body?.foreman);
+  if (!username || typeof pin !== "string" || !pin) {
+    return { status: 400, body: { error: "Enter a username and PIN." } };
+  }
+  if (foremanName == null || username.length > 40 || pin.length > 200) {
+    return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+  if (foremanName) return foremanPortalLogin(db, req, { username, pin, foremanName, now });
+  const locked = rejectIfLocked(db, req, username, now, PORTAL_SCOPE);
+  if (locked) return locked;
+  const company = db
+    .prepare(
+      `SELECT id, name, portal_pin_hash, portal_active
+       FROM companies WHERE portal_username = ?`,
+    )
+    .get(username);
+  const stored = company?.portal_pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(pin, stored);
+  const ok = Boolean(company && company.portal_active === 1 && company.portal_pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) return lockoutResult(lockedUntil, now);
+    return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
+  db.transaction(() => {
+    noteCredentialAttempt(db, req, {
+      username,
+      success: true,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (verdict.upgradeHash) {
+      db.prepare("UPDATE companies SET portal_pin_hash = ? WHERE id = ? AND portal_pin_hash = ?").run(
+        verdict.upgradeHash,
+        company.id,
+        company.portal_pin_hash,
+      );
+    }
+    // A company PIN is shared, so a new login leaves the other phones signed in.
+    db.prepare(
+      `INSERT INTO company_sessions (id, token_hash, company_id, created_at, expires_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, NULL)`,
+    ).run(crypto.randomUUID(), hashToken(token), company.id, createdAt, expiresAt);
+  })();
+  return {
+    status: 200,
+    body: { token, expiresAt, company: { id: company.id, name: company.name }, foreman: null },
+  };
+}
+
+function loadSheet(db, timesheetId) {
+  return (
+    db
+      .prepare(
+        `SELECT t.*, pr.company_id AS project_company_id, pr.name AS project_name,
+                e.display_name AS worker_name, e.in_house_foreman, e.assigned_project_id,
+                assigned.company_id AS assigned_company_id
+         FROM timesheets t
+         JOIN projects pr ON pr.id = t.project_id
+         JOIN employees e ON e.id = t.employee_id
+         LEFT JOIN projects assigned ON assigned.id = e.assigned_project_id
+         WHERE t.id = ?`,
+      )
+      .get(timesheetId) || null
+  );
+}
+
+function assertCompanySheet(company, sheet) {
+  if (!sheet) throw fail(404, "Timesheet not found.");
+  if (sheet.in_house_foreman === 1) throw fail(403, "The office approves that timesheet.");
+  if (sheet.project_company_id !== company.id || sheet.assigned_company_id !== company.id) {
+    throw fail(403, "That timesheet is not for your company.");
+  }
+}
+
+function lockoutError(result) {
+  const error = fail(result.status, result.body.error);
+  error.retryAfter = result.retryAfter;
+  return error;
+}
+
+async function assertForemanPin(db, company, pin, now, req) {
+  const row = db
+    .prepare(
+      `SELECT f.id, f.name, f.pin_hash, f.active, c.portal_username, c.portal_active
+       FROM company_foremen f
+       JOIN companies c ON c.id = f.company_id
+       WHERE f.id = ? AND f.company_id = ?`,
+    )
+    .get(company.foreman.id, company.id);
+  if (!row || row.active !== 1 || row.portal_active !== 1 || !row.portal_username) {
+    throw fail(403, "Company login required.");
+  }
+  const account = foremanAccountKey(row.portal_username, row.name);
+  const locked = rejectIfLocked(db, req, account, now, PORTAL_SCOPE);
+  if (locked) throw lockoutError(locked);
+  const supplied = typeof pin === "string" ? pin : "";
+  const stored = row.pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(supplied, stored);
+  const ok = Boolean(row.pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: account,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) throw lockoutError(lockoutResult(lockedUntil, now));
+    throw fail(400, "PIN is wrong.");
+  }
+  noteCredentialAttempt(db, req, {
+    username: account,
+    success: true,
+    now,
+    scope: PORTAL_SCOPE,
+  });
+  if (verdict.upgradeHash) {
+    db.prepare("UPDATE company_foremen SET pin_hash = ? WHERE id = ? AND pin_hash = ?").run(
+      verdict.upgradeHash,
+      row.id,
+      row.pin_hash,
+    );
+  }
+}
+
+function approvalSigner(db, company, sheet) {
+  if (!company.foreman) return sheet.foreman;
+  const row = db
+    .prepare("SELECT name FROM company_foremen WHERE id = ? AND company_id = ? AND active = 1")
+    .get(company.foreman.id, company.id);
+  if (!row) throw fail(403, "Company login required.");
+  return row.name;
+}
+
+function requireSigningForeman(company) {
+  if (!company?.foreman) throw fail(403, "Ask the office to add you as a foreman.");
+}
+
+async function assertActionPin(db, company, pin, now, req) {
+  requireSigningForeman(company);
+  return assertForemanPin(db, company, pin, now, req);
+}
+
+export function portalQueue(db, company) {
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
+              t.regular_hours, t.overtime_hours, t.total_hours,
+              e.display_name AS worker_name, pr.name AS project_name,
+              c.name AS company_name, c.address AS company_address, c.city AS company_city
+       FROM timesheets t
+       JOIN employees e ON e.id = t.employee_id
+       JOIN projects pr ON pr.id = t.project_id
+       JOIN projects assigned ON assigned.id = e.assigned_project_id
+       LEFT JOIN companies c ON c.id = pr.company_id
+       WHERE t.approved_at IS NULL
+         AND e.in_house_foreman = 0
+         AND pr.company_id = ?
+         AND assigned.company_id = ?
+       ORDER BY t.submitted_at, e.display_name COLLATE NOCASE`,
+    )
+    .all(company.id, company.id);
+  return {
+    company: { id: company.id, name: company.name },
+    foreman: company.foreman || null,
+    timesheets: rows.map((row) => ({
+      id: row.id,
+      workerName: row.worker_name,
+      projectName: projectLabel({
+        name: row.project_name,
+        companyName: row.company_name,
+        companyAddress: row.company_address,
+        companyCity: row.company_city,
+      }),
+      foreman: row.foreman,
+      weekEnding: row.week_ending,
+      weekStart: weekStartMonday(row.week_ending),
+      days: daysOf(row.days_json),
+      regular: row.regular_hours,
+      overtime: row.overtime_hours,
+      total: row.total_hours,
+      submittedAt: row.submitted_at,
+    })),
+  };
+}
+
+export async function approveTimesheet(db, company, timesheetId, pin, now = new Date(), req = null) {
+  const sheet = loadSheet(db, timesheetId);
+  assertCompanySheet(company, sheet);
+  if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
+  requireSigningForeman(company);
+  await assertActionPin(db, company, pin, now, req);
+  const signer = approvalSigner(db, company, sheet);
+  const approvedAt = now.toISOString();
+  const changed = db
+    .prepare(
+      `UPDATE timesheets
+       SET approved_at = ?, approved_company_id = ?, approved_company_name = ?, approved_foreman_name = ?
+       WHERE id = ? AND approved_at IS NULL`,
+    )
+    .run(approvedAt, company.id, company.name, signer, sheet.id);
+  if (changed.changes !== 1) throw fail(409, "This timesheet is already approved.");
+  return {
+    id: sheet.id,
+    workerName: sheet.worker_name,
+    projectName: sheet.project_name,
+    foremanName: signer,
+    companyName: company.name,
+    approvedAt,
+  };
+}
+
+export async function flagTimesheet(db, company, timesheetId, { pin, note }, now = new Date(), req = null) {
+  const sheet = loadSheet(db, timesheetId);
+  assertCompanySheet(company, sheet);
+  if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
+  requireSigningForeman(company);
+  const cleaned = cleanNote(note);
+  await assertActionPin(db, company, pin, now, req);
+  const flaggedAt = now.toISOString();
+  const flagId = crypto.randomUUID();
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO timesheet_flags (
+         id, employee_id, project_id, week_ending, company_id, company_name, note, flagged_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (employee_id, project_id, week_ending) DO UPDATE SET
+         id = excluded.id,
+         company_id = excluded.company_id,
+         company_name = excluded.company_name,
+         note = excluded.note,
+         flagged_at = excluded.flagged_at`,
+    ).run(flagId, sheet.employee_id, sheet.project_id, sheet.week_ending, company.id, company.name, cleaned, flaggedAt);
+    const removed = db.prepare("DELETE FROM timesheets WHERE id = ? AND approved_at IS NULL").run(sheet.id);
+    if (removed.changes !== 1) throw fail(409, "This timesheet is already approved.");
+  })();
+  return {
+    id: sheet.id,
+    workerName: sheet.worker_name,
+    projectName: sheet.project_name,
+    companyName: company.name,
+    note: cleaned,
+    flaggedAt,
+  };
+}
