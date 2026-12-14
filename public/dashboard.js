@@ -2,6 +2,15 @@ import { overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
 import { renderInvoice } from "./invoice-view.js";
+import {
+  enrollPasskey,
+  paintPasskeyCard,
+  passkeySupported,
+  rememberPasskeyId,
+  savedPasskeyId,
+  showPasskeyLogin,
+  signInWithPasskey,
+} from "./passkey.js";
 import { isValidISODate, snapToSunday } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.session";
@@ -18,10 +27,11 @@ const panels = {
   companies: document.querySelector("#panel-companies"),
   activity: document.querySelector("#panel-activity"),
   password: document.querySelector("#panel-password"),
+  phones: document.querySelector("#panel-phones"),
   keys: document.querySelector("#panel-keys"),
 };
 
-const TABS = ["out", "companies", "activity", "password", "keys"];
+const TABS = ["out", "companies", "activity", "password", "phones", "keys"];
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
@@ -32,6 +42,8 @@ const state = {
   busy: false,
   revealedKey: null,
   invoice: null,
+  bound: false,
+  passkeyReady: false,
 };
 
 function el(tag, className, text) {
@@ -93,10 +105,31 @@ function setStatus(message) {
   dashStatus.textContent = message || "";
 }
 
-function leave() {
+function goCrew() {
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
   location.replace("/");
+}
+
+function showAdminLogin(message) {
+  if (state.timer) clearInterval(state.timer);
+  state.timer = null;
+  state.me = null;
+  state.token = "";
+  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
+  dash.hidden = true;
+  gate.hidden = true;
+  document.querySelector("#admin-login").hidden = false;
+  const err = document.querySelector("#admin-login-error");
+  err.hidden = !message;
+  err.textContent = message ? translateError(message) : "";
+  const submit = document.querySelector("#admin-login-submit");
+  submit.disabled = false;
+  submit.textContent = t("Log in");
+  const passkeyButton = document.querySelector("#admin-passkey-login");
+  passkeyButton.disabled = false;
+  showPasskeyLogin(passkeyButton);
 }
 
 async function api(path, { method = "GET", body } = {}) {
@@ -108,8 +141,14 @@ async function api(path, { method = "GET", body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401 || response.status === 403) {
-    leave();
+  if (response.status === 401) {
+    showAdminLogin(data.error || "Login required.");
+    const error = new Error(data.error || "Login required.");
+    error.redirect = true;
+    throw error;
+  }
+  if (response.status === 403) {
+    goCrew();
     const error = new Error(data.error || "Not allowed.");
     error.redirect = true;
     throw error;
@@ -729,11 +768,12 @@ async function showTab(tab) {
     document.querySelector(`#tab-${name}`).setAttribute("aria-selected", on ? "true" : "false");
     panels[name].hidden = !on;
   }
-  scopeSwitch.hidden = tab === "activity" || tab === "password" || tab === "keys";
+  scopeSwitch.hidden = tab === "activity" || tab === "password" || tab === "phones" || tab === "keys";
   armTimer();
   if (tab === "out") await loadOut();
   else if (tab === "companies") await loadCompanies();
   else if (tab === "activity") await loadActivity();
+  else if (tab === "phones") await loadPhones();
   else if (tab === "keys") await loadKeys();
 }
 
@@ -747,13 +787,95 @@ function formData(form) {
   return Object.fromEntries(new FormData(form));
 }
 
+function renderPhones(payload) {
+  panels.phones.replaceChildren();
+  panels.phones.append(el("h2", null, t("Phones set up")));
+  panels.phones.append(
+    el(
+      "p",
+      "hint",
+      t("Each person can turn this on from their phone after they sign in with a PIN or password. Revoke a phone here if it is lost."),
+    ),
+  );
+  const people = new Map();
+  for (const device of payload.devices || []) {
+    if (!people.has(device.employeeId)) {
+      people.set(device.employeeId, {
+        name: device.name,
+        username: device.username,
+        role: device.role,
+        active: device.active,
+        devices: [],
+      });
+    }
+    people.get(device.employeeId).devices.push(device);
+  }
+  if (people.size === 0) {
+    panels.phones.append(el("p", "empty-copy", t("No phones are set up yet.")));
+    return;
+  }
+  for (const person of people.values()) {
+    const card = el("section", "card");
+    const role = person.role === "admin" ? t("Admin") : t("Worker");
+    card.append(el("h2", null, `${person.name} (${person.username})`));
+    card.append(el("p", "detail", role));
+    if (!person.active) {
+      card.append(el("p", "hint", t("This person is inactive, so fingerprint login is off.")));
+    }
+    for (const device of person.devices) {
+      const block = el("div", "phone-row");
+      block.append(el("h3", null, device.label));
+      block.append(el("p", "detail", t("Added {when}", { when: formatWhen(device.createdAt) })));
+      block.append(
+        el(
+          "p",
+          "detail",
+          device.lastUsedAt ? t("Last used {when}", { when: formatWhen(device.lastUsedAt) }) : t("Not used yet"),
+        ),
+      );
+      if (device.revokedAt) {
+        block.append(el("p", "detail", t("Revoked")));
+      } else {
+        const revoke = el("button", "ghost", t("Revoke this phone"));
+        revoke.type = "button";
+        revoke.dataset.revokePasskey = device.id;
+        revoke.dataset.revokeLabel = device.label;
+        revoke.dataset.revokeName = person.name;
+        block.append(revoke);
+      }
+      card.append(block);
+    }
+    panels.phones.append(card);
+  }
+}
+
+async function loadPhones() {
+  renderPhones(await api("/api/admin/passkeys"));
+}
+
+async function refreshDashPasskey() {
+  const card = document.querySelector("#dash-passkey");
+  if (!passkeySupported()) {
+    card.hidden = true;
+    state.passkeyReady = false;
+    return;
+  }
+  let devices = [];
+  try {
+    devices = (await api("/api/passkeys")).devices || [];
+  } catch (error) {
+    if (error?.redirect) throw error;
+  }
+  const ready = devices.some((device) => device.id === savedPasskeyId());
+  if (!ready) rememberPasskeyId("");
+  state.passkeyReady = ready;
+  paintPasskeyCard(card, { ready });
+}
+
 function bind() {
   document.querySelector("#logout").addEventListener("click", () => {
     const token = state.token;
-    sessionStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(TOKEN_KEY);
-    state.token = "";
-    leave();
+    showAdminLogin("");
     if (!token) return;
     fetch("/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
   });
@@ -900,6 +1022,39 @@ function bind() {
       if (state.revealedKey?.id === keyId) state.revealedKey = null;
       await loadKeys();
       setStatus(t("Revoked {label}.", { label }));
+    });
+  });
+
+  panels.phones.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button?.dataset.revokePasskey) return;
+    const label = button.dataset.revokeLabel || "";
+    const name = button.dataset.revokeName || "";
+    if (!window.confirm(t("Revoke fingerprint login on {label} for {name}?", { label, name }))) return;
+    guard(async () => {
+      await api(`/api/admin/passkeys/${button.dataset.revokePasskey}/revoke`, { method: "POST", body: {} });
+      await loadPhones();
+      setStatus(t("Revoked {label}.", { label }));
+    });
+  });
+
+  document.querySelector("#dash-passkey .passkey-enroll").addEventListener("click", () => {
+    const card = document.querySelector("#dash-passkey");
+    guard(async () => {
+      paintPasskeyCard(card, { ready: false, busy: true });
+      try {
+        const result = await enrollPasskey((path, options) => api(path, options));
+        rememberPasskeyId(result.device?.id || "");
+        await refreshDashPasskey();
+        if (state.tab === "phones") await loadPhones();
+        setStatus(t("This phone is ready for fingerprint or face login."));
+      } catch (error) {
+        if (error?.redirect) throw error;
+        paintPasskeyCard(card, { ready: false });
+        card.querySelector(".passkey-status").textContent = translateError(
+          error.message || "Could not turn on fingerprint or face login.",
+        );
+      }
     });
   });
 
@@ -1090,8 +1245,14 @@ async function downloadCsv() {
   const response = await fetch(`/api/admin/invoice.csv?${params}`, {
     headers: { Authorization: `Bearer ${state.token}` },
   });
-  if (response.status === 401 || response.status === 403) {
-    leave();
+  if (response.status === 401) {
+    showAdminLogin(t("Login required."));
+    const error = new Error(t("Login required."));
+    error.redirect = true;
+    throw error;
+  }
+  if (response.status === 403) {
+    goCrew();
     const error = new Error(t("Not allowed."));
     error.redirect = true;
     throw error;
@@ -1114,42 +1275,128 @@ async function downloadCsv() {
   URL.revokeObjectURL(url);
 }
 
+async function enterDashboard(me) {
+  state.me = me;
+  who.textContent = t("Signed in as {name}", { name: me.name });
+  document.querySelector("#admin-login").hidden = true;
+  gate.hidden = true;
+  dash.hidden = false;
+  if (!state.bound) {
+    bind();
+    state.bound = true;
+    onLanguageChange(() => {
+      if (!state.me) return;
+      who.textContent = t("Signed in as {name}", { name: state.me.name });
+      paintPasskeyCard(document.querySelector("#dash-passkey"), { ready: state.passkeyReady });
+      setStatus("");
+      setError("");
+      if (state.invoice) paintInvoice(state.invoice);
+      guard(async () => {
+        await refreshDashPasskey();
+        await showTab(state.tab);
+      });
+    });
+  }
+  try {
+    await refreshDashPasskey();
+    await showTab(state.tab || "out");
+  } catch (error) {
+    if (!error?.redirect) setError(error.message || "Could not load the dashboard.");
+  }
+}
+
+async function acceptAdminSession(data) {
+  if (!data?.token || data.employee?.role !== "admin") {
+    if (data?.token) {
+      state.token = data.token;
+      sessionStorage.setItem(TOKEN_KEY, data.token);
+    }
+    goCrew();
+    return;
+  }
+  state.token = data.token;
+  sessionStorage.setItem(TOKEN_KEY, data.token);
+  const password = document.querySelector("#admin-password");
+  if (password) password.value = "";
+  await enterDashboard(data.employee);
+}
+
+async function onAdminPasswordLogin(event) {
+  event.preventDefault();
+  const form = event.target;
+  const submit = document.querySelector("#admin-login-submit");
+  const err = document.querySelector("#admin-login-error");
+  err.hidden = true;
+  submit.disabled = true;
+  submit.textContent = t("Logging in…");
+  try {
+    const response = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: form.username.value.trim(),
+        pin: form.password.value,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      err.hidden = false;
+      err.textContent = translateError(data.error || "Login failed.");
+      submit.disabled = false;
+      submit.textContent = t("Log in");
+      return;
+    }
+    await acceptAdminSession(data);
+  } catch (error) {
+    if (error?.redirect) return;
+    err.hidden = false;
+    err.textContent = translateError(error.message || "Login failed.");
+    submit.disabled = false;
+    submit.textContent = t("Log in");
+  }
+}
+
+async function onAdminPasskeyLogin() {
+  const button = document.querySelector("#admin-passkey-login");
+  const err = document.querySelector("#admin-login-error");
+  err.hidden = true;
+  button.disabled = true;
+  button.textContent = t("Checking fingerprint…");
+  try {
+    await acceptAdminSession(await signInWithPasskey());
+  } catch (error) {
+    if (error?.redirect) return;
+    err.hidden = false;
+    err.textContent = translateError(error.message || "Fingerprint or face login failed. Use your name and PIN or password.");
+    button.disabled = false;
+    button.textContent = t("Sign in with fingerprint or face");
+  }
+}
+
+function bindLogin() {
+  document.querySelector("#admin-login-form").addEventListener("submit", onAdminPasswordLogin);
+  document.querySelector("#admin-passkey-login").addEventListener("click", onAdminPasskeyLogin);
+  showPasskeyLogin(document.querySelector("#admin-passkey-login"));
+}
+
 async function boot() {
+  bindLogin();
   if (!state.token) {
-    leave();
+    showAdminLogin("");
     return;
   }
   let me;
   try {
     me = await api("/api/me");
   } catch (error) {
-    if (!error?.redirect) leave();
+    if (!error?.redirect) showAdminLogin(error.message || "Login required.");
     return;
   }
   if (!me || me.role !== "admin") {
-    leave();
+    goCrew();
     return;
   }
-  state.me = me;
-  who.textContent = t("Signed in as {name}", { name: me.name });
-  gate.hidden = true;
-  dash.hidden = false;
-  bind();
-  try {
-    await showTab("out");
-  } catch (error) {
-    if (!error?.redirect) setError(error.message || "Could not load the dashboard.");
-  }
-  onLanguageChange(() => {
-    if (!state.me) return;
-    who.textContent = t("Signed in as {name}", { name: state.me.name });
-    setStatus("");
-    setError("");
-    if (state.invoice) paintInvoice(state.invoice);
-    guard(async () => {
-      await showTab(state.tab);
-    });
-  });
+  await enterDashboard(me);
 }
 
 boot();
