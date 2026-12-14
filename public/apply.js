@@ -1,4 +1,6 @@
-const STEPS = ["welcome", "position", "questions", "application"];
+import { applyStatic, onLanguageChange, t, translateError } from "./packet-i18n.js";
+
+const STEPS = ["welcome", "position", "questions", "application", "emergency"];
 
 const STATES = [
   ["AL", "Alabama"], ["AK", "Alaska"], ["AZ", "Arizona"], ["AR", "Arkansas"],
@@ -30,11 +32,13 @@ const submitButton = document.querySelector("#submit-application");
 
 let stepIndex = 0;
 let sending = false;
+let errorKey = "";
 
 function setError(message) {
-  formError.hidden = !message;
-  formError.textContent = message || "";
-  if (message) formError.scrollIntoView({ block: "nearest" });
+  errorKey = message || "";
+  formError.hidden = !errorKey;
+  formError.textContent = errorKey ? translateError(errorKey) : "";
+  if (errorKey) formError.scrollIntoView({ block: "nearest" });
 }
 
 function checked(name) {
@@ -42,15 +46,23 @@ function checked(name) {
   return input ? input.value : "";
 }
 
-function showStep(index) {
+function valueOf(id) {
+  return document.querySelector(id).value.trim();
+}
+
+function paintStep(index, { scroll = false } = {}) {
   stepIndex = index;
   for (const name of STEPS) {
     document.querySelector(`#step-${name}`).hidden = name !== STEPS[index];
   }
   stepLabel.hidden = false;
-  stepLabel.textContent = `Step ${index + 1} of ${STEPS.length}`;
+  stepLabel.textContent = t("Step {current} of {total}", { current: index + 1, total: STEPS.length });
+  if (scroll) window.scrollTo(0, 0);
+}
+
+function showStep(index) {
   setError("");
-  window.scrollTo(0, 0);
+  paintStep(index, { scroll: true });
 }
 
 function digits(value) {
@@ -59,8 +71,8 @@ function digits(value) {
   return raw;
 }
 
-function cardValue(card, name) {
-  return card.querySelector(`[name="${name}"]`).value.trim();
+function phoneOk(value) {
+  return /^[2-9]\d{2}[2-9]\d{6}$/.test(digits(value));
 }
 
 function readCards(root) {
@@ -71,16 +83,17 @@ function readCards(root) {
   });
 }
 
-function renumber(root, label) {
-  [...root.querySelectorAll(".repeat-card h3")].forEach((heading, index) => {
-    heading.textContent = `${label} ${index + 1}`;
+function renumber(root, labelKey) {
+  [...root.querySelectorAll(".repeat-card")].forEach((card, index) => {
+    card.querySelector("h3").textContent = t(labelKey, { n: index + 1 });
   });
 }
 
-function addCard(root, templateId, label) {
+function addCard(root, templateId, labelKey) {
   const node = document.querySelector(templateId).content.firstElementChild.cloneNode(true);
   root.append(node);
-  renumber(root, label);
+  applyStatic(node);
+  renumber(root, labelKey);
 }
 
 function refreshEmployers() {
@@ -93,11 +106,13 @@ function refreshReferences() {
   addReference.hidden = cards.length >= 3;
 }
 
+function legalName() {
+  return [valueOf("#first-name"), valueOf("#middle-initial"), valueOf("#last-name")].filter(Boolean).join(" ");
+}
+
 function validatePosition() {
   if (!positionSelect.value) return "Choose a position.";
-  if (positionSelect.value === "Other" && !document.querySelector("#position-other").value.trim()) {
-    return "Tell us the other work.";
-  }
+  if (positionSelect.value === "Other" && !valueOf("#position-other")) return "Tell us the other work.";
   return "";
 }
 
@@ -114,14 +129,15 @@ function validateQuestions() {
 }
 
 function validateApplication() {
-  if (!document.querySelector("#full-name").value.trim()) return "Enter your full name.";
-  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(digits(document.querySelector("#phone").value))) {
-    return "Enter a 10-digit phone number.";
-  }
-  const email = document.querySelector("#email").value.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address.";
-  if (!document.querySelector("#city").value.trim()) return "Enter your city.";
-  if (!document.querySelector("#state").value) return "Choose a state.";
+  if (!valueOf("#first-name")) return "First name is required.";
+  if (valueOf("#middle-initial") && !/^[A-Za-z]$/.test(valueOf("#middle-initial"))) return "Middle initial is invalid.";
+  if (!valueOf("#last-name")) return "Last name is required.";
+  if (!phoneOk(valueOf("#phone"))) return "Phone must be a 10-digit US phone number.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueOf("#email"))) return "Enter a valid email address.";
+  if (!valueOf("#address1")) return "Street address is required.";
+  if (!valueOf("#city")) return "City is required.";
+  if (!valueOf("#state")) return "Choose a state.";
+  if (!/^\d{5}(-\d{4})?$/.test(valueOf("#zip"))) return "ZIP code must be a 5-digit ZIP code.";
   if (!document.querySelector("#availability").value) return "Choose the date you can start.";
   for (const [index, row] of readCards(employers).entries()) {
     if (!row.company || !row.role || !row.dates || !row.duties) {
@@ -132,13 +148,26 @@ function validateApplication() {
   if (people.length < 2) return "Add at least two references.";
   for (const [index, row] of people.entries()) {
     if (!row.name || !row.relationship || !row.company) return `Finish reference ${index + 1}.`;
-    if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(digits(row.phone))) {
-      return `Enter a 10-digit phone number for reference ${index + 1}.`;
-    }
+    if (!phoneOk(row.phone)) return `Enter a 10-digit phone number for reference ${index + 1}.`;
   }
   if (!document.querySelector("#consent").checked) return "Confirm that the information is accurate.";
   return "";
 }
+
+function validateEmergency() {
+  if (!valueOf("#emergency-name")) return "Emergency contact name is required.";
+  if (!valueOf("#emergency-relationship")) return "Emergency contact relationship is required.";
+  if (!phoneOk(valueOf("#emergency-phone"))) return "Emergency contact phone must be a 10-digit US phone number.";
+  return "";
+}
+
+const validators = {
+  welcome: () => "",
+  position: validatePosition,
+  questions: validateQuestions,
+  application: validateApplication,
+  emergency: () => "",
+};
 
 function payload() {
   const position = positionSelect.value;
@@ -150,23 +179,30 @@ function payload() {
     certifications: document.querySelector("#certifications").value.trim(),
     willingToTravel: checked("willingToTravel"),
     preferredLanguage: checked("preferredLanguage"),
-    fullName: document.querySelector("#full-name").value.trim(),
-    phone: document.querySelector("#phone").value.trim(),
-    email: document.querySelector("#email").value.trim(),
-    city: document.querySelector("#city").value.trim(),
-    state: document.querySelector("#state").value,
+    fullName: legalName(),
+    phone: valueOf("#phone"),
+    email: valueOf("#email"),
+    address1: valueOf("#address1"),
+    address2: valueOf("#address2"),
+    city: valueOf("#city"),
+    state: valueOf("#state"),
+    zip: valueOf("#zip"),
     availabilityStart: document.querySelector("#availability").value,
     workHistory: readCards(employers),
     references: readCards(references),
+    emergency: {
+      name: valueOf("#emergency-name"),
+      relationship: valueOf("#emergency-relationship"),
+      phone: valueOf("#emergency-phone"),
+    },
     consent: document.querySelector("#consent").checked === true,
   };
-  if (position === "Other") body.positionOther = document.querySelector("#position-other").value.trim();
+  if (position === "Other") body.positionOther = valueOf("#position-other");
   return body;
 }
 
 function advance() {
-  const checks = [() => "", validatePosition, validateQuestions];
-  const message = checks[stepIndex]();
+  const message = validators[STEPS[stepIndex]]();
   if (message) {
     setError(message);
     return;
@@ -174,17 +210,29 @@ function advance() {
   showStep(stepIndex + 1);
 }
 
+function renderThanks() {
+  const name = valueOf("#first-name") || t("there");
+  document.querySelector("#thanks-copy").textContent = t(
+    "Thanks, {name}. We received your application. Someone from Airmazterz may get in touch if there is a fit. This does not mean a job is waiting, and it does not set your pay or your hours. Tax forms come later, after a job offer. You can close this page.",
+    { name },
+  );
+}
+
 async function submitApplication() {
   if (sending) return;
-  const message = validateApplication();
+  const earlier = validateApplication();
+  if (earlier) {
+    setError(earlier);
+    return;
+  }
+  const message = validateEmergency();
   if (message) {
     setError(message);
     return;
   }
   sending = true;
   submitButton.disabled = true;
-  const label = submitButton.textContent;
-  submitButton.textContent = "Sending…";
+  submitButton.textContent = t("Sending…");
   setError("");
   try {
     const response = await fetch("/api/apply", {
@@ -194,9 +242,7 @@ async function submitApplication() {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not send the application.");
-    const name = document.querySelector("#full-name").value.trim().split(/\s+/)[0] || "there";
-    document.querySelector("#thanks-copy").textContent =
-      `Thanks, ${name}. We received your application. Someone from Airmazterz may get in touch if there is a fit. This does not mean a job is waiting, and it does not set pay or hours. You can close this page.`;
+    renderThanks();
     form.hidden = true;
     stepLabel.hidden = true;
     thanks.hidden = false;
@@ -205,12 +251,11 @@ async function submitApplication() {
     setError(error.message || "Could not send the application.");
     sending = false;
     submitButton.disabled = false;
-    submitButton.textContent = label;
+    submitButton.textContent = t("Submit application");
   }
 }
 
-function fillStates() {
-  const select = document.querySelector("#state");
+function fillStates(select) {
   for (const [code, name] of STATES) {
     const option = document.createElement("option");
     option.value = code;
@@ -219,40 +264,38 @@ function fillStates() {
   }
 }
 
-function bindRepeats(root, label, refresh) {
+function bindRepeats(root, labelKey, refresh) {
   root.addEventListener("click", (event) => {
     const button = event.target.closest("[data-remove]");
-    if (!button) return;
+    if (!button || !root.contains(button)) return;
     button.closest(".repeat-card").remove();
-    renumber(root, label);
+    renumber(root, labelKey);
     refresh();
   });
 }
 
-fillStates();
-addCard(references, "#reference-template", "Reference");
-addCard(references, "#reference-template", "Reference");
+for (const select of document.querySelectorAll("select[data-states]")) fillStates(select);
+addCard(references, "#reference-template", "Reference {n}");
+addCard(references, "#reference-template", "Reference {n}");
 refreshReferences();
 refreshEmployers();
+applyStatic(document);
 
 positionSelect.addEventListener("change", () => {
   otherWrap.hidden = positionSelect.value !== "Other";
 });
-
 addEmployer.addEventListener("click", () => {
   if (employers.children.length >= 3) return;
-  addCard(employers, "#employer-template", "Employer");
+  addCard(employers, "#employer-template", "Employer {n}");
   refreshEmployers();
 });
-
 addReference.addEventListener("click", () => {
   if (references.children.length >= 3) return;
-  addCard(references, "#reference-template", "Reference");
+  addCard(references, "#reference-template", "Reference {n}");
   refreshReferences();
 });
-
-bindRepeats(employers, "Employer", refreshEmployers);
-bindRepeats(references, "Reference", refreshReferences);
+bindRepeats(employers, "Employer {n}", refreshEmployers);
+bindRepeats(references, "Reference {n}", refreshReferences);
 
 form.addEventListener("click", (event) => {
   const next = event.target.closest("[data-next]");
@@ -260,11 +303,17 @@ form.addEventListener("click", (event) => {
   if (next) advance();
   if (back && stepIndex > 0) showStep(stepIndex - 1);
 });
-
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   if (stepIndex < STEPS.length - 1) advance();
   else submitApplication();
 });
-
+onLanguageChange(() => {
+  paintStep(stepIndex);
+  renumber(employers, "Employer {n}");
+  renumber(references, "Reference {n}");
+  if (errorKey) setError(errorKey);
+  if (!submitButton.disabled) submitButton.textContent = t("Submit application");
+  if (!thanks.hidden) renderThanks();
+});
 showStep(0);

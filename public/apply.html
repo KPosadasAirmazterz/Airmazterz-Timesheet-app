@@ -7,168 +7,199 @@
     <title>Apply to Airmazterz</title>
     <link rel="stylesheet" href="/styles.css">
   </head>
-  <body>
+  <body data-title="Apply to Airmazterz">
     <div class="app-shell">
       <header class="topbar">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1>Apply</h1>
-          <p id="step-label" class="hint">Step 1 of 4</p>
+          <h1 data-i18n="Apply">Apply</h1>
+          <p id="step-label" class="hint">Step 1 of 5</p>
         </div>
-        <a class="button-link" href="/">Sign in</a>
+        <div class="topbar-actions">
+          <button type="button" class="lang-toggle ghost">Español</button>
+          <a class="button-link" href="/" data-i18n="Sign in">Sign in</a>
+        </div>
       </header>
 
       <p id="form-error" class="form-error" role="alert" hidden></p>
 
-      <form id="apply-form" class="stack" novalidate>
+      <form id="apply-form" class="stack" novalidate autocomplete="off">
         <section id="step-welcome" class="card" data-step="welcome">
           <div class="apply-copy">
-            <p>Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.</p>
-            <p>If you want the office to consider you for that kind of work, start here. Tell us the trade you do, a little about your experience, and how to reach you.</p>
-            <p>Sending this form does not create a timesheet login. It is not a job offer, and it does not set your pay or your hours.</p>
+            <p data-i18n="Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.">Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.</p>
+            <p data-i18n="If you want the office to consider you for that kind of work, start here. This form is the employment application, references, and an emergency contact.">If you want the office to consider you for that kind of work, start here. This form is the employment application, references, and an emergency contact.</p>
+            <p data-i18n="Tax forms, direct deposit, and a signature come later, from a link the office sends after a job offer. This form does not ask for a Social Security number or a bank account.">Tax forms, direct deposit, and a signature come later, from a link the office sends after a job offer. This form does not ask for a Social Security number or a bank account.</p>
+            <p data-i18n="Sending this form does not create a timesheet login. It is not a job offer, and it does not set your pay or your hours.">Sending this form does not create a timesheet login. It is not a job offer, and it does not set your pay or your hours.</p>
           </div>
           <div class="step-actions">
-            <button type="button" class="primary-dark full" data-next>Continue</button>
+            <button type="button" class="primary-dark full" data-next data-i18n="Continue">Continue</button>
           </div>
         </section>
 
         <section id="step-position" class="card" data-step="position" hidden>
-          <h2>Which work are you applying for?</h2>
-          <label class="sr-only" for="position">Position</label>
+          <h2 data-i18n="Which work are you applying for?">Which work are you applying for?</h2>
+          <label class="sr-only" for="position" data-i18n="Position">Position</label>
           <select id="position" name="position">
-            <option value="">Select a position</option>
-            <option>Commercial HVAC</option>
-            <option>Sheet Metal</option>
-            <option>Pipefitting</option>
-            <option>Plumbing</option>
-            <option>Electrical</option>
-            <option>Welding</option>
-            <option>Concrete</option>
-            <option>Carpentry</option>
-            <option>Drywall</option>
-            <option>Masonry</option>
-            <option>Class A CDL Driver</option>
-            <option>Heavy Equipment Operator</option>
-            <option>General Labor</option>
-            <option>Other</option>
+            <option value="" data-i18n="Select a position">Select a position</option>
+            <option value="Commercial HVAC" data-i18n="Commercial HVAC">Commercial HVAC</option>
+            <option value="Sheet Metal" data-i18n="Sheet Metal">Sheet Metal</option>
+            <option value="Pipefitting" data-i18n="Pipefitting">Pipefitting</option>
+            <option value="Plumbing" data-i18n="Plumbing">Plumbing</option>
+            <option value="Electrical" data-i18n="Electrical">Electrical</option>
+            <option value="Welding" data-i18n="Welding">Welding</option>
+            <option value="Concrete" data-i18n="Concrete">Concrete</option>
+            <option value="Carpentry" data-i18n="Carpentry">Carpentry</option>
+            <option value="Drywall" data-i18n="Drywall">Drywall</option>
+            <option value="Masonry" data-i18n="Masonry">Masonry</option>
+            <option value="Class A CDL Driver" data-i18n="Class A CDL Driver">Class A CDL Driver</option>
+            <option value="Heavy Equipment Operator" data-i18n="Heavy Equipment Operator">Heavy Equipment Operator</option>
+            <option value="General Labor" data-i18n="General Labor">General Labor</option>
+            <option value="Other" data-i18n="Other">Other</option>
           </select>
           <div id="other-wrap" hidden>
-            <label for="position-other">What work?</label>
+            <label for="position-other" data-i18n="What work?">What work?</label>
             <input id="position-other" name="positionOther" type="text" maxlength="80" autocomplete="off">
           </div>
           <div class="step-actions">
-            <button type="button" class="ghost" data-back>Back</button>
-            <button type="button" class="primary-dark" data-next>Continue</button>
+            <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
+            <button type="button" class="primary-dark" data-next data-i18n="Continue">Continue</button>
           </div>
         </section>
 
         <section id="step-questions" class="card" data-step="questions" hidden>
-          <h2>A few questions</h2>
-          <label for="years">Years of experience in that trade</label>
+          <h2 data-i18n="A few questions">A few questions</h2>
+          <label for="years" data-i18n="Years of experience in that trade">Years of experience in that trade</label>
           <input id="years" name="yearsExperience" type="number" inputmode="numeric" min="0" max="60" step="1">
           <fieldset class="choice-list">
-            <legend>Do you have your own tools?</legend>
-            <label><input type="radio" name="ownTools" value="yes"> Yes</label>
-            <label><input type="radio" name="ownTools" value="partial"> Some</label>
-            <label><input type="radio" name="ownTools" value="no"> No</label>
+            <legend data-i18n="Do you have your own tools?">Do you have your own tools?</legend>
+            <label><input type="radio" name="ownTools" value="yes"> <span data-i18n="Yes">Yes</span></label>
+            <label><input type="radio" name="ownTools" value="partial"> <span data-i18n="Some">Some</span></label>
+            <label><input type="radio" name="ownTools" value="no"> <span data-i18n="No">No</span></label>
           </fieldset>
           <fieldset class="choice-list">
-            <legend>Do you have a valid driver's license and reliable transportation?</legend>
-            <label><input type="radio" name="driversLicense" value="yes"> Yes</label>
-            <label><input type="radio" name="driversLicense" value="no"> No</label>
+            <legend data-i18n="Do you have a valid driver's license and reliable transportation?">Do you have a valid driver's license and reliable transportation?</legend>
+            <label><input type="radio" name="driversLicense" value="yes"> <span data-i18n="Yes">Yes</span></label>
+            <label><input type="radio" name="driversLicense" value="no"> <span data-i18n="No">No</span></label>
           </fieldset>
-          <label for="certifications">Trade licenses or certifications</label>
-          <textarea id="certifications" name="certifications" maxlength="500" placeholder="Optional. Leave blank if none."></textarea>
+          <p class="hint" data-i18n="This is a yes or no. Do not type a license number.">This is a yes or no. Do not type a license number.</p>
+          <label for="certifications" data-i18n="Trade licenses or certifications">Trade licenses or certifications</label>
+          <textarea id="certifications" name="certifications" maxlength="500" data-i18n-placeholder="Optional. Leave blank if none." placeholder="Optional. Leave blank if none."></textarea>
           <fieldset class="choice-list">
-            <legend>Are you willing to travel for work?</legend>
-            <label><input type="radio" name="willingToTravel" value="yes"> Yes</label>
-            <label><input type="radio" name="willingToTravel" value="no"> No</label>
+            <legend data-i18n="Are you willing to travel for work?">Are you willing to travel for work?</legend>
+            <label><input type="radio" name="willingToTravel" value="yes"> <span data-i18n="Yes">Yes</span></label>
+            <label><input type="radio" name="willingToTravel" value="no"> <span data-i18n="No">No</span></label>
           </fieldset>
           <fieldset class="choice-list">
-            <legend>Which language do you prefer?</legend>
-            <label><input type="radio" name="preferredLanguage" value="english"> English</label>
-            <label><input type="radio" name="preferredLanguage" value="spanish"> Spanish</label>
+            <legend data-i18n="Which language do you prefer?">Which language do you prefer?</legend>
+            <label><input type="radio" name="preferredLanguage" value="english"> <span data-i18n="English">English</span></label>
+            <label><input type="radio" name="preferredLanguage" value="spanish"> <span data-i18n="Spanish">Spanish</span></label>
           </fieldset>
           <div class="step-actions">
-            <button type="button" class="ghost" data-back>Back</button>
-            <button type="button" class="primary-dark" data-next>Continue</button>
+            <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
+            <button type="button" class="primary-dark" data-next data-i18n="Continue">Continue</button>
           </div>
         </section>
 
         <section id="step-application" class="card" data-step="application" hidden>
-          <h2>Your application</h2>
-          <p class="hint">How can we reach you, and who have you worked with? We do not ask for a Social Security number, a date of birth, an ID number, or bank information.</p>
-          <label for="full-name">Full name</label>
-          <input id="full-name" name="fullName" type="text" maxlength="80" autocomplete="name">
-          <label for="phone">Phone</label>
+          <h2 data-i18n="Employment application">Employment application</h2>
+          <p class="hint" data-i18n="How can we reach you, and who have you worked with?">How can we reach you, and who have you worked with?</p>
+          <label for="first-name" data-i18n="First name">First name</label>
+          <input id="first-name" name="firstName" type="text" maxlength="40" autocomplete="given-name">
+          <label for="middle-initial" data-i18n="Middle initial">Middle initial</label>
+          <input id="middle-initial" name="middleInitial" type="text" maxlength="1" autocomplete="additional-name">
+          <label for="last-name" data-i18n="Last name">Last name</label>
+          <input id="last-name" name="lastName" type="text" maxlength="40" autocomplete="family-name">
+          <label for="phone" data-i18n="Phone">Phone</label>
           <input id="phone" name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="214-555-0100">
-          <label for="email">Email</label>
+          <label for="email" data-i18n="Email">Email</label>
           <input id="email" name="email" type="email" maxlength="120" autocomplete="email" autocapitalize="none">
-          <label for="city">City</label>
+          <label for="address1" data-i18n="Street address">Street address</label>
+          <input id="address1" name="address1" type="text" maxlength="80" autocomplete="address-line1">
+          <label for="address2" data-i18n="Apartment">Apartment</label>
+          <input id="address2" name="address2" type="text" maxlength="40" autocomplete="address-line2" data-i18n-placeholder="Optional" placeholder="Optional">
+          <label for="city" data-i18n="City">City</label>
           <input id="city" name="city" type="text" maxlength="60" autocomplete="address-level2">
-          <label for="state">State</label>
-          <select id="state" name="state">
-            <option value="">Select a state</option>
+          <label for="state" data-i18n="State">State</label>
+          <select id="state" name="state" data-states>
+            <option value="" data-i18n="Select a state">Select a state</option>
           </select>
-          <label for="availability">Availability start date</label>
+          <label for="zip" data-i18n="ZIP code">ZIP code</label>
+          <input id="zip" name="zip" type="text" inputmode="numeric" maxlength="10" autocomplete="postal-code">
+          <label for="availability" data-i18n="Availability start date">Availability start date</label>
           <input id="availability" name="availabilityStart" type="date">
 
-          <h3>Recent work</h3>
-          <p class="hint">Optional. Add up to three recent employers.</p>
+          <h3 data-i18n="Recent work">Recent work</h3>
+          <p class="hint" data-i18n="Optional. Add up to three recent employers.">Optional. Add up to three recent employers.</p>
           <div id="employers"></div>
-          <button id="add-employer" type="button" class="ghost">Add an employer</button>
+          <button id="add-employer" type="button" class="ghost" data-i18n="Add an employer">Add an employer</button>
 
-          <h3>References</h3>
-          <p class="hint">Two people who know your work. A third is optional.</p>
+          <h3 data-i18n="References">References</h3>
+          <p class="hint" data-i18n="Two people who know your work. A third is optional.">Two people who know your work. A third is optional.</p>
           <div id="references"></div>
-          <button id="add-reference" type="button" class="ghost">Add a reference</button>
+          <button id="add-reference" type="button" class="ghost" data-i18n="Add a reference">Add a reference</button>
 
           <label class="check-row">
             <input id="consent" name="consent" type="checkbox">
-            <span>I confirm this information is accurate.</span>
+            <span data-i18n="I confirm this information is accurate.">I confirm this information is accurate.</span>
           </label>
-          <div class="step-actions submit-row">
-            <button type="button" class="ghost" data-back>Back</button>
-            <button id="submit-application" type="submit" class="primary-red">Submit application</button>
+          <div class="step-actions">
+            <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
+            <button type="button" class="primary-dark" data-next data-i18n="Continue">Continue</button>
           </div>
         </section>
+
+        <section id="step-emergency" class="card" data-step="emergency" hidden>
+          <h2 data-i18n="Emergency contact">Emergency contact</h2>
+          <label for="emergency-name" data-i18n="Name">Name</label>
+          <input id="emergency-name" type="text" maxlength="80" autocomplete="name">
+          <label for="emergency-relationship" data-i18n="Relationship">Relationship</label>
+          <input id="emergency-relationship" type="text" maxlength="40" autocomplete="off">
+          <label for="emergency-phone" data-i18n="Phone">Phone</label>
+          <input id="emergency-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
+          <p class="hint" data-i18n="Someone the office can call if we cannot reach you.">Someone the office can call if we cannot reach you.</p>
+          <div class="step-actions submit-row">
+            <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
+            <button id="submit-application" type="submit" class="primary-red" data-i18n="Submit application">Submit application</button>
+          </div>
+        </section>
+
       </form>
 
       <section id="step-thanks" class="card" hidden>
-        <h2>Application received</h2>
+        <h2 data-i18n="Application received">Application received</h2>
         <p id="thanks-copy"></p>
-        <a class="button-link" href="/">Back to sign in</a>
+        <a class="button-link" href="/" data-i18n="Back to sign in">Back to sign in</a>
       </section>
     </div>
 
     <template id="employer-template">
       <div class="repeat-card">
         <div class="repeat-head">
-          <h3>Employer</h3>
-          <button type="button" class="text-button" data-remove>Remove</button>
+          <h3></h3>
+          <button type="button" class="text-button" data-remove data-i18n="Remove">Remove</button>
         </div>
-        <label>Company <input name="company" type="text" maxlength="80" autocomplete="organization"></label>
-        <label>Role <input name="role" type="text" maxlength="80"></label>
-        <label>Dates <input name="dates" type="text" maxlength="40" placeholder="2022–2024"></label>
-        <label>Duties <textarea name="duties" maxlength="400"></textarea></label>
+        <label><span data-i18n="Company">Company</span> <input name="company" type="text" maxlength="80" autocomplete="organization"></label>
+        <label><span data-i18n="Role">Role</span> <input name="role" type="text" maxlength="80"></label>
+        <label><span data-i18n="Dates">Dates</span> <input name="dates" type="text" maxlength="40" data-i18n-placeholder="2022–2024" placeholder="2022–2024"></label>
+        <label><span data-i18n="Duties">Duties</span> <textarea name="duties" maxlength="400"></textarea></label>
       </div>
     </template>
 
     <template id="reference-template">
       <div class="repeat-card">
         <div class="repeat-head">
-          <h3>Reference</h3>
-          <button type="button" class="text-button" data-remove>Remove</button>
+          <h3></h3>
+          <button type="button" class="text-button" data-remove data-i18n="Remove">Remove</button>
         </div>
-        <label>Name <input name="name" type="text" maxlength="80" autocomplete="name"></label>
-        <label>Phone <input name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel"></label>
-        <label>Relationship <input name="relationship" type="text" maxlength="40" placeholder="Foreman"></label>
-        <label>Company <input name="company" type="text" maxlength="80" autocomplete="organization"></label>
+        <label><span data-i18n="Name">Name</span> <input name="name" type="text" maxlength="80" autocomplete="name"></label>
+        <label><span data-i18n="Phone">Phone</span> <input name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel"></label>
+        <label><span data-i18n="Relationship">Relationship</span> <input name="relationship" type="text" maxlength="40" data-i18n-placeholder="Foreman" placeholder="Foreman"></label>
+        <label><span data-i18n="Company">Company</span> <input name="company" type="text" maxlength="80" autocomplete="organization"></label>
       </div>
     </template>
 
     <noscript>
-      <p class="noscript">Turn on JavaScript to send an application.</p>
+      <p class="noscript" data-i18n="Turn on JavaScript to send an application.">Turn on JavaScript to send an application.</p>
     </noscript>
     <script type="module" src="/apply.js"></script>
   </body>

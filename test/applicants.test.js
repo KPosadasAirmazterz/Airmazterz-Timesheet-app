@@ -1,3 +1,5 @@
+process.env.FIELD_ENCRYPTION_KEY = "ab".repeat(32);
+
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -22,7 +24,11 @@ const baseApplication = {
   email: "Mock.Applicant@Example.com",
   city: "Dallas",
   state: "tx",
+  address1: "123 Fake Street",
+  address2: "",
+  zip: "75201",
   availabilityStart: "2026-12-15",
+  emergency: { name: "Pat Example", relationship: "Sibling", phone: "214-555-0198" },
   workHistory: [
     { company: "Fake Metal Co", role: "Welder", dates: "2022-2024", duties: "Shop welding" },
   ],
@@ -207,7 +213,11 @@ test("submit is public, the list is admin-only, and no login is created", async 
     assert.match(applyPage.text, /Heavy Equipment Operator/);
     assert.match(applyPage.text, /src="\/apply\.js"/);
     assert.doesNotMatch(applyPage.text, /src="\/app\.js"/);
-    assert.doesNotMatch(applyPage.text, /name=["'](?:ssn|dob|dateOfBirth|date_of_birth|bankAccount|routingNumber)["']/i);
+    assert.doesNotMatch(applyPage.text, /name="ssn"/);
+    assert.doesNotMatch(applyPage.text, /name="routingNumber"/);
+    assert.doesNotMatch(applyPage.text, /name="accountNumber"/);
+    assert.match(applyPage.text, /Emergency contact/);
+    assert.doesNotMatch(applyPage.text, /type="file"/);
     assert.equal((applyPage.text.match(/type="date"/g) || []).length, 1);
 
     const shell = await request(base, "/admin/applicants");

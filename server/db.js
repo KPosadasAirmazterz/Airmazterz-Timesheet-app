@@ -332,6 +332,91 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS applications_created ON applications (created_at DESC);
   `);
+  ensureColumn(db, "applications", "address1", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "address2", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "postal_zip", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_relationship", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "emergency_phone", "TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS new_hire_packets (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL UNIQUE REFERENCES applications(id),
+      employee_id TEXT REFERENCES employees(id),
+      created_at TEXT NOT NULL,
+      signed_at TEXT NOT NULL,
+      signature_name TEXT NOT NULL,
+      first_name TEXT NOT NULL,
+      middle_initial TEXT NOT NULL DEFAULT '',
+      last_name TEXT NOT NULL,
+      other_last_names TEXT NOT NULL DEFAULT '',
+      address1 TEXT NOT NULL,
+      address2 TEXT NOT NULL DEFAULT '',
+      postal_city TEXT NOT NULL,
+      postal_state TEXT NOT NULL,
+      postal_zip TEXT NOT NULL,
+      ssn_ciphertext TEXT NOT NULL,
+      dob_ciphertext TEXT NOT NULL,
+      filing_status TEXT NOT NULL DEFAULT '' CHECK (filing_status IN ('', 'single', 'married_joint', 'head')),
+      w4_exempt INTEGER NOT NULL CHECK (w4_exempt IN (0, 1)),
+      step2 TEXT NOT NULL CHECK (step2 IN ('none', 'estimator', 'worksheet', 'two_jobs')),
+      step3_children INTEGER NOT NULL CHECK (step3_children >= 0 AND step3_children <= 15),
+      step3_other_dependents INTEGER NOT NULL CHECK (step3_other_dependents >= 0 AND step3_other_dependents <= 15),
+      step3_other_credits_cents INTEGER NOT NULL CHECK (step3_other_credits_cents >= 0),
+      step3_total_cents INTEGER NOT NULL CHECK (step3_total_cents >= 0),
+      step4a_cents INTEGER NOT NULL CHECK (step4a_cents >= 0),
+      step4b_cents INTEGER NOT NULL CHECK (step4b_cents >= 0),
+      step4c_cents INTEGER NOT NULL CHECK (step4c_cents >= 0),
+      citizenship TEXT NOT NULL CHECK (citizenship IN (
+        'citizen', 'noncitizen_national', 'permanent_resident', 'authorized_alien'
+      )),
+      work_auth_until TEXT NOT NULL DEFAULT '',
+      i9_document TEXT NOT NULL CHECK (i9_document IN ('none', 'a_number', 'i94', 'passport')),
+      a_number_ciphertext TEXT,
+      i94_ciphertext TEXT,
+      passport_ciphertext TEXT,
+      passport_country TEXT NOT NULL DEFAULT '',
+      preparer_used INTEGER NOT NULL CHECK (preparer_used IN (0, 1)),
+      preparer_first_name TEXT NOT NULL DEFAULT '',
+      preparer_last_name TEXT NOT NULL DEFAULT '',
+      preparer_address1 TEXT NOT NULL DEFAULT '',
+      preparer_address2 TEXT NOT NULL DEFAULT '',
+      preparer_city TEXT NOT NULL DEFAULT '',
+      preparer_state TEXT NOT NULL DEFAULT '',
+      preparer_zip TEXT NOT NULL DEFAULT '',
+      preparer_signature TEXT NOT NULL DEFAULT '',
+      bank_name TEXT NOT NULL,
+      routing_ciphertext TEXT NOT NULL,
+      account_ciphertext TEXT NOT NULL,
+      account_type TEXT NOT NULL CHECK (account_type IN ('checking', 'savings')),
+      deposit_ack INTEGER NOT NULL CHECK (deposit_ack = 1),
+      packet_ack INTEGER NOT NULL CHECK (packet_ack = 1),
+      ack_version TEXT NOT NULL,
+      emergency_name TEXT NOT NULL,
+      emergency_relationship TEXT NOT NULL,
+      emergency_phone TEXT NOT NULL,
+      w4_revision TEXT NOT NULL,
+      i9_revision TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS new_hire_packets_employee
+      ON new_hire_packets (employee_id)
+      WHERE employee_id IS NOT NULL;
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS new_hire_links (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL REFERENCES applications(id),
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      superseded_at TEXT,
+      created_by TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS new_hire_links_application ON new_hire_links (application_id);
+  `);
 }
 
 function ensureColumn(db, table, name, definition) {

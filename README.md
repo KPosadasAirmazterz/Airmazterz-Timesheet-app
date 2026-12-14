@@ -25,8 +25,17 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 | `WEBAUTHN_ORIGINS` | Comma-separated passkey origins, for example `https://your-app.up.railway.app`. When unset, `APP_ORIGIN` is used, then the request origin. |
 | `WEBAUTHN_RP_NAME` | Name shown by the phone in the fingerprint prompt. Default `Airmazterz`. |
 | `AIRMAZTERZ_PIN` | PIN for `create-employee` when you would rather not put it on the command line. |
+| `FIELD_ENCRYPTION_KEY` | 32-byte key, as 64 hex characters or standard base64. Required to save or open new-hire paperwork. The server will not store a Social Security number, bank account number, or ID number without it. |
 
-`data/` is gitignored. Do not commit the database: it holds password hashes, session records, and GPS coordinates.
+`data/` is gitignored. Do not commit the database: it holds password hashes, session records, GPS coordinates, and encrypted new-hire paperwork.
+
+## New-hire paperwork
+
+`/apply` collects the employment application, references, and an emergency contact. It does not ask for a Social Security number or a bank account. After the office offers the job, an admin uses **Send new-hire packet** on the applicant. That makes a one-time link, good for 7 days, with no account. The link opens Form W-4 (2026), Form I-9 Section 1, direct deposit, and a typed signature. The server stamps the date and time. Texas has no state withholding form, so none is collected. Section 2 of Form I-9, the document review, is not on this form.
+
+Social Security numbers, dates of birth, bank routing and account numbers, and I-9 ID numbers are encrypted with `FIELD_ENCRYPTION_KEY`. Admins open the packet from the applicant, or from **New-hire packet** on that worker's week review. Full numbers stay masked until the admin uses **Show Social Security number** (or the same kind of button for the other numbers). Each open and each show is written to the activity log, without the number itself.
+
+The acknowledgement sentences on the form are placeholders. A lawyer or Patrick has to replace them before a real hire. The app does not delete these records on a schedule.
 
 ## Create employees and projects
 

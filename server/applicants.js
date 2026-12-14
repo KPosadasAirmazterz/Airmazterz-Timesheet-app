@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
-import { clientKeyFromRequest } from "./auth.js";
 import { centralStamp } from "./audit.js";
+import { clientKeyFromRequest } from "./auth.js";
+import { applicationHasPacket } from "./new-hire.js";
 import { isValidISODate } from "./time.js";
 
-/** Public applications. No login is created, and no SSN, date of birth, or bank data is stored. */
+/** Public applications. No login is created. The application row has no SSN or bank number; those live only in the encrypted new-hire packet. */
 
 export const APPLY_LIMIT = 8;
 export const APPLY_WINDOW_MS = 15 * 60 * 1000;
@@ -48,14 +49,19 @@ const TOP_FIELDS = [
   "email",
   "city",
   "state",
+  "address1",
+  "address2",
+  "zip",
   "availabilityStart",
   "workHistory",
   "references",
+  "emergency",
   "consent",
 ];
 
 const HISTORY_FIELDS = ["company", "role", "dates", "duties"];
 const REFERENCE_FIELDS = ["name", "phone", "relationship", "company"];
+const EMERGENCY_FIELDS = ["name", "relationship", "phone"];
 
 const BLOCKED_KEYS = new Set([
   "ssn",
@@ -197,6 +203,16 @@ function readHistory(body) {
   });
 }
 
+function readEmergency(body) {
+  const row = plainObject(body.emergency, "Emergency contact");
+  assertFields(row, EMERGENCY_FIELDS);
+  return {
+    name: cleanText(row.name, "Emergency contact name", 80),
+    relationship: cleanText(row.relationship, "Emergency contact relationship", 40),
+    phone: normalizePhone(row.phone, "Emergency contact phone"),
+  };
+}
+
 function readReferences(body) {
   if (!Array.isArray(body.references) || body.references.length < 2 || body.references.length > 3) {
     fail(400, "Provide two or three references.");
@@ -259,8 +275,13 @@ export function saveApplication(db, body, now = new Date()) {
   if (!isValidISODate(body.availabilityStart)) fail(400, "Availability start date is not a real date.");
   const year = Number(String(body.availabilityStart).slice(0, 4));
   if (year < 2020 || year > 2100) fail(400, "Availability start date is not a real date.");
+  const address1 = cleanText(body.address1, "Street address", 80);
+  const address2 = cleanText(body.address2 ?? "", "Apartment", 40, { required: false });
+  const zip = cleanText(body.zip, "ZIP code", 10);
+  if (!/^\d{5}(-\d{4})?$/.test(zip)) fail(400, "ZIP code must be a 5-digit ZIP code.");
   const workHistory = readHistory(body);
   const references = readReferences(body);
+  const emergency = readEmergency(body);
   if (body.consent !== true) fail(400, "Confirm that the information is accurate.");
 
   const id = crypto.randomUUID();
@@ -269,9 +290,9 @@ export function saveApplication(db, body, now = new Date()) {
     `INSERT INTO applications (
        id, created_at, position, position_other, years_experience, own_tools,
        drivers_license, certifications, willing_to_travel, preferred_language,
-       full_name, phone, email, city, state, availability_start,
-       work_history_json, references_json, consent
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+       full_name, phone, email, city, state, address1, address2, postal_zip, availability_start,
+       work_history_json, references_json, emergency_name, emergency_relationship, emergency_phone, consent
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
   ).run(
     id,
     createdAt,
@@ -288,9 +309,15 @@ export function saveApplication(db, body, now = new Date()) {
     email,
     city,
     state,
+    address1,
+    address2,
+    zip,
     body.availabilityStart,
     JSON.stringify(workHistory),
     JSON.stringify(references),
+    emergency.name,
+    emergency.relationship,
+    emergency.phone,
   );
 
   return { id, createdAt };
@@ -337,6 +364,7 @@ function listItem(row) {
     phone: row.phone,
     submittedAt: row.created_at,
     submittedCentral: centralStamp(new Date(row.created_at)),
+    hasPacket: row.has_packet === 1,
   };
 }
 
@@ -344,9 +372,11 @@ export function listApplicants(db, limit = 200) {
   const capped = Math.min(Math.max(Number(limit) || 200, 1), 500);
   const rows = db
     .prepare(
-      `SELECT id, created_at, position, position_other, years_experience, full_name, phone
-       FROM applications
-       ORDER BY created_at DESC, id DESC
+      `SELECT a.id, a.created_at, a.position, a.position_other, a.years_experience, a.full_name, a.phone,
+              CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS has_packet
+       FROM applications a
+       LEFT JOIN new_hire_packets p ON p.application_id = a.id
+       ORDER BY a.created_at DESC, a.id DESC
        LIMIT ?`,
     )
     .all(capped);
@@ -376,7 +406,15 @@ function detail(row) {
     email: row.email,
     city: row.city,
     state: row.state,
+    address1: row.address1,
+    address2: row.address2,
+    zip: row.postal_zip,
     cityState: `${row.city}, ${row.state}`,
+    emergency: {
+      name: row.emergency_name,
+      relationship: row.emergency_relationship,
+      phone: row.emergency_phone,
+    },
     availabilityStart: row.availability_start,
     workHistory: JSON.parse(row.work_history_json),
     references: JSON.parse(row.references_json),
@@ -388,5 +426,5 @@ export function getApplicant(db, id) {
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) fail(404, "Applicant not found.");
   const row = db.prepare("SELECT * FROM applications WHERE id = ?").get(id);
   if (!row) fail(404, "Applicant not found.");
-  return detail(row);
+  return { ...detail(row), hasPacket: applicationHasPacket(db, row.id) };
 }
