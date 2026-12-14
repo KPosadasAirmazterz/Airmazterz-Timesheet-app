@@ -99,7 +99,6 @@ const FIELD_ORDER = [
   "proposalFile",
   "filename",
   "textFound",
-  "sizeBytes",
   "error",
   "city",
   "address",
