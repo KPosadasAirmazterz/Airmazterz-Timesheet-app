@@ -189,7 +189,8 @@ test("company_id and append-only worker notes leave existing rows alone", () => 
     const columns = db.prepare("PRAGMA table_info(employees)").all().map((column) => column.name);
     assert.equal(columns.filter((name) => name === "company_id").length, 1);
     assert.equal(columns.includes("project_id"), false);
-    assert.equal(columns.includes("note"), false);
+    assert.equal(columns.includes("note"), true);
+    assert.equal(db.prepare("SELECT note FROM employees WHERE id = 'emp-1'").get().note, "");
     assert.equal(db.prepare("SELECT hours FROM punches WHERE id = 'punch-1'").get().hours, 8);
     assert.equal(db.prepare("SELECT notes FROM timesheets WHERE id = 'sheet-1'").get().notes, "keep this note");
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM pay_rates WHERE employee_id = 'emp-1'").get().n, 0);

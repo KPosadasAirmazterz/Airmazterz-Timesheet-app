@@ -24,6 +24,7 @@ const ACTION_LABELS = {
   "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",
   "admin.password": "Changed password",
+  "employee.note": "Edited worker note",
   "api_key.create": "Created API key",
   "api_key.revoke": "Revoked API key",
   "passkey.revoke": "Revoked phone login",

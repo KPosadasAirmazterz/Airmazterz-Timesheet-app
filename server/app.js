@@ -26,10 +26,12 @@ import {
   removeCompanyForemanFromBody,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
+  setWorkerNoteFromBody,
   setCompanyPortalFromBody,
   setWorkerAssignmentFromBody,
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
+  workerNotes,
 } from "./dashboard.js";
 import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument, uploadByteLimit } from "./documents.js";
 import { addWorkerNote, createRosterWorker, rosterPage, workerProfile } from "./roster.js";
@@ -480,6 +482,29 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
+    try {
+      const notes = workerNotes(db);
+      const packets = new Map(listWorkers(db).workers.map((worker) => [worker.id, worker.hasPacket]));
+      res.json({
+        workers: notes.workers.map((worker) => ({
+          ...worker,
+          hasPacket: packets.get(worker.id) === true,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/workers/:id/note", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerNoteFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/roster", requireAdmin, (req, res, next) => {
     try {
       res.json(rosterPage(db));
@@ -702,14 +727,6 @@ export function createApp(db, options = {}) {
   app.post("/api/hire/:token", (req, res, next) => {
     try {
       res.status(201).json(submitHireLink(db, req.params.token, req.body));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
-    try {
-      res.json(listWorkers(db));
     } catch (error) {
       next(error);
     }

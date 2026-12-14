@@ -279,22 +279,24 @@ export function clock(db, employee, body) {
   return punch;
 }
 
+function rejectCrewNotes(body) {
+  if (!body || typeof body !== "object" || !Object.hasOwn(body, "notes")) return;
+  const value = body.notes;
+  if (value == null || value === "") return;
+  throw httpError(400, "Notes are not accepted.");
+}
+
 export function submitTimesheet(db, employee, body) {
+  rejectCrewNotes(body);
   const weekEnding = weekEndingForInstant(new Date());
   const assignment = workerAssignment(db, employee.id);
   const project = assignment.project;
   if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
   const foreman = assignment.foreman;
   if (!foreman) throw httpError(400, "No foreman assigned yet. Contact the office.");
-  // The worker no longer types a signature. A client-supplied name or date is ignored.
+  // The worker no longer types a signature or notes. A client-supplied name or date is ignored.
   // The foreman signs later with his own login, and the server stamps today's date.
   const signature = "";
-  let notes = "";
-  if (body?.notes != null && body.notes !== "") {
-    if (typeof body.notes !== "string") throw httpError(400, "Notes must be text.");
-    notes = body.notes.replace(/\s+/g, " ").trim();
-    if (notes.length > 2000) throw httpError(400, "Notes must be 2000 characters or fewer.");
-  }
   const dateSubmitted = todayChicago(new Date());
   const signatureDate = dateSubmitted;
 
@@ -335,7 +337,7 @@ export function submitTimesheet(db, employee, body) {
         project.id,
         weekEnding,
         foreman,
-        notes,
+        "",
         signature,
         signatureDate,
         dateSubmitted,
@@ -365,7 +367,6 @@ export function submitTimesheet(db, employee, body) {
       projectId: project.id,
       projectName: project.name,
       foreman,
-      notes,
       signature,
       signatureDate,
       dateSubmitted,

@@ -364,6 +364,60 @@ export function setProjectOwnerFromBody(db, employee, projectId, body) {
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
 }
 
+function cleanNote(value) {
+  if (typeof value !== "string") fail(400, "Notes must be text.");
+  const note = value.replace(/\r\n/g, "\n").trim();
+  if (note.length > 2000) fail(400, "Notes must be 2000 characters or fewer.");
+  return note;
+}
+
+function workerNote(row, note = row.note || "") {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.display_name,
+    active: row.active === 1,
+    note,
+  };
+}
+
+export function workerNotes(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, username, display_name, active, note
+       FROM employees
+       WHERE role = 'employee'
+       ORDER BY display_name COLLATE NOCASE, username COLLATE NOCASE`,
+    )
+    .all();
+  return { workers: rows.map((row) => workerNote(row)) };
+}
+
+export function setWorkerNoteFromBody(db, employee, id, body) {
+  const input = pick(body, ["note"]);
+  if (!Object.hasOwn(input, "note")) fail(400, "Notes must be text.");
+  const note = cleanNote(input.note);
+  const row = db
+    .prepare("SELECT id, username, display_name, role, active, note FROM employees WHERE id = ?")
+    .get(id);
+  if (!row || row.role !== "employee") fail(400, "Worker not found.");
+  const beforeNote = row.note || "";
+  if (beforeNote !== note) {
+    db.transaction(() => {
+      db.prepare("UPDATE employees SET note = ? WHERE id = ?").run(note, row.id);
+      recordAdminAudit(db, {
+        actor: adminActor(employee),
+        action: "employee.note",
+        targetType: "employee",
+        targetId: row.id,
+        before: { name: row.display_name, username: row.username, note: beforeNote },
+        after: { name: row.display_name, username: row.username, note },
+      });
+    })();
+  }
+  return workerNote(row, note);
+}
+
 function currentHourlyRate(db, employeeId, day) {
   const row = db
     .prepare(

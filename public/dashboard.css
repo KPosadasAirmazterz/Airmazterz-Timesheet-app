@@ -364,7 +364,8 @@ body {
   font-weight: 750;
 }
 
-#password-form button {
+#password-form button,
+.worker-note button {
   margin-top: 18px;
 }
 

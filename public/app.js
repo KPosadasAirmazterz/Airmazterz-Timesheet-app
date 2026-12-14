@@ -44,7 +44,6 @@ const regularTotal = document.querySelector("#regular-total");
 const overtimeTotal = document.querySelector("#overtime-total");
 const grandTotal = document.querySelector("#grand-total");
 const overtimeCard = overtimeTotal.closest("div");
-const notesInput = document.querySelector("#notes");
 const timesheetForm = document.querySelector("#timesheet-form");
 const submitButton = document.querySelector("#submit-timesheet");
 const approvalStatus = document.querySelector("#approval-status");
@@ -729,11 +728,8 @@ async function onSubmit(event) {
   try {
     const result = await api("/api/timesheets", {
       method: "POST",
-      body: {
-        notes: notesInput.value,
-      },
+      body: {},
     });
-    notesInput.value = "";
     state.holdBanner = true;
     setBanner(
       "success",
