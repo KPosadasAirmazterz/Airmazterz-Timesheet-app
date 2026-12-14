@@ -33,14 +33,17 @@ function auditBlob(db) {
 
 async function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-retain-"));
+  const uploadDir = path.join(dir, "uploads");
+  fs.mkdirSync(uploadDir);
   const db = openDatabase(path.join(dir, "app.sqlite"));
-  const app = createApp(db);
+  const app = createApp(db, { uploadDir });
   const server = await new Promise((resolve) => {
     const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
   });
   const { port } = server.address();
   return {
     db,
+    uploadDir,
     base: `http://127.0.0.1:${port}`,
     async close() {
       await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
@@ -327,7 +330,7 @@ test("deletion asks for confirmation, removes personal fields, and keeps hours a
   assert.equal(actionLabel("retention.delete"), "Deleted expired personal data");
 
   const harness = await start();
-  const { db, base } = harness;
+  const { db, base, uploadDir } = harness;
   try {
     const admin = await createEmployee(db, {
       username: "zztest.admin",
@@ -407,6 +410,13 @@ test("deletion asks for confirmation, removes personal fields, and keeps hours a
       `INSERT INTO new_hire_links (id, application_id, token_hash, created_at, expires_at, created_by)
        VALUES (?, ?, 'zz-test-link-hash', '2018-01-01T00:00:00.000Z', '2018-01-08T00:00:00.000Z', 'office')`,
     ).run(crypto.randomUUID(), applicationId);
+    const storedName = "11111111-1111-4111-8111-111111111111.pdf";
+    fs.writeFileSync(path.join(uploadDir, storedName), "ZZ TEST license file");
+    db.prepare(
+      `INSERT INTO worker_documents (
+         id, employee_id, document_type, stored_name, original_name, content_type, size_bytes, uploaded_by, uploaded_at, central_time
+       ) VALUES (?, ?, 'drivers_license', ?, 'ZZ TEST License.pdf', 'application/pdf', 20, 'office', '2018-06-04T00:00:00.000Z', '2018-06-03 19:00:00 CT')`,
+    ).run(crypto.randomUUID(), worker.id, storedName);
 
     const signedIn = await login(base, "zztest.admin", "correct-horse");
     const token = signedIn.data.token;
@@ -487,6 +497,8 @@ test("deletion asks for confirmation, removes personal fields, and keeps hours a
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE employee_id = ?").get(worker.id).n, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE employee_id = ?").get(worker.id).n, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM webauthn_challenges WHERE employee_id = ?").get(worker.id).n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM worker_documents WHERE employee_id = ?").get(worker.id).n, 0);
+    assert.equal(fs.existsSync(path.join(uploadDir, "11111111-1111-4111-8111-111111111111.pdf")), false);
 
     const log = auditBlob(db);
     for (const secret of [
@@ -504,6 +516,8 @@ test("deletion asks for confirmation, removes personal fields, and keeps hours a
       "zz-test-credential",
       "zz-test-challenge",
       "ZZ TEST Phone",
+      "ZZ TEST License.pdf",
+      "11111111-1111-4111-8111-111111111111.pdf",
       "zztest.former",
     ]) {
       assert.equal(log.includes(secret), false, secret);

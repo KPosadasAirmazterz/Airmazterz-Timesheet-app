@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { adminActor, recordAdminAudit } from "./audit.js";
 
 export const DEFAULT_RETENTION_YEARS = 4;
@@ -7,6 +9,8 @@ export const I9_AFTER_EXIT_YEARS = 1;
 const MIN_YEARS = 1;
 const MAX_YEARS = 25;
 const SETTING_KEY = "retention_years";
+const STORED_DOCUMENT_NAME =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(docx|xlsx|pdf|jpg|png|gif|webp|doc|xls)$/;
 
 const APPLICATION_FIELDS = [
   "full_name",
@@ -260,6 +264,14 @@ export function saveRetentionYears(db, actor, years, now = new Date()) {
   return retentionPage(db, now);
 }
 
+function documentFile(uploadDir, storedName) {
+  if (!uploadDir || !STORED_DOCUMENT_NAME.test(storedName)) return null;
+  const root = path.resolve(uploadDir);
+  const full = path.resolve(root, storedName);
+  if (path.dirname(full) !== root) return null;
+  return full;
+}
+
 function remember(bucket, id, fields) {
   if (!fields.length) return;
   bucket.ids.push(id);
@@ -302,7 +314,7 @@ function clearApplication(db, applicationId, now, bucket) {
   if (links.length) db.prepare("DELETE FROM new_hire_links WHERE application_id = ?").run(applicationId);
 }
 
-function clearWorkerSide(db, employee, now, bucket) {
+function clearWorkerSide(db, employee, now, bucket, uploadDir) {
   const attempts = db
     .prepare("SELECT id, username, user_agent FROM login_attempts WHERE employee_id = ? OR username = ?")
     .all(employee.id, employee.username);
@@ -390,6 +402,23 @@ function clearWorkerSide(db, employee, now, bucket) {
   }
   if (clearFlags) db.prepare("UPDATE timesheet_flags SET note = '' WHERE employee_id = ?").run(employee.id);
 
+  const documents = db
+    .prepare(
+      `SELECT id, document_type, stored_name, original_name, content_type
+       FROM worker_documents WHERE employee_id = ?`,
+    )
+    .all(employee.id);
+  for (const document of documents) {
+    remember(
+      bucket,
+      `worker_documents:${document.id}`,
+      filled(document, ["document_type", "stored_name", "original_name", "content_type"]),
+    );
+    const file = documentFile(uploadDir, document.stored_name);
+    if (file) bucket.files.push(file);
+  }
+  if (documents.length) db.prepare("DELETE FROM worker_documents WHERE employee_id = ?").run(employee.id);
+
   remember(bucket, `employees:${employee.id}`, filled(employee, ["display_name", "username", "password_hash"]));
   const retiredName = `removed${employee.id.replace(/-/g, "").slice(0, 12)}`;
   const retiredLabel = employee.role === "admin" ? "Former admin" : "Former worker";
@@ -403,8 +432,8 @@ function clearWorkerSide(db, employee, now, bucket) {
   ).run(retiredLabel, retiredName, now.toISOString(), employee.id);
 }
 
-function purgeOne(db, actor, record, now) {
-  const bucket = { ids: [], fields: [] };
+function purgeOne(db, actor, record, now, uploadDir) {
+  const bucket = { ids: [], fields: [], files: [] };
   if (record.kind === "applicant") {
     const applicationId = record.id.slice("application:".length);
     clearApplication(db, applicationId, now, bucket);
@@ -412,11 +441,11 @@ function purgeOne(db, actor, record, now) {
     const employeeId = record.id.slice("employee:".length);
     const employee = db.prepare("SELECT * FROM employees WHERE id = ?").get(employeeId);
     if (!employee || employee.personal_deleted_at) {
-      return { id: record.id, recordIds: "", fields: [] };
+      return { id: record.id, recordIds: "", fields: [], files: [] };
     }
     const packet = db.prepare("SELECT application_id FROM new_hire_packets WHERE employee_id = ?").get(employeeId);
     if (packet) clearApplication(db, packet.application_id, now, bucket);
-    clearWorkerSide(db, employee, now, bucket);
+    clearWorkerSide(db, employee, now, bucket, uploadDir);
   }
 
   const fields = [...new Set(bucket.fields)].sort();
@@ -430,10 +459,10 @@ function purgeOne(db, actor, record, now) {
     after: { recordIds, fields: fields.join(", ") },
     now,
   });
-  return { id: record.id, recordIds, fields };
+  return { id: record.id, recordIds, fields, files: bucket.files };
 }
 
-export function deleteExpiredRecords(db, actor, body, now = new Date()) {
+export function deleteExpiredRecords(db, actor, body, now = new Date(), uploadDir = null) {
   if (!body || body.confirm !== true) {
     fail(400, "Confirm the deletion before expired records are removed.");
   }
@@ -448,8 +477,20 @@ export function deleteExpiredRecords(db, actor, body, now = new Date()) {
   }
 
   const results = [];
+  const files = [];
   db.transaction(() => {
-    for (const record of chosen) results.push(purgeOne(db, actor, record, now));
+    for (const record of chosen) {
+      const purged = purgeOne(db, actor, record, now, uploadDir);
+      files.push(...purged.files);
+      results.push({ id: purged.id, recordIds: purged.recordIds, fields: purged.fields });
+    }
   })();
+  for (const file of files) {
+    try {
+      fs.unlinkSync(file);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
   return { deleted: results.length, records: results };
 }
