@@ -472,6 +472,37 @@ function migrate(db) {
     );
 
     CREATE INDEX IF NOT EXISTS new_hire_links_application ON new_hire_links (application_id);
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  ensureColumn(db, "employees", "hired_at", "TEXT");
+  ensureColumn(db, "employees", "deactivated_at", "TEXT");
+  ensureColumn(db, "employees", "personal_deleted_at", "TEXT");
+  ensureColumn(db, "applications", "personal_deleted_at", "TEXT");
+  db.exec(`
+    UPDATE employees
+    SET hired_at = created_at
+    WHERE role = 'employee' AND hired_at IS NULL;
+
+    UPDATE employees
+    SET deactivated_at = (
+      SELECT created_at FROM admin_audit
+      WHERE target_id = employees.id
+        AND action IN ('employee.deactivate', 'employee.delete')
+      ORDER BY id DESC
+      LIMIT 1
+    )
+    WHERE active = 0
+      AND deactivated_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM admin_audit
+        WHERE target_id = employees.id
+          AND action IN ('employee.deactivate', 'employee.delete')
+      );
   `);
 }
 

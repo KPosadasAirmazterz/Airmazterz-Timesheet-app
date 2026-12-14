@@ -1,6 +1,7 @@
 import { overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
+import { deletionBody } from "./retention-confirm.js";
 import { renderInvoice } from "./invoice-view.js";
 import {
   enrollPasskey,
@@ -31,9 +32,10 @@ const panels = {
   password: document.querySelector("#panel-password"),
   phones: document.querySelector("#panel-phones"),
   keys: document.querySelector("#panel-keys"),
+  records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "companies", "roster", "activity", "notes", "password", "phones", "keys"];
+const TABS = ["out", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
@@ -47,6 +49,8 @@ const state = {
   busy: false,
   revealedKey: null,
   invoice: null,
+  retention: null,
+  pendingDelete: null,
   bound: false,
   passkeyReady: false,
 };
@@ -1150,6 +1154,152 @@ async function loadCompanies() {
   renderCompanies(payload, assignments);
 }
 
+function formatDay(iso) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "America/Chicago",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function removalText(record) {
+  if (record.kind === "applicant") {
+    return record.hasPacket
+      ? t("Removes the application and the new-hire packet: W-4, I-9, direct deposit, and signature.")
+      : t("Removes the application.");
+  }
+  return record.hasPacket
+    ? t("Removes the name, sign-in, and new-hire packet. Hours and pay rates stay.")
+    : t("Removes the name and sign-in. Hours and pay rates stay.");
+}
+
+function kindLabel(kind) {
+  if (kind === "applicant") return t("Applicant");
+  if (kind === "former_admin") return t("Former admin");
+  return t("Former worker");
+}
+
+function renderRecords(payload) {
+  panels.records.replaceChildren();
+  const setting = el("form", "card");
+  setting.id = "retention-form";
+  const years = el("input");
+  years.id = "retention-years";
+  years.name = "years";
+  years.type = "number";
+  years.min = "1";
+  years.max = "25";
+  years.step = "1";
+  years.inputMode = "numeric";
+  years.required = true;
+  years.value = String(payload.years);
+  const label = el("label", null, t("Years"));
+  label.htmlFor = "retention-years";
+  const save = el("button", "primary-dark", t("Save"));
+  save.type = "submit";
+  setting.append(
+    el("h2", null, t("Record retention")),
+    label,
+    years,
+    save,
+    el("p", "hint", t("How long to keep personal records for applicants and former workers.")),
+    el("p", "hint", t("Nothing is deleted on its own. Use Delete expired records when you are ready.")),
+  );
+  if (payload.taxWarning) {
+    const warning = el(
+      "p",
+      "banner failure",
+      t("Tax records such as Form W-4 and pay data are normally kept 4 years. This period is under 4 years. Hours and pay rates stay. A lawyer should confirm this period."),
+    );
+    warning.id = "retention-warning";
+    warning.setAttribute("role", "status");
+    setting.append(warning);
+  }
+  panels.records.append(setting);
+
+  const list = el("section", "card");
+  list.append(el("h2", null, t("Records past retention")));
+  if (!payload.records.length) {
+    list.append(el("p", "empty-copy", t("No records are past the retention period.")));
+    panels.records.append(list);
+    return;
+  }
+
+  if (state.pendingDelete) {
+    const count = state.pendingDelete.recordId ? 1 : payload.records.length;
+    const box = el("div", "banner failure");
+    box.id = "retention-confirm-box";
+    box.setAttribute("role", "alert");
+    box.append(el(
+      "p",
+      null,
+      count === 1
+        ? t("This permanently removes personal details from {count} expired record. Hours and pay rates stay. The activity log stores the record ID and field names, not the values.", { count })
+        : t("This permanently removes personal details from {count} expired records. Hours and pay rates stay. The activity log stores record IDs and field names, not the values.", { count }),
+    ));
+    const row = el("div", "button-row");
+    const confirm = el("button", "primary-dark", t("Confirm delete"));
+    confirm.id = "retention-confirm";
+    confirm.type = "button";
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.id = "retention-cancel";
+    cancel.type = "button";
+    row.append(confirm, cancel);
+    box.append(row);
+    list.append(box);
+  }
+
+  for (const record of payload.records) {
+    const card = el("article", "worker");
+    card.dataset.recordId = record.id;
+    card.append(el("h3", null, record.name));
+    card.append(el("p", null, kindLabel(record.kind)));
+    card.append(el(
+      "p",
+      null,
+      record.anchorKind === "application"
+        ? t("Applied {date}", { date: formatDay(record.anchor) })
+        : t("Left on {date}", { date: formatDay(record.anchor) }),
+    ));
+    card.append(el("p", null, t("Eligible since {date}", { date: formatDay(record.eligibleOn) })));
+    if (record.i9Governs && record.i9EligibleOn) {
+      card.append(el(
+        "p",
+        "hint",
+        t("Form I-9 is kept until {date}. That is the later of 3 years after the hire date or 1 year after the worker left.", {
+          date: formatDay(record.i9EligibleOn),
+        }),
+      ));
+    }
+    card.append(el("p", "hint", removalText(record)));
+    if (!state.pendingDelete) {
+      const button = el("button", "ghost", t("Delete this record"));
+      button.type = "button";
+      button.dataset.deleteRecord = record.id;
+      card.append(button);
+    }
+    list.append(card);
+  }
+
+  if (!state.pendingDelete) {
+    const all = el("button", "primary-dark", t("Delete expired records"));
+    all.id = "retention-ask-all";
+    all.type = "button";
+    list.append(all);
+  }
+  panels.records.append(list);
+}
+
+async function loadRecords() {
+  const payload = await api("/api/admin/retention");
+  state.retention = payload;
+  renderRecords(payload);
+}
+
 async function loadRoster() {
   const payload = await api("/api/admin/roster");
   renderRoster(payload);
@@ -1241,7 +1391,13 @@ async function showTab(tab) {
     panels[name].hidden = !on;
   }
   scopeSwitch.hidden =
-    tab === "activity" || tab === "notes" || tab === "password" || tab === "roster" || tab === "phones" || tab === "keys";
+    tab === "activity" ||
+    tab === "notes" ||
+    tab === "password" ||
+    tab === "roster" ||
+    tab === "phones" ||
+    tab === "keys" ||
+    tab === "records";
   armTimer();
   if (tab === "out") await loadOut();
   else if (tab === "companies") await loadCompanies();
@@ -1253,6 +1409,10 @@ async function showTab(tab) {
   else if (tab === "notes") await loadNotes();
   else if (tab === "phones") await loadPhones();
   else if (tab === "keys") await loadKeys();
+  else if (tab === "records") {
+    state.pendingDelete = null;
+    await loadRecords();
+  }
 }
 
 function setScope(scope) {
@@ -1545,6 +1705,54 @@ function bind() {
       if (state.revealedKey?.id === keyId) state.revealedKey = null;
       await loadKeys();
       setStatus(t("Revoked {label}.", { label }));
+    });
+  });
+
+  panels.records.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (form.id !== "retention-form") return;
+    event.preventDefault();
+    guard(async () => {
+      const years = Number(new FormData(form).get("years"));
+      const saved = await api("/api/admin/retention", { method: "POST", body: { years } });
+      state.retention = saved;
+      state.pendingDelete = null;
+      renderRecords(saved);
+      setStatus(t("Saved the retention period."));
+    });
+  });
+
+  panels.records.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button || !state.retention) return;
+    if (button.id === "retention-ask-all") {
+      state.pendingDelete = { recordId: null };
+      renderRecords(state.retention);
+      return;
+    }
+    if (button.dataset.deleteRecord) {
+      state.pendingDelete = { recordId: button.dataset.deleteRecord };
+      renderRecords(state.retention);
+      return;
+    }
+    if (button.id === "retention-cancel") {
+      state.pendingDelete = null;
+      renderRecords(state.retention);
+      return;
+    }
+    if (button.id !== "retention-confirm") return;
+    const body = deletionBody(state.pendingDelete, true);
+    if (!body) return;
+    guard(async () => {
+      const result = await api("/api/admin/retention/delete", { method: "POST", body });
+      state.pendingDelete = null;
+      await loadRecords();
+      const count = result.deleted;
+      setStatus(
+        count === 1
+          ? t("Deleted {count} expired record.", { count })
+          : t("Deleted {count} expired records.", { count }),
+      );
     });
   });
 
