@@ -34,10 +34,18 @@ import {
   setWorkerAssignmentFromBody,
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
+  deactivateJobSite,
   workerNotes,
 } from "./dashboard.js";
 import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
-import { addWorkerNote, createRosterWorker, rosterPage, workerProfile } from "./roster.js";
+import {
+  addWorkerNote,
+  createRosterWorker,
+  deactivateRosterWorker,
+  reactivateRosterWorker,
+  rosterPage,
+  workerProfile,
+} from "./roster.js";
 import {
   approveTimesheet,
   flagTimesheet,
@@ -175,6 +183,17 @@ export function createApp(db, options = {}) {
     req.employee = agent.employee;
     req.sessionId = "api-key";
     return next();
+  }
+
+  // Crew sessions already 403 inside requireAdmin. A live company, foreman, or
+  // portal PIN session is not an employee session, so reject it here as 403.
+  // A deactivated admin's API key still falls through to requireAdmin and 401s.
+  function requireAdminButton(req, res, next) {
+    const token = bearerToken(req);
+    if (token && readCompanySession(db, token)) {
+      return res.status(403).json({ error: "Administrator login required." });
+    }
+    return requireAdmin(req, res, next);
   }
 
   function requireCrew(req, res, next) {
@@ -555,6 +574,14 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post("/api/admin/projects/:id/deactivate", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(deactivateJobSite(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
     try {
       const notes = workerNotes(db);
@@ -605,6 +632,22 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/employees/:id/notes", requireAdmin, (req, res, next) => {
     try {
       res.status(201).json(addWorkerNote(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/deactivate", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(deactivateRosterWorker(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/reactivate", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(reactivateRosterWorker(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }

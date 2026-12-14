@@ -56,6 +56,15 @@ const state = {
   passkeyReady: false,
 };
 
+function armConfirm(button, message, nextFlag, id) {
+  button.before(el("p", "hint confirm-copy", message));
+  button.textContent = t("Confirm");
+  button.dataset[nextFlag] = id;
+  delete button.dataset.deactivateWorker;
+  delete button.dataset.reactivateWorker;
+  delete button.dataset.deactivateSite;
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -469,6 +478,13 @@ function renderSite(site, companyId, payload) {
   owner.append(field(t("Owner"), ownerSelect), ownerButton);
 
   block.append(move, owner);
+  if (site.active) {
+    const deactivate = el("button", "ghost", t("Deactivate"));
+    deactivate.type = "button";
+    deactivate.dataset.deactivateSite = site.id;
+    deactivate.dataset.deactivateName = site.name;
+    block.append(deactivate);
+  }
   return block;
 }
 
@@ -977,6 +993,19 @@ function statusLabel(active) {
   return active ? "Active" : "Deactivated";
 }
 
+function statusCell(worker) {
+  const cell = document.createElement("td");
+  cell.append(document.createTextNode(statusLabel(worker.active)));
+  cell.append(document.createElement("br"));
+  const button = el("button", "ghost", worker.active ? t("Deactivate") : t("Reactivate"));
+  button.type = "button";
+  button.dataset.workerName = worker.name;
+  if (worker.active) button.dataset.deactivateWorker = worker.id;
+  else button.dataset.reactivateWorker = worker.id;
+  cell.append(button);
+  return cell;
+}
+
 const RETURN_LABELS = {
   out: "Out now",
   companies: "Companies",
@@ -1095,7 +1124,7 @@ function renderRoster(payload) {
         nameCell,
         el("td", null, worker.companyName || "—"),
         el("td", null, formatPay(worker.hourlyRate)),
-        el("td", null, statusLabel(worker.active)),
+        statusCell(worker),
         el("td", null, String(worker.jobCount)),
       );
       body.append(row);
@@ -2144,6 +2173,39 @@ function bind() {
       return;
     }
     if (event.target.closest("[data-open-worker]")) return;
+    const button = event.target.closest("button");
+    if (button?.dataset.deactivateWorker) {
+      armConfirm(
+        button,
+        t("Deactivate {name}? They can no longer clock in.", { name: button.dataset.workerName }),
+        "confirmDeactivate",
+        button.dataset.deactivateWorker,
+      );
+      return;
+    }
+    if (button?.dataset.reactivateWorker) {
+      armConfirm(
+        button,
+        t("Reactivate {name}? They can clock in again.", { name: button.dataset.workerName }),
+        "confirmReactivate",
+        button.dataset.reactivateWorker,
+      );
+      return;
+    }
+    if (button?.dataset.confirmDeactivate || button?.dataset.confirmReactivate) {
+      const id = button.dataset.confirmDeactivate || button.dataset.confirmReactivate;
+      const name = button.dataset.workerName;
+      const reactivate = Boolean(button.dataset.confirmReactivate);
+      guard(async () => {
+        await api(`/api/admin/employees/${id}/${reactivate ? "reactivate" : "deactivate"}`, {
+          method: "POST",
+          body: {},
+        });
+        await loadRoster();
+        setStatus(reactivate ? t("Reactivated {name}.", { name }) : t("Deactivated {name}.", { name }));
+      });
+      return;
+    }
     if (!event.target.closest("#roster-back") || state.returnTab === "week") return;
     const tab = state.returnTab || "roster";
     guard(async () => {
@@ -2168,6 +2230,27 @@ function bind() {
   panels.companies.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.deactivateSite) {
+      armConfirm(
+        button,
+        t("Deactivate {name}? It will no longer appear for crews or new assignments. Hours and timesheets stay.", {
+          name: button.dataset.deactivateName,
+        }),
+        "confirmDeactivateSite",
+        button.dataset.deactivateSite,
+      );
+      return;
+    }
+    if (button.dataset.confirmDeactivateSite) {
+      const id = button.dataset.confirmDeactivateSite;
+      const name = button.dataset.deactivateName;
+      guard(async () => {
+        await api(`/api/admin/projects/${id}/deactivate`, { method: "POST", body: {} });
+        await loadCompanies();
+        setStatus(t("Deactivated job site {name}.", { name }));
+      });
+      return;
+    }
     if (button.dataset.addRate) {
       button.closest("form")?.querySelector(".bill-rates")?.append(billRateRow());
       return;
