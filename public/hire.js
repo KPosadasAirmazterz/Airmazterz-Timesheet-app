@@ -1,3 +1,4 @@
+import { applyCopy } from "./hire-content.js";
 import { applyStatic, onLanguageChange, t, translateError } from "./packet-i18n.js";
 
 const STEPS = ["intro", "w4", "w4adjust", "i9", "deposit", "sign"];
@@ -58,6 +59,7 @@ function paintStep(index, { scroll = false } = {}) {
 function showStep(index) {
   setError("");
   paintStep(index, { scroll: true });
+  if (STEPS[index] === "sign") ensurePad();
 }
 
 function ssnOk(value) {
@@ -149,18 +151,15 @@ function validateDeposit() {
   if (!routingOk(valueOf("#routing-number"))) return "Enter a valid 9-digit routing number.";
   if (!/^\d{4,17}$/.test(valueOf("#account-number").replace(/[\s-]/g, ""))) return "Account number must be 4 to 17 digits.";
   if (!checked("accountType")) return "Choose checking or savings.";
-  if (!document.querySelector("#ack-deposit").checked) return "Check the direct-deposit placeholder.";
+  if (!document.querySelector("#ack-deposit").checked) return "Check the direct-deposit authorization.";
   return "";
 }
 
 function validateSignature() {
-  if (!document.querySelector("#ack-packet").checked) return "Check the acknowledgement placeholder.";
-  const signature = valueOf("#signature");
-  if (!signature || !/[A-Za-z]/.test(signature)) return "Type your name as your signature.";
-  const lastName = valueOf("#last-name");
-  if (lastName && !signature.toLowerCase().includes(lastName.toLowerCase())) {
-    return "The signature must include your legal last name.";
-  }
+  if (!document.querySelector("#ack-at-will").checked) return "Check the at-will acknowledgement.";
+  if (!document.querySelector("#ack-handbook").checked) return "Check the handbook acknowledgement.";
+  if (!document.querySelector("#ack-truthful").checked) return "Check the acknowledgement that your information is true.";
+  if (!ink) return "Signature is required.";
   return "";
 }
 
@@ -257,8 +256,12 @@ function payload() {
       accountType: checked("accountType"),
       acknowledged: document.querySelector("#ack-deposit").checked === true,
     },
-    signature: valueOf("#signature"),
-    packetAcknowledged: document.querySelector("#ack-packet").checked === true,
+    acknowledgements: {
+      atWill: document.querySelector("#ack-at-will").checked === true,
+      handbook: document.querySelector("#ack-handbook").checked === true,
+      truthful: document.querySelector("#ack-truthful").checked === true,
+    },
+    signaturePng: signaturePng(),
   };
 }
 
@@ -317,8 +320,8 @@ async function submitPacket() {
   } catch (error) {
     setError(error.message || "Could not send the new-hire packet.");
     sending = false;
-    submitButton.disabled = false;
     submitButton.textContent = t("Submit new-hire packet");
+    syncSubmit();
   }
 }
 
@@ -381,19 +384,121 @@ form.addEventListener("submit", (event) => {
   if (stepIndex < STEPS.length - 1) advance();
   else submitPacket();
 });
+const canvas = document.querySelector("#signature-pad");
+const clearButton = document.querySelector("#signature-clear");
+const ctx = canvas.getContext("2d");
+let ink = false;
+let drawing = false;
+let ratio = 1;
+
+function syncSubmit() {
+  if (sending) return;
+  submitButton.disabled = !ink;
+}
+
+function fitCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 20 || rect.height < 20) return false;
+  ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.round(rect.width * ratio);
+  const height = Math.round(rect.height * ratio);
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#171717";
+  if (canvas.width === width && canvas.height === height) {
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return true;
+  }
+  if (ink) return true;
+  canvas.width = width;
+  canvas.height = height;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#171717";
+  return true;
+}
+
+function ensurePad() {
+  if (!fitCanvas()) requestAnimationFrame(() => fitCanvas());
+}
+
+function cssPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function signaturePng() {
+  return ink ? canvas.toDataURL("image/png") : "";
+}
+
+canvas.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  fitCanvas();
+  canvas.setPointerCapture(event.pointerId);
+  drawing = true;
+  const point = cssPoint(event);
+  ctx.beginPath();
+  ctx.moveTo(point.x, point.y);
+  ctx.lineTo(point.x + 0.01, point.y + 0.01);
+  ctx.stroke();
+  ink = true;
+  syncSubmit();
+  event.preventDefault();
+}, { passive: false });
+
+canvas.addEventListener("pointermove", (event) => {
+  if (!drawing) return;
+  const point = cssPoint(event);
+  ctx.lineTo(point.x, point.y);
+  ctx.stroke();
+  ink = true;
+  syncSubmit();
+  event.preventDefault();
+}, { passive: false });
+
+function endStroke(event) {
+  if (!drawing) return;
+  drawing = false;
+  if (event?.pointerId != null && canvas.hasPointerCapture(event.pointerId)) {
+    canvas.releasePointerCapture(event.pointerId);
+  }
+}
+
+canvas.addEventListener("pointerup", endStroke);
+canvas.addEventListener("pointercancel", endStroke);
+
+clearButton.addEventListener("click", () => {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+  fitCanvas();
+  ctx.beginPath();
+  ink = false;
+  drawing = false;
+  syncSubmit();
+});
+
 onLanguageChange(() => {
+  applyCopy(document);
   paintStep(stepIndex);
   paintIntro();
   syncStep3();
   if (errorKey) setError(errorKey);
   if (linkError.textContent) linkError.textContent = translateError(linkError.dataset.key || linkError.textContent);
-  if (!submitButton.disabled) submitButton.textContent = t("Submit new-hire packet");
+  if (!sending) submitButton.textContent = t("Submit new-hire packet");
+  syncSubmit();
   renderThanks();
 });
 
 async function boot() {
   applyStatic(document);
+  applyCopy(document);
   syncExempt();
+  syncSubmit();
   syncStep3();
   syncI9();
   try {

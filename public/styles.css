@@ -724,3 +724,26 @@ a.ghost.packet-link {
   gap: 8px;
   margin-top: 12px;
 }
+
+.signature-pad {
+  display: block;
+  width: 100%;
+  height: 180px;
+  margin-top: 8px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.signature-image {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  margin-top: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}

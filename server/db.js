@@ -417,6 +417,10 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS new_hire_links_application ON new_hire_links (application_id);
   `);
+  ensureColumn(db, "new_hire_packets", "signature_png_ciphertext", "TEXT");
+  ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "new_hire_packets", "ack_truthful", "INTEGER NOT NULL DEFAULT 0");
 }
 
 function ensureColumn(db, table, name, definition) {

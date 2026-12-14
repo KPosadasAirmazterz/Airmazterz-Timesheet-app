@@ -39,28 +39,32 @@
         <section id="step-w4" class="card" data-step="w4" hidden>
           <h2 data-i18n="Form W-4 (2026), Step 1">Form W-4 (2026), Step 1</h2>
           <p class="hint" data-i18n="Texas does not have a state income-tax withholding form. This screen is federal Form W-4 only.">Texas does not have a state income-tax withholding form. This screen is federal Form W-4 only.</p>
+          <p class="hint" data-copy="w4.nameHelp"></p>
+          <p class="hint" data-copy="w4.addressHelp"></p>
           <p id="w4-address" class="hint"></p>
-          <label for="first-name" data-i18n="First name">First name</label>
+          <label for="first-name" data-i18n="First name (Given Name)">First name (Given Name)</label>
           <input id="first-name" name="firstName" type="text" maxlength="40" autocomplete="given-name">
-          <label for="middle-initial" data-i18n="Middle initial">Middle initial</label>
+          <label for="middle-initial" data-i18n="Middle initial (if any)">Middle initial (if any)</label>
           <input id="middle-initial" name="middleInitial" type="text" maxlength="1" autocomplete="additional-name">
-          <label for="last-name" data-i18n="Last name">Last name</label>
+          <label for="last-name" data-i18n="Last name (Family Name)">Last name (Family Name)</label>
           <input id="last-name" name="lastName" type="text" maxlength="40" autocomplete="family-name">
-          <label for="other-last-names" data-i18n="Other last names used">Other last names used</label>
+          <label for="other-last-names" data-i18n="Other last names used (if any)">Other last names used (if any)</label>
           <input id="other-last-names" name="otherLastNames" type="text" maxlength="80" autocomplete="off" data-i18n-placeholder="Optional" placeholder="Optional">
-          <label for="ssn" data-i18n="Social Security number">Social Security number</label>
+          <label for="ssn" data-i18n="Social security number (Step 1b)">Social security number (Step 1b)</label>
           <input id="ssn" name="ssn" type="text" inputmode="numeric" maxlength="11" autocomplete="off" spellcheck="false" data-i18n-placeholder="000-00-0000" placeholder="000-00-0000">
+          <p class="hint" data-copy="w4.ssnHelp"></p>
           <fieldset id="filing-status" class="choice-list wrap">
             <legend data-i18n="Filing status (Step 1c)">Filing status (Step 1c)</legend>
+            <p class="hint" data-copy="w4.filingHelp"></p>
             <label><input type="radio" name="filingStatus" value="single"> <span data-i18n="Single or Married filing separately">Single or Married filing separately</span></label>
             <label><input type="radio" name="filingStatus" value="married_joint"> <span data-i18n="Married filing jointly or Qualifying surviving spouse">Married filing jointly or Qualifying surviving spouse</span></label>
-            <label><input type="radio" name="filingStatus" value="head"> <span data-i18n="Head of household (only if you are unmarried and pay more than half the cost of keeping up a home)">Head of household (only if you are unmarried and pay more than half the cost of keeping up a home)</span></label>
+            <label><input type="radio" name="filingStatus" value="head"> <span data-i18n="Head of household (only if you are unmarried and pay more than half the costs of keeping up a home for yourself and a qualifying individual.)">Head of household (only if you are unmarried and pay more than half the costs of keeping up a home for yourself and a qualifying individual.)</span></label>
           </fieldset>
           <label class="check-row">
             <input id="w4-exempt" type="checkbox">
             <span>
               <span data-i18n="Claim exemption from withholding for 2026">Claim exemption from withholding for 2026</span>
-              <span class="official-quote">I claim exemption from withholding for 2026, and I certify that I meet both of the conditions for exemption for 2026. See Exemption from withholding on page 2 of Form W-4. I understand I will need to submit a new Form W-4 for 2027.</span>
+              <span class="official-quote" data-copy="w4.exemption"></span>
               <span class="hint" data-i18n="The sentence above is copied from IRS Form W-4 (2026). It is not translated here. Patrick or a lawyer must supply any Spanish wording.">The sentence above is copied from IRS Form W-4 (2026). It is not translated here. Patrick or a lawyer must supply any Spanish wording.</span>
             </span>
           </label>
@@ -76,15 +80,15 @@
           <div id="w4-adjust-fields">
             <fieldset class="choice-list wrap">
               <legend data-i18n="Step 2: Multiple jobs or spouse works">Step 2: Multiple jobs or spouse works</legend>
-              <p class="hint" data-i18n="Do only one. Skip this step if it does not apply.">Do only one. Skip this step if it does not apply.</p>
+              <p class="hint" data-copy="w4.step2Help"></p>
               <label><input type="radio" name="step2" value="none"> <span data-i18n="Skip Step 2">Skip Step 2</span></label>
-              <label><input type="radio" name="step2" value="estimator"> <span data-i18n="Use the estimator at irs.gov/W4App">Use the estimator at irs.gov/W4App</span></label>
-              <label><input type="radio" name="step2" value="worksheet"> <span data-i18n="Use the Multiple Jobs Worksheet and enter the result as extra withholding">Use the Multiple Jobs Worksheet and enter the result as extra withholding</span></label>
-              <label><input type="radio" name="step2" value="two_jobs"> <span data-i18n="Only two jobs total. Check Step 2(c) on both forms.">Only two jobs total. Check Step 2(c) on both forms.</span></label>
+              <label><input type="radio" name="step2" value="estimator"> <span data-i18n="(a) Use the estimator at www.irs.gov/W4App">(a) Use the estimator at www.irs.gov/W4App</span></label>
+              <label><input type="radio" name="step2" value="worksheet"> <span data-i18n="(b) Use the Multiple Jobs Worksheet on page 3 and enter the result in Step 4(c)">(b) Use the Multiple Jobs Worksheet on page 3 and enter the result in Step 4(c)</span></label>
+              <label><input type="radio" name="step2" value="two_jobs"> <span data-i18n="(c) Only two jobs total. Check this box, and do the same on Form W-4 for the other job.">(c) Only two jobs total. Check this box, and do the same on Form W-4 for the other job.</span></label>
             </fieldset>
             <fieldset class="choice-list wrap">
               <legend data-i18n="Step 3: Claim dependent and other credits">Step 3: Claim dependent and other credits</legend>
-              <p class="hint" data-i18n="Only if your total income will be $200,000 or less ($400,000 or less if married filing jointly). Qualifying children under 17 are $2,200 each. Other dependents are $500 each. Form W-4 (2026).">Only if your total income will be $200,000 or less ($400,000 or less if married filing jointly). Qualifying children under 17 are $2,200 each. Other dependents are $500 each. Form W-4 (2026).</p>
+              <p class="hint" data-copy="w4.step3Help"></p>
               <label><input type="radio" name="claimDependents" value="no"> <span data-i18n="I am not claiming Step 3">I am not claiming Step 3</span></label>
               <label><input type="radio" name="claimDependents" value="yes"> <span data-i18n="I am claiming Step 3">I am claiming Step 3</span></label>
             </fieldset>
@@ -99,10 +103,13 @@
             </div>
             <h3 data-i18n="Step 4: Other adjustments">Step 4: Other adjustments</h3>
             <label for="w4-other-income" data-i18n="Other income not from jobs, in dollars (Step 4a)">Other income not from jobs, in dollars (Step 4a)</label>
+            <p class="hint" data-copy="w4.step4aHelp"></p>
             <input id="w4-other-income" type="text" inputmode="decimal" value="0">
             <label for="w4-deductions" data-i18n="Deductions, in dollars (Step 4b)">Deductions, in dollars (Step 4b)</label>
+            <p class="hint" data-copy="w4.step4bHelp"></p>
             <input id="w4-deductions" type="text" inputmode="decimal" value="0">
             <label for="w4-extra" data-i18n="Extra withholding each pay period, in dollars (Step 4c)">Extra withholding each pay period, in dollars (Step 4c)</label>
+            <p class="hint" data-copy="w4.step4cHelp"></p>
             <input id="w4-extra" type="text" inputmode="decimal" value="0">
           </div>
           <div class="step-actions">
@@ -114,34 +121,36 @@
         <section id="step-i9" class="card" data-step="i9" hidden>
           <h2 data-i18n="Form I-9, Section 1">Form I-9, Section 1</h2>
           <p class="hint" data-i18n="Edition 01/20/25. Section 1 is the employee attestation. Do not upload a photo of a driver's license, passport, or other ID. Section 2, the document review, happens after a hire.">Edition 01/20/25. Section 1 is the employee attestation. Do not upload a photo of a driver's license, passport, or other ID. Section 2, the document review, happens after a hire.</p>
-          <label for="dob" data-i18n="Date of birth">Date of birth</label>
+          <p class="hint" data-copy="i9.sectionHelp"></p>
+          <label for="dob" data-i18n="Date of Birth (mm/dd/yyyy)">Date of Birth (mm/dd/yyyy)</label>
           <input id="dob" name="dateOfBirth" type="date">
           <fieldset class="choice-list wrap">
             <legend data-i18n="Citizenship or immigration status">Citizenship or immigration status</legend>
-            <label><input type="radio" name="citizenship" value="citizen"> <span data-i18n="A citizen of the United States">A citizen of the United States</span></label>
-            <label><input type="radio" name="citizenship" value="noncitizen_national"> <span data-i18n="A noncitizen national of the United States">A noncitizen national of the United States</span></label>
-            <label><input type="radio" name="citizenship" value="permanent_resident"> <span data-i18n="A lawful permanent resident">A lawful permanent resident</span></label>
-            <label><input type="radio" name="citizenship" value="authorized_alien"> <span data-i18n="A noncitizen authorized to work">A noncitizen authorized to work</span></label>
+            <p class="hint" data-copy="i9.statusHelp"></p>
+            <label><input type="radio" name="citizenship" value="citizen"> <span data-i18n="1. A citizen of the United States">1. A citizen of the United States</span></label>
+            <label><input type="radio" name="citizenship" value="noncitizen_national"> <span data-i18n="2. A noncitizen national of the United States (See Instructions.)">2. A noncitizen national of the United States (See Instructions.)</span></label>
+            <label><input type="radio" name="citizenship" value="permanent_resident"> <span data-i18n="3. A lawful permanent resident (Enter USCIS or A-Number.)">3. A lawful permanent resident (Enter USCIS or A-Number.)</span></label>
+            <label><input type="radio" name="citizenship" value="authorized_alien"> <span data-i18n="4. An alien authorized to work until (expiration date, if any)">4. An alien authorized to work until (expiration date, if any)</span></label>
           </fieldset>
           <div id="i9-resident" hidden>
             <label for="i9-a-number-resident" data-i18n="USCIS or A-Number">USCIS or A-Number</label>
             <input id="i9-a-number-resident" type="text" maxlength="12" autocomplete="off" spellcheck="false">
           </div>
           <div id="i9-authorized" hidden>
-            <label for="i9-until" data-i18n="Work authorization expiration, if any">Work authorization expiration, if any</label>
+            <label for="i9-until" data-i18n="Work authorization expiration date, if any">Work authorization expiration date, if any</label>
             <input id="i9-until" name="workAuthorizationUntil" type="date">
             <fieldset class="choice-list wrap">
-              <legend data-i18n="Enter one number from Section 1">Enter one number from Section 1</legend>
+              <legend data-i18n="If you checked item 4, enter one of these">If you checked item 4, enter one of these</legend>
               <label><input type="radio" name="i9Document" value="a_number"> <span data-i18n="USCIS A-Number">USCIS A-Number</span></label>
-              <label><input type="radio" name="i9Document" value="i94"> <span data-i18n="Form I-94 admission number">Form I-94 admission number</span></label>
-              <label><input type="radio" name="i9Document" value="passport"> <span data-i18n="Foreign passport number and country of issuance">Foreign passport number and country of issuance</span></label>
+              <label><input type="radio" name="i9Document" value="i94"> <span data-i18n="Form I-94 Admission Number">Form I-94 Admission Number</span></label>
+              <label><input type="radio" name="i9Document" value="passport"> <span data-i18n="Foreign Passport Number and Country of Issuance">Foreign Passport Number and Country of Issuance</span></label>
             </fieldset>
             <div id="i9-doc-a" hidden>
               <label for="i9-a-number" data-i18n="USCIS or A-Number">USCIS or A-Number</label>
               <input id="i9-a-number" type="text" maxlength="12" autocomplete="off" spellcheck="false">
             </div>
             <div id="i9-doc-i94" hidden>
-              <label for="i9-i94" data-i18n="Form I-94 admission number">Form I-94 admission number</label>
+              <label for="i9-i94" data-i18n="Form I-94 Admission Number">Form I-94 Admission Number</label>
               <input id="i9-i94" name="i94Number" type="text" maxlength="14" autocomplete="off" spellcheck="false">
             </div>
             <div id="i9-doc-passport" hidden>
@@ -153,6 +162,7 @@
           </div>
           <fieldset class="choice-list">
             <legend data-i18n="Did a preparer or translator help you complete Section 1?">Did a preparer or translator help you complete Section 1?</legend>
+            <p class="hint" data-copy="i9.preparerHelp"></p>
             <label><input type="radio" name="preparerUsed" value="no"> <span data-i18n="No">No</span></label>
             <label><input type="radio" name="preparerUsed" value="yes"> <span data-i18n="Yes">Yes</span></label>
           </fieldset>
@@ -184,10 +194,8 @@
 
         <section id="step-deposit" class="card" data-step="deposit" hidden>
           <h2 data-i18n="Direct deposit">Direct deposit</h2>
-          <div class="placeholder-ack">
-            <p class="placeholder-banner" data-i18n="Placeholder. A lawyer or Patrick must replace this wording before a real hire. This is not legal text.">Placeholder. A lawyer or Patrick must replace this wording before a real hire. This is not legal text.</p>
-            <p data-i18n="PLACEHOLDER: Direct deposit authorization. Patrick or a lawyer must write this. Checking the box only records that the person saw this placeholder.">PLACEHOLDER: Direct deposit authorization. Patrick or a lawyer must write this. Checking the box only records that the person saw this placeholder.</p>
-          </div>
+          <p class="placeholder-banner" data-copy="reviewBanner"></p>
+          <p data-copy="deposit.authorization"></p>
           <label for="bank-name" data-i18n="Bank name">Bank name</label>
           <input id="bank-name" name="bankName" type="text" maxlength="80" autocomplete="off">
           <label for="routing-number" data-i18n="Routing number">Routing number</label>
@@ -201,7 +209,7 @@
           </fieldset>
           <label class="check-row">
             <input id="ack-deposit" type="checkbox">
-            <span data-i18n="I saw the direct-deposit placeholder above.">I saw the direct-deposit placeholder above.</span>
+            <span data-copy="deposit.agree"></span>
           </label>
           <div class="step-actions">
             <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
@@ -213,22 +221,30 @@
           <h2 data-i18n="Signature">Signature</h2>
           <p class="hint" data-i18n="The office records the date and time when this form arrives. You do not type the date.">The office records the date and time when this form arrives. You do not type the date.</p>
           <p class="hint" data-i18n="The next sentence is copied from IRS Form W-4 (2026), Step 5. It is not translated here.">The next sentence is copied from IRS Form W-4 (2026), Step 5. It is not translated here.</p>
-          <p class="official-quote">Under penalties of perjury, I declare that this certificate, to the best of my knowledge and belief, is true, correct, and complete.</p>
-          <div class="placeholder-ack">
-            <p class="placeholder-banner" data-i18n="Placeholder. A lawyer or Patrick must replace this wording before a real hire. This is not legal text.">Placeholder. A lawyer or Patrick must replace this wording before a real hire. This is not legal text.</p>
-            <p data-i18n="PLACEHOLDER: Form I-9 Section 1 attestation. Patrick or a lawyer must write this. This is not the USCIS attestation.">PLACEHOLDER: Form I-9 Section 1 attestation. Patrick or a lawyer must write this. This is not the USCIS attestation.</p>
-            <p data-i18n="PLACEHOLDER: Other new-hire acknowledgements. Patrick or a lawyer must write these. At-will employment and the handbook are not in this placeholder.">PLACEHOLDER: Other new-hire acknowledgements. Patrick or a lawyer must write these. At-will employment and the handbook are not in this placeholder.</p>
-          </div>
+          <p class="official-quote" data-copy="w4.perjury"></p>
+          <p class="hint" data-copy="w4.signatureLine"></p>
+          <p class="official-quote" data-copy="i9.attestation"></p>
+          <p class="hint" data-copy="i9.signatureLine"></p>
+          <h3 data-i18n="Acknowledgements">Acknowledgements</h3>
+          <p class="placeholder-banner" data-copy="reviewBanner"></p>
           <label class="check-row">
-            <input id="ack-packet" type="checkbox">
-            <span data-i18n="I saw the acknowledgement placeholders above.">I saw the acknowledgement placeholders above.</span>
+            <input id="ack-at-will" type="checkbox">
+            <span data-copy="ack.atWill"></span>
           </label>
-          <label for="signature" data-i18n="Type your legal name as your signature">Type your legal name as your signature</label>
-          <input id="signature" name="signature" type="text" maxlength="80" autocomplete="name">
-          <p class="hint" data-i18n="This typed name is the signature for Form W-4 Step 5, Form I-9 Section 1, direct deposit, and the placeholders. It is not a job offer.">This typed name is the signature for Form W-4 Step 5, Form I-9 Section 1, direct deposit, and the placeholders. It is not a job offer.</p>
+          <label class="check-row">
+            <input id="ack-handbook" type="checkbox">
+            <span data-copy="ack.handbook"></span>
+          </label>
+          <label class="check-row">
+            <input id="ack-truthful" type="checkbox">
+            <span data-copy="ack.truthful"></span>
+          </label>
+          <p class="hint" data-i18n="Draw your signature with a finger, a stylus, or a mouse.">Draw your signature with a finger, a stylus, or a mouse.</p>
+          <canvas id="signature-pad" class="signature-pad" data-i18n-aria="Signature" aria-label="Signature"></canvas>
+          <button id="signature-clear" type="button" class="ghost" data-i18n="Clear">Clear</button>
           <div class="step-actions submit-row">
             <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
-            <button id="submit-packet" type="submit" class="primary-red" data-i18n="Submit new-hire packet">Submit new-hire packet</button>
+            <button id="submit-packet" type="submit" class="primary-red" disabled data-i18n="Submit new-hire packet">Submit new-hire packet</button>
           </div>
         </section>
       </form>

@@ -10,6 +10,7 @@ import { createEmployee } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { openDatabase } from "../server/db.js";
 import { decryptString, encryptString, maskSsn, maskTail, routingChecksumOk } from "../server/field-crypto.js";
+import { HIRE_COPY, LEGAL_REVIEW } from "../public/hire-content.js";
 import { hasSpanish } from "../public/packet-i18n.js";
 
 const KEY = process.env.FIELD_ENCRYPTION_KEY;
@@ -86,11 +87,17 @@ function packet(overrides = {}) {
       acknowledged: true,
     },
     emergency: { name: "Pat Example", relationship: "Sibling", phone: "214-555-0198" },
-    signature: "Mock Applicant",
-    packetAcknowledged: true,
+    acknowledgements: { atWill: true, handbook: true, truthful: true },
+    signaturePng: SIGNATURE_PNG,
     ...overrides,
   };
 }
+
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const SIGNATURE_PNG = `data:image/png;base64,${TINY_PNG.toString("base64")}`;
 
 function hireToken(url) {
   return new URL(url).pathname.split("/").pop();
@@ -268,7 +275,7 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(oldLink.response.status, 404);
 
     const noSignature = packet();
-    delete noSignature.signature;
+    delete noSignature.signaturePng;
     const missingSignature = await request(base, `/api/hire/${live}`, { method: "POST", body: noSignature });
     assert.equal(missingSignature.response.status, 400);
     assert.match(missingSignature.data.error, /Signature is required/);
@@ -326,7 +333,9 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(decryptString(row.ssn_ciphertext), "123456789");
     assert.equal(decryptString(row.account_ciphertext), "9876543210");
     assert.equal(decryptString(row.routing_ciphertext), "111000025");
-    assert.equal(row.ack_version, "placeholder-1");
+    assert.equal(row.ack_version, "placeholder-2");
+    assert.equal(decryptString(row.signature_png_ciphertext), SIGNATURE_PNG);
+    assert.equal(raw.includes(Buffer.from("data:image/png;base64,")), false);
     assert.equal(row.w4_revision, "2026");
     assert.equal(row.step3_total_cents, 0);
     assert.notEqual(row.signed_at, "");
@@ -357,7 +366,12 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(JSON.stringify(viewed.data).includes("9876543210"), false);
     assert.equal(viewed.data.section2Collected, false);
     assert.equal(viewed.data.texasStateWithholding, false);
-    assert.equal(viewed.data.acknowledgements.version, "placeholder-1");
+    assert.equal(viewed.data.acknowledgements.version, "placeholder-2");
+    assert.equal(viewed.data.signaturePng, SIGNATURE_PNG);
+    assert.equal(viewed.data.acknowledgements.atWill, true);
+    assert.equal(viewed.data.acknowledgements.handbook, true);
+    assert.equal(viewed.data.acknowledgements.truthful, true);
+    assert.match(viewed.data.signedAt, /^\d{4}-\d{2}-\d{2}T/);
 
     const revealed = await request(base, `/api/admin/applicants/${submitted.data.id}/packet/reveal`, {
       method: "POST",
@@ -494,6 +508,159 @@ test("a direct-deposit step 3 total uses the 2026 Form W-4 amounts", async () =>
     assert.equal(row.step4a_cents, 10000);
     assert.equal(row.step4c_cents, 1000);
     assert.equal(row.step2, "two_jobs");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("new-hire form wording renders from the content file", async () => {
+  const harness = await start();
+  try {
+    const page = await request(harness.base, `/hire/${"c".repeat(43)}`);
+    assert.equal(page.response.status, 200);
+    assert.match(page.text, /name="ssn"/);
+    assert.match(page.text, /Section 2/);
+    for (const sentence of [
+      HIRE_COPY.w4.nameHelp,
+      HIRE_COPY.w4.perjury,
+      HIRE_COPY.w4.exemption,
+      HIRE_COPY.w4.signatureLine,
+      HIRE_COPY.i9.attestation,
+      HIRE_COPY.i9.sectionHelp,
+      HIRE_COPY.deposit.authorization,
+      HIRE_COPY.ack.atWill,
+      HIRE_COPY.ack.handbook,
+      HIRE_COPY.ack.truthful,
+    ]) {
+      assert.equal(page.text.includes(sentence), true, sentence.slice(0, 48));
+    }
+    assert.match(page.text, /Last Name \(Family Name\)/);
+    assert.match(page.text, /U\.S\. Social Security Number/);
+    assert.match(page.text, /Employee's signature \(This form is not valid unless you sign it\.\)/);
+    assert.match(page.text, /id="signature-pad"/);
+    assert.equal(page.text.includes('id="signature"'), false);
+    const source = fs.readFileSync(new URL("../public/hire-content.js", import.meta.url), "utf8");
+    assert.equal(source.includes("LEGAL REVIEW NEEDED"), true);
+    for (const item of LEGAL_REVIEW) {
+      assert.equal(source.includes(item.text), true, item.id);
+      assert.equal(page.text.includes(item.text), true, item.id);
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a missing, non-PNG, or oversized signature is rejected", async () => {
+  const harness = await start();
+  try {
+    const submitted = await request(harness.base, "/api/apply", { method: "POST", ip: "203.0.113.70", body: application() });
+    assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+    await createEmployee(harness.db, { username: "sign.admin", name: "Sign Admin", pin: "correct-horse", role: "admin" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.71",
+      body: { username: "sign.admin", pin: "correct-horse" },
+    });
+    const sent = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
+      method: "POST",
+      token: login.data.token,
+      body: {},
+    });
+    assert.equal(sent.response.status, 201, sent.data?.error || sent.text);
+    const live = hireToken(sent.data.url);
+
+    const missing = packet();
+    delete missing.signaturePng;
+    const noInk = await request(harness.base, `/api/hire/${live}`, { method: "POST", body: missing });
+    assert.equal(noInk.response.status, 400);
+    assert.match(noInk.data.error, /Signature is required/);
+
+    const jpeg = packet({
+      signaturePng: `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64")}`,
+    });
+    const notPng = await request(harness.base, `/api/hire/${live}`, { method: "POST", body: jpeg });
+    assert.equal(notPng.response.status, 400);
+    assert.match(notPng.data.error, /PNG image/);
+
+    const labeled = packet({
+      signaturePng: `data:image/png;base64,${Buffer.from("not-a-real-png!!").toString("base64")}`,
+    });
+    const fakePng = await request(harness.base, `/api/hire/${live}`, { method: "POST", body: labeled });
+    assert.equal(fakePng.response.status, 400);
+    assert.match(fakePng.data.error, /PNG image/);
+
+    const bulky = Buffer.alloc(200 * 1024 + 1, 0);
+    TINY_PNG.copy(bulky);
+    const oversized = await request(harness.base, `/api/hire/${live}`, {
+      method: "POST",
+      body: packet({ signaturePng: `data:image/png;base64,${bulky.toString("base64")}` }),
+    });
+    assert.equal(oversized.response.status, 400, oversized.data?.error || oversized.text);
+    assert.match(oversized.data.error, /under 200 KB/);
+    assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM new_hire_packets").get().n, 0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a valid signature is stored with the server time and an admin can view it", async () => {
+  const harness = await start();
+  try {
+    const submitted = await request(harness.base, "/api/apply", { method: "POST", ip: "203.0.113.80", body: application() });
+    assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+    await createEmployee(harness.db, { username: "view.admin", name: "View Admin", pin: "correct-horse", role: "admin" });
+    await createEmployee(harness.db, { username: "view.crew", name: "View Crew", pin: "246810" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.81",
+      body: { username: "view.admin", pin: "correct-horse" },
+    });
+    const crewLogin = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.82",
+      body: { username: "view.crew", pin: "246810" },
+    });
+    const sent = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
+      method: "POST",
+      token: login.data.token,
+      body: {},
+    });
+    const live = hireToken(sent.data.url);
+    const dated = packet({ signedAt: "1999-01-01T00:00:00.000Z" });
+    const rejectedDate = await request(harness.base, `/api/hire/${live}`, { method: "POST", body: dated });
+    assert.equal(rejectedDate.response.status, 400);
+    assert.match(rejectedDate.data.error, /Unknown field/);
+    assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM new_hire_packets").get().n, 0);
+
+    const before = Date.now();
+    const hired = await request(harness.base, `/api/hire/${live}`, { method: "POST", body: packet() });
+    const after = Date.now();
+    assert.equal(hired.response.status, 201, hired.data?.error || hired.text);
+    const signedMs = Date.parse(hired.data.signedAt);
+    assert.equal(Number.isNaN(signedMs), false);
+    assert.equal(signedMs >= before && signedMs <= after, true);
+    assert.equal(hired.data.signedAt.includes("1999"), false);
+
+    const row = harness.db.prepare("SELECT signed_at, signature_png_ciphertext, ack_at_will, ack_handbook, ack_truthful FROM new_hire_packets").get();
+    assert.equal(row.signed_at, hired.data.signedAt);
+    assert.equal(decryptString(row.signature_png_ciphertext), SIGNATURE_PNG);
+    assert.equal(row.ack_at_will, 1);
+    assert.equal(row.ack_handbook, 1);
+    assert.equal(row.ack_truthful, 1);
+    const files = [harness.dbPath, `${harness.dbPath}-wal`, `${harness.dbPath}-shm`].filter((file) => fs.existsSync(file));
+    const disk = Buffer.concat(files.map((file) => fs.readFileSync(file)));
+    assert.equal(disk.includes(Buffer.from("data:image/png;base64,")), false);
+
+    const crew = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet`, { token: crewLogin.data.token });
+    assert.equal(crew.response.status, 403);
+    assert.equal(JSON.stringify(crew.data).includes("data:image/png"), false);
+
+    const viewed = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet`, { token: login.data.token });
+    assert.equal(viewed.response.status, 200);
+    assert.equal(viewed.data.signaturePng, SIGNATURE_PNG);
+    assert.equal(viewed.data.signedAt, row.signed_at);
+    assert.match(viewed.data.signedCentral, /CT$/);
+    assert.equal(viewed.data.acknowledgements.atWill, true);
   } finally {
     await harness.close();
   }

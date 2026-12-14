@@ -1,6 +1,8 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
+import { fillHirePage } from "../public/hire-content.js";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
@@ -97,7 +99,10 @@ export function createApp(db, options = {}) {
   const webauthn = options.webauthn || {};
 
   app.use(securityHeaders);
-  app.use(express.json({ limit: "32kb" }));
+  app.use((req, res, next) => {
+    const hireSubmit = req.method === "POST" && /^\/api\/hire\/[^/]+$/.test(req.path);
+    return express.json({ limit: hireSubmit ? "400kb" : "32kb" })(req, res, next);
+  });
 
   app.use("/api", (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -634,9 +639,12 @@ export function createApp(db, options = {}) {
     res.sendFile(path.join(publicDir, "apply.html"));
   });
 
-  app.get("/hire/:token", (_req, res) => {
+  app.get("/hire/:token", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
-    res.sendFile(path.join(publicDir, "hire.html"));
+    fs.readFile(path.join(publicDir, "hire.html"), "utf8", (error, html) => {
+      if (error) return next(error);
+      res.type("html").send(fillHirePage(html));
+    });
   });
 
   // Same idea as /admin: the shell has no applicant data. The page script
