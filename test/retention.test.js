@@ -395,6 +395,15 @@ test("deletion asks for confirmation, removes personal fields, and keeps hours a
        VALUES (?, 'zz-test-session-hash', ?, '2018-06-04T00:00:00.000Z', '2018-06-05T00:00:00.000Z')`,
     ).run(crypto.randomUUID(), worker.id);
     db.prepare(
+      `INSERT INTO passkeys (
+         id, employee_id, credential_id, public_key, sign_count, device_label, transports, created_at
+       ) VALUES (?, ?, 'zz-test-credential', ?, 0, 'ZZ TEST Phone', '[]', '2018-06-04T00:00:00.000Z')`,
+    ).run(crypto.randomUUID(), worker.id, Buffer.from("zz-test-public-key"));
+    db.prepare(
+      `INSERT INTO webauthn_challenges (id, employee_id, challenge, kind, created_at, expires_at)
+       VALUES (?, ?, 'zz-test-challenge', 'authentication', '2018-06-04T00:00:00.000Z', '2018-06-04T00:05:00.000Z')`,
+    ).run(crypto.randomUUID(), worker.id);
+    db.prepare(
       `INSERT INTO new_hire_links (id, application_id, token_hash, created_at, expires_at, created_by)
        VALUES (?, ?, 'zz-test-link-hash', '2018-01-01T00:00:00.000Z', '2018-01-08T00:00:00.000Z', 'office')`,
     ).run(crypto.randomUUID(), applicationId);
@@ -476,6 +485,8 @@ test("deletion asks for confirmation, removes personal fields, and keeps hours a
     assert.equal(locked.approved_at, "2018-06-03T12:00:00.000Z");
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE employee_id = ?").get(worker.id).n, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE employee_id = ?").get(worker.id).n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE employee_id = ?").get(worker.id).n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM webauthn_challenges WHERE employee_id = ?").get(worker.id).n, 0);
 
     const log = auditBlob(db);
     for (const secret of [
@@ -490,6 +501,9 @@ test("deletion asks for confirmation, removes personal fields, and keeps hours a
       "ZZ-TEST-AGENT",
       "zz-test-session-hash",
       "zz-test-link-hash",
+      "zz-test-credential",
+      "zz-test-challenge",
+      "ZZ TEST Phone",
       "zztest.former",
     ]) {
       assert.equal(log.includes(secret), false, secret);

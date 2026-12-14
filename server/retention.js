@@ -313,6 +313,22 @@ function clearWorkerSide(db, employee, now, bucket) {
     db.prepare("DELETE FROM login_attempts WHERE employee_id = ? OR username = ?").run(employee.id, employee.username);
   }
 
+  const passkeys = db
+    .prepare("SELECT id, credential_id, public_key, device_label FROM passkeys WHERE employee_id = ?")
+    .all(employee.id);
+  for (const passkey of passkeys) {
+    remember(bucket, `passkeys:${passkey.id}`, filled(passkey, ["credential_id", "public_key", "device_label"]));
+  }
+  if (passkeys.length) db.prepare("DELETE FROM passkeys WHERE employee_id = ?").run(employee.id);
+
+  const challenges = db
+    .prepare("SELECT id, challenge FROM webauthn_challenges WHERE employee_id = ?")
+    .all(employee.id);
+  for (const challenge of challenges) {
+    remember(bucket, `webauthn_challenges:${challenge.id}`, filled(challenge, ["challenge"]));
+  }
+  if (challenges.length) db.prepare("DELETE FROM webauthn_challenges WHERE employee_id = ?").run(employee.id);
+
   const sessions = db.prepare("SELECT id, token_hash FROM sessions WHERE employee_id = ?").all(employee.id);
   for (const session of sessions) remember(bucket, `sessions:${session.id}`, filled(session, ["token_hash"]));
   if (sessions.length) db.prepare("DELETE FROM sessions WHERE employee_id = ?").run(employee.id);
