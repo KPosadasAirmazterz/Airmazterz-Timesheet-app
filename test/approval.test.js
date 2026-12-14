@@ -115,6 +115,12 @@ test("company portal approves with the right PIN and flags a sheet back to the w
       body: { username: "zz.other", pin: "246810", active: true },
     });
     assert.equal(otherPortal.response.status, 200);
+    const foreman = await request(base, `/api/admin/companies/${company.id}/foremen`, {
+      method: "POST",
+      token: adminToken,
+      body: { name: "ZZ Foreman", pin: "222333" },
+    });
+    assert.equal(foreman.response.status, 201);
     const activity = await request(base, "/api/admin/activity?limit=10", { token: adminToken });
     const loginChange = activity.data.entries.find((entry) => entry.action === "company.portal");
     assert.ok(loginChange);
@@ -183,9 +189,36 @@ test("company portal approves with the right PIN and flags a sheet back to the w
     assert.equal(otherDenied.response.status, 403);
     assert.equal(db.prepare("SELECT approved_at FROM timesheets WHERE id = ?").get(submitted.data.id).approved_at, null);
 
-    const wrong = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
+    const companyApprove = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
       method: "POST",
       token: companyToken,
+      body: { pin: "135790" },
+    });
+    assert.equal(companyApprove.response.status, 403);
+    assert.equal(companyApprove.data.error, "Ask the office to add you as a foreman.");
+    const companyFlag = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
+      method: "POST",
+      token: companyToken,
+      body: { pin: "135790", note: "Hours look short." },
+    });
+    assert.equal(companyFlag.response.status, 403);
+    assert.equal(companyFlag.data.error, "Ask the office to add you as a foreman.");
+    assert.ok(db.prepare("SELECT id FROM timesheets WHERE id = ?").get(submitted.data.id));
+    assert.equal(db.prepare("SELECT approved_at FROM timesheets WHERE id = ?").get(submitted.data.id).approved_at, null);
+    const stillViewing = await request(base, "/api/portal/timesheets", { token: companyToken });
+    assert.equal(stillViewing.response.status, 200);
+    assert.equal(stillViewing.data.timesheets.length, 1);
+
+    const foremanLogin = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.demo", foreman: "ZZ Foreman", pin: "222333" },
+    });
+    assert.equal(foremanLogin.response.status, 200);
+    const foremanToken = foremanLogin.data.token;
+
+    const wrong = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
+      method: "POST",
+      token: foremanToken,
       body: { pin: "000000" },
     });
     assert.equal(wrong.response.status, 400);
@@ -215,7 +248,7 @@ test("company portal approves with the right PIN and flags a sheet back to the w
 
     const badFlag = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
       method: "POST",
-      token: companyToken,
+      token: foremanToken,
       body: { pin: "000000", note: "Hours look short." },
     });
     assert.equal(badFlag.response.status, 400);
@@ -224,8 +257,8 @@ test("company portal approves with the right PIN and flags a sheet back to the w
 
     const flagged = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
       method: "POST",
-      token: companyToken,
-      body: { pin: "135790", note: "Hours look short." },
+      token: foremanToken,
+      body: { pin: "222333", note: "Hours look short." },
     });
     assert.equal(flagged.response.status, 200);
     assert.equal(flagged.data.note, "Hours look short.");
@@ -262,8 +295,8 @@ test("company portal approves with the right PIN and flags a sheet back to the w
 
     const approved = await request(base, `/api/portal/timesheets/${again.data.id}/approve`, {
       method: "POST",
-      token: companyToken,
-      body: { pin: "135790" },
+      token: foremanToken,
+      body: { pin: "222333" },
     });
     assert.equal(approved.response.status, 200);
     assert.equal(approved.data.companyName, "ZZ Demo Co");

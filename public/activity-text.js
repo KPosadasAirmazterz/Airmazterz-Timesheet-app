@@ -5,6 +5,8 @@ const ACTION_LABELS = {
   "company.update": "Edited company",
   "company.set_owner": "Changed owner",
   "company.portal": "Updated company login",
+  "company.foreman_add": "Added foreman",
+  "company.foreman_remove": "Removed foreman",
   "timesheet.approve": "Approved timesheet",
   "punch.correct": "Corrected hours",
   "project.create": "Added job site",

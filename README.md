@@ -65,7 +65,7 @@ Company names are unique ignoring case. `Unassigned` is reserved. Deactivating s
 A logged-in admin can open `/admin`. Someone who is not signed in uses the admin sign-in on that page (name and password, or fingerprint or face). A crew session is sent back to the crew page. The page has these tabs:
 
 - **Out now** — open punches, grouped by company and then job site, with Central Time clock-in, hours so far, a Google Maps link (or “no location”), and a flag when a shift has been open more than 12 hours. It refreshes every 60 seconds.
-- **Companies** — create and edit companies, move job sites, and reassign the owning admin.
+- **Companies** — create and edit companies, move job sites, reassign the owning admin, and add or remove foremen. Each foreman is a name and a PIN, saved with **Add foreman** and removed with **Remove**. The company PIN stays on the same card. It can sign in and view the queue. Only a named foreman can approve or flag.
 - **Activity Log** — the append-only log, newest first.
 - **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
 - **Phones** — fingerprint and face login for each worker and each admin. **Revoke this phone** turns off one device. The name and PIN, or the admin password, still work. The activity log records the revoke and does not store the key.
@@ -77,10 +77,10 @@ Do not reuse example PINs for a real crew.
 ## What the crew sees
 
 1. Log in with a username and PIN. The screen does not list names, and there is no Administrator choice. After that, **Turn on fingerprint or face login for this phone** saves this phone. Next time, **Sign in with fingerprint or face** works, and the name and PIN still work. `/admin` has the same choice for an admin password.
-2. Pick the week (it starts on the current week and snaps to Sunday), the project, and the foreman.
+2. The week starts on the current week. The office assigns the project and the foreman.
 3. Clock in and clock out. Each one asks for GPS and saves the result with that punch.
 4. Review Monday–Sunday hours, regular time, overtime, and the total. Those numbers are calculated on the server from closed punches.
-5. Add optional notes, type the foreman's signature, and submit.
+5. Add optional notes and submit the week. The worker does not type the foreman's name or a date. The foreman signs later at `/portal` with the company username, his own name, and his own PIN. The server sets the date.
 
 Hours land on the Central Time day of the clock-in, including when a shift crosses midnight. Overtime is the time after 40 hours for that person across every project in the Monday–Sunday week. Punches are counted in clock-in order, so hours after the 40th hour are overtime on whichever project those punches belong to. A punch that crosses 40 hours is split. Each timesheet still shows only that project's hours, with that project's share of the weekly regular and overtime. An open punch is not included until clock-out. Submitting the same employee, week, and project twice is rejected.
 

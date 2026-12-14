@@ -17,6 +17,9 @@
         <form id="login-form">
           <label for="login-username" data-i18n="Username">Username</label>
           <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+          <label for="login-foreman" data-i18n="Your name">Your name</label>
+          <input id="login-foreman" name="foreman" type="text" autocomplete="off" maxlength="80">
+          <p class="fine-print" data-i18n="Leave your name blank to use the company PIN. A foreman enters his name and his own PIN.">Leave your name blank to use the company PIN. A foreman enters his name and his own PIN.</p>
           <label for="login-pin" data-i18n="PIN">PIN</label>
           <input id="login-pin" name="pin" type="password" autocomplete="current-password" inputmode="numeric" required>
           <p id="login-error" class="form-error" hidden></p>
@@ -31,6 +34,7 @@
           <p class="brand">Airmazterz LLC</p>
           <h1 data-i18n="Approval">Approval</h1>
           <p id="session-name" class="session-name" data-i18n="Signed in">Signed in</p>
+          <p id="signin-note" class="hint" hidden></p>
         </div>
         <div class="top-actions">
           <button type="button" class="lang-toggle ghost">Español</button>

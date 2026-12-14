@@ -259,6 +259,24 @@ function migrate(db) {
   ensureColumn(db, "agent_tokens", "created_by", "TEXT REFERENCES employees(id)");
   ensureColumn(db, "agent_tokens", "revoked_by", "TEXT REFERENCES employees(id)");
   db.exec(`
+    CREATE TABLE IF NOT EXISTS company_foremen (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      name TEXT NOT NULL,
+      pin_hash TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS company_foremen_company ON company_foremen (company_id);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS company_foremen_active_name
+      ON company_foremen (company_id, name COLLATE NOCASE)
+      WHERE active = 1;
+  `);
+  ensureColumn(db, "company_sessions", "foreman_id", "TEXT REFERENCES company_foremen(id)");
+  db.exec(`
     CREATE TABLE IF NOT EXISTS webauthn_challenges (
       id TEXT PRIMARY KEY,
       employee_id TEXT REFERENCES employees(id),
