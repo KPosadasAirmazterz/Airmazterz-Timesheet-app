@@ -48,6 +48,8 @@ const spanish = {
   "Submit timesheet": "Enviar hoja de horas",
   "Week review": "Revisión de la semana",
   "Dashboard": "Panel",
+  "Applicants": "Solicitudes",
+  "New to Airmazterz? Apply here": "¿Nuevo en Airmazterz? Solicita aquí",
   "Week ending": "Semana que termina",
   "Monday through Sunday, Central Time. The date snaps to Sunday.":
     "De lunes a domingo, hora del centro. La fecha se ajusta al domingo.",
