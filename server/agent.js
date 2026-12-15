@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { cleanName, createEmployee, normalizeUsername } from "./accounts.js";
+import { cleanName, createEmployee, issueWorkerPin, normalizeUsername } from "./accounts.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { bearerToken, clientKeyFromRequest, hashToken } from "./auth.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
@@ -118,7 +118,7 @@ async function employeeCreate(db, args) {
   return { id: employee.id, username: employee.username, name: employee.name };
 }
 
-function employeeUpdate(db, args) {
+async function employeeUpdate(db, args) {
   requireFields(args, COMMANDS["employee.update"], []);
   const hasId = args.id != null && args.id !== "";
   const hasUsername = args.username != null && args.username !== "";
@@ -133,18 +133,28 @@ function employeeUpdate(db, args) {
   let deactivatedAt = employee.deactivated_at ?? null;
   if (args.active === true) deactivatedAt = null;
   if (args.active === false) deactivatedAt = employee.deactivated_at || now;
+  const wasActive = employee.active === 1;
+  let passwordHash = employee.password_hash;
+  let pinCiphertext = employee.pin_ciphertext ?? null;
+  let pin = null;
+  if (employee.role === "employee" && args.active === false) pinCiphertext = null;
+  if (employee.role === "employee" && args.active === true && !wasActive) {
+    const issued = await issueWorkerPin();
+    pin = issued.pin;
+    passwordHash = issued.passwordHash;
+    pinCiphertext = issued.pinCiphertext;
+  }
   db.transaction(() => {
-    db.prepare("UPDATE employees SET display_name = ?, active = ?, deactivated_at = ? WHERE id = ?").run(
-      name,
-      active ? 1 : 0,
-      deactivatedAt,
-      employee.id,
-    );
+    db.prepare(
+      "UPDATE employees SET display_name = ?, active = ?, deactivated_at = ?, password_hash = ?, pin_ciphertext = ? WHERE id = ?",
+    ).run(name, active ? 1 : 0, deactivatedAt, passwordHash, pinCiphertext, employee.id);
     if (!active) {
       db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(now, employee.id);
     }
   })();
-  return { id: employee.id, username: employee.username, name, active };
+  const result = { id: employee.id, username: employee.username, name, active };
+  if (pin) result.pin = pin;
+  return result;
 }
 
 export function setPayRate(db, args) {

@@ -269,14 +269,21 @@ test("an admin button deactivates a worker and a job site", async () => {
     });
     assert.equal(reactivated.response.status, 200);
     assert.equal(reactivated.data.active, true);
+    assert.match(reactivated.data.pin, /^\d{6}$/);
+    assert.notEqual(reactivated.data.pin, "246810");
     const revived = db.prepare("SELECT active, deactivated_at FROM employees WHERE id = ?").get(worker.id);
     assert.equal(revived.active, 1);
     assert.equal(revived.deactivated_at, null);
     const oldSession = await request(base, "/api/me", { token: workerToken });
     assert.equal(oldSession.response.status, 401);
-    const again = await request(base, "/api/login", {
+    const oldPin = await request(base, "/api/login", {
       method: "POST",
       body: { username: "zz.worker", pin: "246810" },
+    });
+    assert.equal(oldPin.response.status, 401);
+    const again = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "zz.worker", pin: reactivated.data.pin },
     });
     assert.equal(again.response.status, 200);
     const back = await request(base, "/api/clock", {

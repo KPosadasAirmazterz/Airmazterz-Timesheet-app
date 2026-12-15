@@ -194,6 +194,17 @@ body {
   width: 100%;
 }
 
+.dash form .pin-field button,
+.pin-field button {
+  width: auto;
+  min-width: 0;
+}
+
+.dash-pair > label:has(.pin-field) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 .worker {
   margin-top: 10px;
   padding: 12px;
