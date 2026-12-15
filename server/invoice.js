@@ -1,10 +1,15 @@
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { round2, emptyDays, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
-import { addDays, isSunday, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, isSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
 
-/** Overtime is billed at 1.5× the hourly bill rate. Ported from the weekly invoice work. */
+/** Overtime is billed and paid at 1.5× the hourly rate. Ported from the weekly invoice work. */
 export const OVERTIME_MULTIPLIER = 1.5;
+
+/** Owner target for gross margin. A line or total under this percent is flagged. */
+export const MARGIN_TARGET_PERCENT = 25;
+
+const CSV_MONEY_HEADERS = ["Pay", "Billed", "Gross margin", "Gross margin %"];
 
 const CSV_HEADERS = [
   "Week ending",
@@ -47,6 +52,45 @@ export function priceLine(regularHours, overtimeHours, billRate) {
   };
 }
 
+function round1(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 10) / 10;
+}
+
+/**
+ * Regular hours at the pay rate, overtime hours at 1.5× that rate.
+ * Same cent rounding as priceLine.
+ */
+export function payLine(regularHours, overtimeHours, payRate) {
+  const priced = priceLine(regularHours, overtimeHours, payRate);
+  return {
+    rate: priced.rate,
+    overtimeRate: priced.overtimeRate,
+    regularAmount: priced.regularAmount,
+    overtimeAmount: priced.overtimeAmount,
+    pay: priced.lineTotal,
+  };
+}
+
+/**
+ * Gross margin only: billed minus pay. Payroll taxes and workers' comp are not included.
+ * Percent is one decimal. Missing either amount leaves margin unset.
+ */
+export function grossMargin(billed, pay) {
+  if (billed == null || pay == null) {
+    return { margin: null, marginPercent: null, belowTarget: false };
+  }
+  const margin = round2(Number(billed) - Number(pay));
+  if (!(Number(billed) > 0)) {
+    return { margin, marginPercent: null, belowTarget: false };
+  }
+  const marginPercent = round1((margin / Number(billed)) * 100);
+  return {
+    margin,
+    marginPercent,
+    belowTarget: marginPercent < MARGIN_TARGET_PERCENT,
+  };
+}
+
 function dayLabel(day) {
   const [, month, date] = day.date.split("-");
   return `${day.day} ${month}/${date}`;
@@ -61,8 +105,53 @@ function blankDays(weekStart) {
   }));
 }
 
+function emptyMoney() {
+  return { pay: null, billed: null, margin: null, marginBilled: null, excludedCount: 0 };
+}
+
 function zeroTotals(weekStart) {
-  return { regular: 0, overtime: 0, total: 0, days: blankDays(weekStart) };
+  return { regular: 0, overtime: 0, total: 0, days: blankDays(weekStart), ...emptyMoney() };
+}
+
+function addMoney(target, money) {
+  if (money.pay != null) target.pay = target.pay == null ? round2(money.pay) : round2(target.pay + money.pay);
+  if (money.billed != null) {
+    target.billed = target.billed == null ? round2(money.billed) : round2(target.billed + money.billed);
+  }
+  if (money.margin != null) {
+    target.margin = target.margin == null ? round2(money.margin) : round2(target.margin + money.margin);
+    const base = money.marginBilled == null ? 0 : money.marginBilled;
+    target.marginBilled = target.marginBilled == null ? round2(base) : round2(target.marginBilled + base);
+  }
+  target.excludedCount += money.excludedCount || 0;
+}
+
+function moneyOfLine(line) {
+  const complete = line.margin != null;
+  return {
+    pay: line.pay,
+    billed: line.lineTotal,
+    margin: line.margin,
+    marginBilled: complete ? line.lineTotal : null,
+    excludedCount: complete ? 0 : 1,
+  };
+}
+
+function moneyOfRollup(node) {
+  return {
+    pay: node.pay,
+    billed: node.billed,
+    margin: node.margin,
+    marginBilled: node.marginBilled,
+    excludedCount: node.excludedCount,
+  };
+}
+
+function sealMoney(node) {
+  if (node.margin == null || !(node.marginBilled > 0)) node.marginPercent = null;
+  else node.marginPercent = round1((node.margin / node.marginBilled) * 100);
+  node.belowTarget = node.marginPercent != null && node.marginPercent < MARGIN_TARGET_PERCENT;
+  delete node.marginBilled;
 }
 
 function addInto(target, source) {
@@ -174,8 +263,11 @@ function workerLines(punches, weekEnding, companyId, payRates) {
       // still starts after 40 hours across every project.
       const summary = summarizePunches(employeePunches, weekEnding, project.project_id);
       if (summary.total <= 0) continue;
+      const payRate = payRates.has(employeeId) ? payRates.get(employeeId) : null;
+      const paid = payRate == null ? null : payLine(summary.regular, summary.overtime, payRate);
       const billRate = effectiveBillRate(project);
       const priced = billRate == null ? null : priceLine(summary.regular, summary.overtime, billRate);
+      const margin = grossMargin(priced ? priced.lineTotal : null, paid ? paid.pay : null);
       const address = siteAddress(project);
       const companyName = project.company_name || "";
       lines.push({
@@ -193,12 +285,16 @@ function workerLines(punches, weekEnding, companyId, payRates) {
         companyName,
         siteAddress: address,
         ...hoursFrom(summary),
-        payRate: payRates.has(employeeId) ? payRates.get(employeeId) : null,
+        payRate,
+        pay: paid ? paid.pay : null,
         billRate: priced ? priced.rate : null,
         overtimeRate: priced ? priced.overtimeRate : null,
         regularAmount: priced ? priced.regularAmount : null,
         overtimeAmount: priced ? priced.overtimeAmount : null,
         lineTotal: priced ? priced.lineTotal : null,
+        margin: margin.margin,
+        marginPercent: margin.marginPercent,
+        belowTarget: margin.belowTarget,
       });
     }
   }
@@ -259,9 +355,15 @@ function rollUp(lines, weekStart, companyId, db) {
     for (const project of company.projects) {
       project.workers.sort((a, b) => compareText(a.name, b.name) || compareText(a.employeeId, b.employeeId));
       addInto(company, project);
+      for (const worker of project.workers) addMoney(project, moneyOfLine(worker));
+      addMoney(company, moneyOfRollup(project));
+      sealMoney(project);
     }
     addInto(grand, company);
+    addMoney(grand, moneyOfRollup(company));
+    sealMoney(company);
   }
+  sealMoney(grand);
   return { companies, grand };
 }
 
@@ -275,7 +377,8 @@ export function invoiceWeek(db, query = {}, now = new Date()) {
     if (!company) throw httpError(400, "Company not found.");
   }
   const weekStart = weekStartMonday(weekEnding);
-  const payRates = currentPayRates(db, todayChicago(now));
+  // Rate in effect on the week-ending Sunday, so a mid-week raise applies to that week.
+  const payRates = currentPayRates(db, weekEnding);
   const lines = workerLines(punchesInWeek(db, weekEnding), weekEnding, companyId, payRates);
   const { companies, grand } = rollUp(lines, weekStart, companyId, db);
   const companyChoices = db
@@ -305,6 +408,16 @@ function plainNumber(value) {
   return String(round2(value));
 }
 
+function plainPercent(value) {
+  if (value == null || value === "") return "";
+  return round1(value).toFixed(1);
+}
+
+function moneyCells(row) {
+  const billed = Object.hasOwn(row, "billed") ? row.billed : row.lineTotal;
+  return [plainNumber(row.pay), plainNumber(billed), plainNumber(row.margin), plainPercent(row.marginPercent)];
+}
+
 function detailCells(weekEnding, project, worker) {
   return [
     weekEnding,
@@ -318,6 +431,7 @@ function detailCells(weekEnding, project, worker) {
     plainNumber(worker.payRate),
     plainNumber(worker.billRate),
     ...worker.days.map((day) => plainNumber(day.hours)),
+    ...moneyCells(worker),
   ];
 }
 
@@ -334,12 +448,13 @@ function totalCells(weekEnding, label, row) {
     "",
     "",
     ...row.days.map((day) => plainNumber(day.hours)),
+    ...moneyCells(row),
   ];
 }
 
 export function invoiceCsv(db, query, employee, now = new Date()) {
   const invoice = invoiceWeek(db, query, now);
-  const headers = [...CSV_HEADERS, ...invoice.grand.days.map((day) => day.label)];
+  const headers = [...CSV_HEADERS, ...invoice.grand.days.map((day) => day.label), ...CSV_MONEY_HEADERS];
   const rows = [headers];
   for (const company of invoice.companies) {
     for (const project of company.projects) {
@@ -357,6 +472,10 @@ export function invoiceCsv(db, query, employee, now = new Date()) {
           overtime: project.overtime,
           total: project.total,
           days: project.days,
+          pay: project.pay,
+          billed: project.billed,
+          margin: project.margin,
+          marginPercent: project.marginPercent,
         }),
       );
     }
@@ -369,6 +488,10 @@ export function invoiceCsv(db, query, employee, now = new Date()) {
         overtime: company.overtime,
         total: company.total,
         days: company.days,
+        pay: company.pay,
+        billed: company.billed,
+        margin: company.margin,
+        marginPercent: company.marginPercent,
       }),
     );
   }
@@ -378,6 +501,10 @@ export function invoiceCsv(db, query, employee, now = new Date()) {
       overtime: invoice.grand.overtime,
       total: invoice.grand.total,
       days: invoice.grand.days,
+      pay: invoice.grand.pay,
+      billed: invoice.grand.billed,
+      margin: invoice.grand.margin,
+      marginPercent: invoice.grand.marginPercent,
     }),
   );
   const body = `${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;

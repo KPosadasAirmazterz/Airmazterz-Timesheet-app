@@ -27,6 +27,7 @@ const dashStatus = document.querySelector("#dash-status");
 const panels = {
   out: document.querySelector("#panel-out"),
   mailbox: document.querySelector("#panel-mailbox"),
+  invoice: document.querySelector("#panel-invoice"),
   companies: document.querySelector("#panel-companies"),
   roster: document.querySelector("#panel-roster"),
   activity: document.querySelector("#panel-activity"),
@@ -37,7 +38,7 @@ const panels = {
   records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "mailbox", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
@@ -1816,6 +1817,7 @@ async function showTab(tab) {
   }
   scopeSwitch.hidden =
     tab === "mailbox" ||
+    tab === "invoice" ||
     tab === "activity" ||
     tab === "notes" ||
     tab === "password" ||
