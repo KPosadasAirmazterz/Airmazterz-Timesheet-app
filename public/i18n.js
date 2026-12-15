@@ -245,6 +245,8 @@ const spanish = {
   "No job sites yet.": "Todavía no hay obras.",
   "Company name": "Nombre de la compañía",
   "Contact name": "Nombre del contacto",
+  "Email": "Correo",
+  "Enter a valid email address.": "Escribe un correo válido.",
   "Save changes": "Guardar cambios",
   "Cancel": "Cancelar",
   "Company login": "Acceso de la compañía",
