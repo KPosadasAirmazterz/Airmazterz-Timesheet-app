@@ -111,13 +111,6 @@ export function renderPacket(parent, packet, { onReveal }) {
     null,
     t("ID documents were not collected. Section 2 happens after a hire."),
   ));
-  card.append(el(
-    "p",
-    "placeholder-banner",
-    t("The direct-deposit authorization and the acknowledgements are placeholders ({version}). A lawyer or Patrick still has to supply the final wording.", {
-      version: packet.acknowledgements?.version || "",
-    }),
-  ));
 
   const facts = el("dl", "detail-list");
   const address = [packet.address.line1, packet.address.line2, `${packet.address.city}, ${packet.address.state} ${packet.address.zip}`]
@@ -178,7 +171,6 @@ export function renderPacket(parent, packet, { onReveal }) {
     term("Account type", t(ACCOUNT[packet.directDeposit.accountType] || packet.directDeposit.accountType)),
     term("Direct-deposit authorization accepted", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
     term("At-will acknowledgement", packet.acknowledgements?.atWill ? t("Yes") : t("No")),
-    term("Handbook and policies acknowledgement", packet.acknowledgements?.handbook ? t("Yes") : t("No")),
     term("Information is true acknowledgement", packet.acknowledgements?.truthful ? t("Yes") : t("No")),
   );
   card.append(deposit);

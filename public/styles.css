@@ -726,19 +726,6 @@ a.ghost.packet-link {
   font-weight: 650;
 }
 
-.placeholder-ack {
-  margin-top: 12px;
-}
-
-.placeholder-banner {
-  margin: 12px 0;
-  padding: 10px 12px;
-  border: 2px dashed #8a5a00;
-  border-radius: 12px;
-  background: #fff6e8;
-  font-weight: 700;
-}
-
 .mask-line {
   display: flex;
   flex-wrap: wrap;

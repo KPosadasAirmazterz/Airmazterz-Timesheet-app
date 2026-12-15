@@ -6,32 +6,18 @@
  * IRS Form W-4 (2026) and USCIS Form I-9, Edition 01/20/25 (expires 05/31/2027).
  * Those sentences stay in English.
  *
- * Company clauses are plain placeholders. They are not a lawyer's text.
- * Each one is marked LEGAL REVIEW NEEDED. Spanish for these sentences is out of scope.
+ * The company clauses were approved by Patrick Mireles, per Kevin, on Dec 15, 2026.
+ * Airmazterz has no employee handbook, so there is no handbook clause.
  */
 
-// LEGAL REVIEW NEEDED
 const DIRECT_DEPOSIT_AUTHORIZATION =
   "I authorize Airmazterz LLC to deposit my pay by ACH to the account I give on this form, and to reverse any deposit made in error. This authorization stays in effect until I revoke it in writing.";
 
-// LEGAL REVIEW NEEDED
 const AT_WILL_ACKNOWLEDGEMENT =
   "I understand that my employment with Airmazterz LLC is at will. Either Airmazterz LLC or I can end the employment at any time, with or without cause, and with or without notice.";
 
-// LEGAL REVIEW NEEDED
-const HANDBOOK_ACKNOWLEDGEMENT =
-  "I acknowledge that I received the Airmazterz LLC employee handbook and the policies that go with it.";
-
-// LEGAL REVIEW NEEDED
 const TRUTHFUL_ACKNOWLEDGEMENT =
   "I acknowledge that the information I gave in this new-hire packet is true.";
-
-export const LEGAL_REVIEW = [
-  { id: "direct-deposit-authorization", text: DIRECT_DEPOSIT_AUTHORIZATION },
-  { id: "at-will-employment", text: AT_WILL_ACKNOWLEDGEMENT },
-  { id: "handbook-and-policies", text: HANDBOOK_ACKNOWLEDGEMENT },
-  { id: "information-is-true", text: TRUTHFUL_ACKNOWLEDGEMENT },
-];
 
 export const HIRE_COPY = {
   w4: {
@@ -70,15 +56,12 @@ export const HIRE_COPY = {
       "I am aware that federal law provides for imprisonment and/or fines for false statements, or the use of false documents, in connection with the completion of this form. I attest, under penalty of perjury, that this information, including my selection of the box attesting to my citizenship or immigration status, is true and correct.",
     signatureLine: "Signature of Employee. Form I-9, Section 1.",
   },
-  reviewBanner:
-    "Placeholder. A lawyer or Patrick must replace this wording before a real hire. This is not legal text.",
   deposit: {
     authorization: DIRECT_DEPOSIT_AUTHORIZATION,
     agree: "I agree to the direct-deposit authorization above.",
   },
   ack: {
     atWill: AT_WILL_ACKNOWLEDGEMENT,
-    handbook: HANDBOOK_ACKNOWLEDGEMENT,
     truthful: TRUTHFUL_ACKNOWLEDGEMENT,
   },
 };

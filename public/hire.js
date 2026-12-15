@@ -157,7 +157,6 @@ function validateDeposit() {
 
 function validateSignature() {
   if (!document.querySelector("#ack-at-will").checked) return "Check the at-will acknowledgement.";
-  if (!document.querySelector("#ack-handbook").checked) return "Check the handbook acknowledgement.";
   if (!document.querySelector("#ack-truthful").checked) return "Check the acknowledgement that your information is true.";
   if (!ink) return "Signature is required.";
   return "";
@@ -258,7 +257,6 @@ function payload() {
     },
     acknowledgements: {
       atWill: document.querySelector("#ack-at-will").checked === true,
-      handbook: document.querySelector("#ack-handbook").checked === true,
       truthful: document.querySelector("#ack-truthful").checked === true,
     },
     signaturePng: signaturePng(),

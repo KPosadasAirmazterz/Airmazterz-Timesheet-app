@@ -18,14 +18,15 @@ import { isValidISODate } from "./time.js";
  * before the later of 3 years after the hire date or 1 year after employment
  * ends. Patrick or a lawyer should confirm the period.
  *
- * Company clauses (direct deposit, at-will, handbook, and truthful information)
- * are placeholders. The sentences live in public/hire-content.js.
- * A lawyer or Patrick supplies the real sentences.
+ * Company clauses (direct deposit, at-will, and truthful information) were
+ * approved by Patrick Mireles, per Kevin, on Dec 15, 2026. The sentences live
+ * in public/hire-content.js. Airmazterz has no employee handbook.
  * The signature is a PNG drawn by the worker. signed_at is set on the server.
+ * ack_handbook stays in the table so an older packet that stored it still opens.
  */
 
 export const HIRE_LINK_MS = 7 * 24 * 60 * 60 * 1000;
-export const ACK_VERSION = "placeholder-2";
+export const ACK_VERSION = "2026-12-15";
 export const MAX_SIGNATURE_BYTES = 200 * 1024;
 export const W4_REVISION = "2026";
 export const I9_REVISION = "01/20/25";
@@ -94,7 +95,7 @@ const I9_FIELDS = [
 ];
 
 const DEPOSIT_FIELDS = ["bankName", "routingNumber", "accountNumber", "accountType", "acknowledged"];
-const ACK_FIELDS = ["atWill", "handbook", "truthful"];
+const ACK_FIELDS = ["atWill", "truthful"];
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const EMERGENCY_FIELDS = ["name", "relationship", "phone"];
 
@@ -501,7 +502,6 @@ export function readPacket(packet, application, now = new Date()) {
   const acknowledgements = plainObject(body.acknowledgements, "Acknowledgements");
   assertFields(acknowledgements, ACK_FIELDS);
   if (acknowledgements.atWill !== true) fail(400, "Check the at-will acknowledgement.");
-  if (acknowledgements.handbook !== true) fail(400, "Check the handbook acknowledgement.");
   if (acknowledgements.truthful !== true) fail(400, "Check the acknowledgement that your information is true.");
   const signaturePng = readSignaturePng(body.signaturePng);
   const emergency = plainObject(body.emergency, "Emergency contact");
@@ -532,7 +532,6 @@ export function readPacket(packet, application, now = new Date()) {
     accountNumber,
     accountType: deposit.accountType,
     atWill: true,
-    handbook: true,
     truthful: true,
     emergencyName,
     emergencyRelationship,
@@ -625,7 +624,7 @@ export function insertPacket(db, applicationId, packet) {
     1,
     1,
     1,
-    1,
+    0,
     1,
     ACK_VERSION,
     packet.emergencyName,
@@ -735,7 +734,6 @@ function maskedPacket(row) {
       version: row.ack_version,
       depositAuthorization: row.deposit_ack === 1,
       atWill: row.ack_at_will === 1,
-      handbook: row.ack_handbook === 1,
       truthful: row.ack_truthful === 1,
     },
     emergency: {

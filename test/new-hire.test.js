@@ -10,7 +10,7 @@ import { createEmployee } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { openDatabase } from "../server/db.js";
 import { decryptString, encryptString, maskSsn, maskTail, routingChecksumOk } from "../server/field-crypto.js";
-import { HIRE_COPY, LEGAL_REVIEW } from "../public/hire-content.js";
+import { HIRE_COPY } from "../public/hire-content.js";
 import { hasSpanish } from "../public/packet-i18n.js";
 
 const KEY = process.env.FIELD_ENCRYPTION_KEY;
@@ -87,7 +87,7 @@ function packet(overrides = {}) {
       acknowledged: true,
     },
     emergency: { name: "Pat Example", relationship: "Sibling", phone: "214-555-0198" },
-    acknowledgements: { atWill: true, handbook: true, truthful: true },
+    acknowledgements: { atWill: true, truthful: true },
     signaturePng: SIGNATURE_PNG,
     ...overrides,
   };
@@ -333,7 +333,8 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(decryptString(row.ssn_ciphertext), "123456789");
     assert.equal(decryptString(row.account_ciphertext), "9876543210");
     assert.equal(decryptString(row.routing_ciphertext), "111000025");
-    assert.equal(row.ack_version, "placeholder-2");
+    assert.equal(row.ack_version, "2026-12-15");
+    assert.equal(row.ack_handbook, 0);
     assert.equal(decryptString(row.signature_png_ciphertext), SIGNATURE_PNG);
     assert.equal(raw.includes(Buffer.from("data:image/png;base64,")), false);
     assert.equal(row.w4_revision, "2026");
@@ -366,10 +367,10 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(JSON.stringify(viewed.data).includes("9876543210"), false);
     assert.equal(viewed.data.section2Collected, false);
     assert.equal(viewed.data.texasStateWithholding, false);
-    assert.equal(viewed.data.acknowledgements.version, "placeholder-2");
+    assert.equal(viewed.data.acknowledgements.version, "2026-12-15");
     assert.equal(viewed.data.signaturePng, SIGNATURE_PNG);
     assert.equal(viewed.data.acknowledgements.atWill, true);
-    assert.equal(viewed.data.acknowledgements.handbook, true);
+    assert.equal(viewed.data.acknowledgements.handbook, undefined);
     assert.equal(viewed.data.acknowledgements.truthful, true);
     assert.match(viewed.data.signedAt, /^\d{4}-\d{2}-\d{2}T/);
 
@@ -466,7 +467,7 @@ test("apply and admin packet screens have Spanish for every visible string", () 
   const missing = [...keys].filter((key) => !hasSpanish(key));
   assert.deepEqual(missing, []);
   const source = fs.readFileSync(new URL("../public/packet-i18n.js", import.meta.url), "utf8");
-  assert.match(source, /TEXTO PROVISIONAL/);
+  assert.doesNotMatch(source, /PLACEHOLDER:|TEXTO PROVISIONAL/);
 });
 
 test("a direct-deposit step 3 total uses the 2026 Form W-4 amounts", async () => {
@@ -529,7 +530,6 @@ test("new-hire form wording renders from the content file", async () => {
       HIRE_COPY.i9.sectionHelp,
       HIRE_COPY.deposit.authorization,
       HIRE_COPY.ack.atWill,
-      HIRE_COPY.ack.handbook,
       HIRE_COPY.ack.truthful,
     ]) {
       assert.equal(page.text.includes(sentence), true, sentence.slice(0, 48));
@@ -539,12 +539,9 @@ test("new-hire form wording renders from the content file", async () => {
     assert.match(page.text, /Employee's signature \(This form is not valid unless you sign it\.\)/);
     assert.match(page.text, /id="signature-pad"/);
     assert.equal(page.text.includes('id="signature"'), false);
+    assert.doesNotMatch(page.text, /Placeholder\.|PLACEHOLDER:|LEGAL REVIEW NEEDED|employee handbook/i);
     const source = fs.readFileSync(new URL("../public/hire-content.js", import.meta.url), "utf8");
-    assert.equal(source.includes("LEGAL REVIEW NEEDED"), true);
-    for (const item of LEGAL_REVIEW) {
-      assert.equal(source.includes(item.text), true, item.id);
-      assert.equal(page.text.includes(item.text), true, item.id);
-    }
+    assert.doesNotMatch(source, /LEGAL REVIEW NEEDED|PLACEHOLDER:/);
   } finally {
     await harness.close();
   }
@@ -645,7 +642,7 @@ test("a valid signature is stored with the server time and an admin can view it"
     assert.equal(row.signed_at, hired.data.signedAt);
     assert.equal(decryptString(row.signature_png_ciphertext), SIGNATURE_PNG);
     assert.equal(row.ack_at_will, 1);
-    assert.equal(row.ack_handbook, 1);
+    assert.equal(row.ack_handbook, 0);
     assert.equal(row.ack_truthful, 1);
     const files = [harness.dbPath, `${harness.dbPath}-wal`, `${harness.dbPath}-shm`].filter((file) => fs.existsSync(file));
     const disk = Buffer.concat(files.map((file) => fs.readFileSync(file)));
@@ -661,6 +658,38 @@ test("a valid signature is stored with the server time and an admin can view it"
     assert.equal(viewed.data.signedAt, row.signed_at);
     assert.match(viewed.data.signedCentral, /CT$/);
     assert.equal(viewed.data.acknowledgements.atWill, true);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an older packet that stored a handbook acknowledgement still opens", async () => {
+  const harness = await start();
+  try {
+    const submitted = await request(harness.base, "/api/apply", { method: "POST", ip: "203.0.113.84", body: application() });
+    assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+    await createEmployee(harness.db, { username: "old.admin", name: "Old Admin", pin: "correct-horse", role: "admin" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.85",
+      body: { username: "old.admin", pin: "correct-horse" },
+    });
+    const sent = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
+      method: "POST",
+      token: login.data.token,
+      body: {},
+    });
+    const hired = await request(harness.base, `/api/hire/${hireToken(sent.data.url)}`, { method: "POST", body: packet() });
+    assert.equal(hired.response.status, 201, hired.data?.error || hired.text);
+    harness.db.prepare("UPDATE new_hire_packets SET ack_handbook = 1, ack_version = 'placeholder-2'").run();
+    const viewed = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet`, { token: login.data.token });
+    assert.equal(viewed.response.status, 200, viewed.data?.error || viewed.text);
+    assert.equal(viewed.data.acknowledgements.handbook, undefined);
+    assert.equal(viewed.data.acknowledgements.atWill, true);
+    assert.equal(viewed.data.acknowledgements.truthful, true);
+    assert.equal(viewed.data.signaturePng, SIGNATURE_PNG);
+    assert.equal(JSON.stringify(viewed.data).toLowerCase().includes("handbook"), false);
+    assert.equal(harness.db.prepare("SELECT ack_handbook FROM new_hire_packets").get().ack_handbook, 1);
   } finally {
     await harness.close();
   }
