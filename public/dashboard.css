@@ -80,6 +80,21 @@ body {
   background: var(--bg);
 }
 
+/* A sticky multi-row tab bar covers about half a phone screen, which pushes
+   Add worker / Add foreman past the bottom of the visible page. Let it scroll
+   away on narrow screens so those buttons stay with their fields. */
+@media (max-width: 799px) {
+  .dash-toolbar {
+    position: static;
+  }
+
+  /* Grid gap already separates the fields. Dropping the extra label margin
+     keeps Add worker on screen with the fields on a phone. */
+  #create-worker > label {
+    margin: 0;
+  }
+}
+
 .dash-tabs,
 .dash-scope {
   display: grid;
