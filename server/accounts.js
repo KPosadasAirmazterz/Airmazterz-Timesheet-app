@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { recordAdminAudit } from "./audit.js";
+import { noteLegacyAssignment } from "./crew.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { isValidISODate } from "./time.js";
 
@@ -265,6 +266,7 @@ export function setWorkerAssignment(db, workerId, { projectId, foreman, inHouseF
     db.prepare(
       "UPDATE employees SET assigned_project_id = ?, assigned_foreman = ?, in_house_foreman = ? WHERE id = ?",
     ).run(nextProject?.id ?? null, nextForeman, nextInHouse ? 1 : 0, employee.id);
+    if (nextProject) noteLegacyAssignment(db, employee.id, nextProject.id);
     recordAdminAudit(db, {
       actor: actor || "cli",
       action: "employee.assign",

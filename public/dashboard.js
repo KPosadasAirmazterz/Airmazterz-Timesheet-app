@@ -57,6 +57,7 @@ const state = {
   pendingDelete: null,
   bound: false,
   passkeyReady: false,
+  openCrewId: null,
 };
 
 function armConfirm(button, message, nextFlag, id) {
@@ -759,8 +760,191 @@ function renderProposals(company) {
   return block;
 }
 
+const crewModels = new WeakMap();
+
+function workerCountLabel(count) {
+  if (count === 1) return t("1 worker");
+  return t("{count} workers", { count });
+}
+
+function prefillRate(worker, projectId) {
+  const site = (worker.sites || []).find((item) => item.projectId === projectId);
+  if (site && site.usesDefault === false && site.hourlyRate != null) {
+    return { amount: String(site.hourlyRate), unit: site.unit || "per hour" };
+  }
+  return { amount: worker.hourlyRate == null ? "" : String(worker.hourlyRate), unit: "per hour" };
+}
+
+function paintAssignSites(panel) {
+  const model = crewModels.get(panel);
+  const box = panel.querySelector(".crew-assign-sites");
+  if (!model || !box) return;
+  const selected = [...panel.querySelectorAll(".crew-worker:checked")].map((input) =>
+    model.roster.find((worker) => worker.id === input.value),
+  ).filter(Boolean);
+  box.replaceChildren();
+  if (!selected.length) {
+    box.append(el("p", "hint", t("Select workers, then choose a job site.")));
+    return;
+  }
+  if (!model.sites.length) {
+    box.append(el("p", "hint", t("No job sites yet.")));
+    return;
+  }
+  for (const worker of selected) {
+    const block = el("div", "crew-worker-assign");
+    block.dataset.workerId = worker.id;
+    block.append(el("h4", null, worker.name));
+    for (const site of model.sites) {
+      const siteBlock = el("div", "crew-site-block");
+      const label = el("label", "crew-check");
+      const boxInput = document.createElement("input");
+      boxInput.type = "checkbox";
+      boxInput.className = "crew-site";
+      boxInput.dataset.projectId = site.id;
+      const prefill = prefillRate(worker, site.id);
+      label.append(boxInput, document.createTextNode(` ${site.label}`));
+      const rates = el("div", "dash-pair crew-rate-row");
+      rates.hidden = true;
+      const amount = document.createElement("input");
+      amount.className = "crew-rate-amount";
+      amount.type = "number";
+      amount.inputMode = "decimal";
+      amount.min = "0.01";
+      amount.max = "500";
+      amount.step = "0.01";
+      amount.autocomplete = "off";
+      amount.value = prefill.amount;
+      const unit = document.createElement("input");
+      unit.className = "crew-rate-unit";
+      unit.type = "text";
+      unit.maxLength = 40;
+      unit.autocomplete = "off";
+      unit.value = prefill.unit;
+      rates.append(field(t("Pay rate"), amount), field(t("Unit"), unit));
+      boxInput.addEventListener("change", () => {
+        rates.hidden = !boxInput.checked;
+      });
+      siteBlock.append(label, rates);
+      block.append(siteBlock);
+    }
+    box.append(block);
+  }
+}
+
+function assignmentRows(people, companyId, labelOf) {
+  const list = el("div");
+  for (const person of people) {
+    const row = el("div", "crew-assignment");
+    row.append(el("p", null, `${labelOf(person)} · ${person.rateText}`));
+    const remove = el("button", "ghost", t("Remove"));
+    remove.type = "button";
+    remove.dataset.removeCrew = companyId;
+    remove.dataset.workerId = person.workerId;
+    remove.dataset.projectId = person.projectId;
+    remove.dataset.workerName = person.workerName;
+    row.append(remove);
+    list.append(row);
+  }
+  return list;
+}
+
+function renderCrewEntry(company, payload) {
+  const wrap = el("div", "crew-entry");
+  const openRow = el("div", "dash-pair crew-open-row");
+  const count = el("p", "detail crew-count", workerCountLabel(company.workerCount || 0));
+  count.dataset.crewCount = String(company.workerCount || 0);
+  const open = company.id === state.openCrewId;
+  const button = el("button", "primary-dark", open ? t("Hide crew") : t("Crew"));
+  button.type = "button";
+  button.dataset.openCrew = company.id;
+  button.setAttribute("aria-expanded", open ? "true" : "false");
+  openRow.append(count, button);
+
+  const panel = el("div", "crew-panel site");
+  panel.hidden = !open;
+  panel.dataset.crewPanel = company.id;
+  panel.append(el("h3", null, t("Crew")));
+  panel.append(el("h4", null, t("Current assignments")));
+  const crew = company.crew || { sites: [], bySite: [], byWorker: [] };
+  if (!crew.bySite.length) {
+    panel.append(el("p", "hint", t("No one is assigned yet.")));
+  } else {
+    panel.append(el("h4", null, t("By job site")));
+    for (const site of crew.bySite) {
+      const block = el("div", "crew-site-list");
+      block.append(el("h4", null, site.label));
+      block.append(
+        assignmentRows(
+          site.workers.map((worker) => ({
+            ...worker,
+            workerId: worker.id,
+            projectId: site.projectId,
+            workerName: worker.name,
+          })),
+          company.id,
+          (person) => person.name,
+        ),
+      );
+      panel.append(block);
+    }
+    panel.append(el("h4", null, t("By worker")));
+    for (const worker of crew.byWorker) {
+      const block = el("div", "crew-worker-list");
+      block.append(el("h4", null, worker.name));
+      block.append(
+        assignmentRows(
+          worker.sites.map((site) => ({
+            ...site,
+            workerId: worker.id,
+            workerName: worker.name,
+          })),
+          company.id,
+          (person) => person.label,
+        ),
+      );
+      panel.append(block);
+    }
+  }
+
+  panel.append(el("h4", null, t("Add workers")));
+  const search = document.createElement("input");
+  search.className = "crew-search";
+  search.type = "search";
+  search.maxLength = 80;
+  search.autocomplete = "off";
+  search.placeholder = t("Search workers");
+  search.setAttribute("aria-label", t("Search workers"));
+  panel.append(search);
+  const roster = payload.crewRoster || [];
+  if (!roster.length) panel.append(el("p", "hint", t("No workers yet.")));
+  const options = el("div", "crew-options");
+  for (const worker of roster) {
+    const option = el("label", "crew-check crew-worker-option");
+    option.dataset.workerName = `${worker.name} ${worker.username}`;
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "crew-worker";
+    box.value = worker.id;
+    const text = worker.available ? `${worker.name} · ${t("Available")}` : worker.name;
+    option.append(box, document.createTextNode(` ${text}`));
+    options.append(option);
+  }
+  panel.append(options);
+  const sitesBox = el("div", "crew-assign-sites");
+  panel.append(sitesBox);
+  const assign = el("button", "primary-dark crew-assign", t("Assign"));
+  assign.type = "button";
+  assign.dataset.assignCrew = company.id;
+  panel.append(assign);
+  crewModels.set(panel, { sites: crew.sites || [], roster });
+  wrap.append(openRow, panel);
+  queueMicrotask(() => paintAssignSites(panel));
+  return wrap;
+}
+
 function renderCompanyCard(company, payload) {
-  const card = el("article", "card company-card");
+  const card = el("article", company.id === state.openCrewId ? "card company-card span-2" : "card company-card");
   card.dataset.companyId = company.id;
   card.dataset.companyName = company.name;
 
@@ -768,6 +952,7 @@ function renderCompanyCard(company, payload) {
   view.append(el("h2", null, company.name));
   const badge = el("p", company.active ? "badge" : "badge off", company.active ? t("Active") : t("Inactive"));
   view.append(badge);
+  view.append(renderCrewEntry(company, payload));
   view.append(detailLine(t("Contact"), company.contactName));
   view.append(detailLine(t("Phone"), company.phone));
   view.append(detailLine(t("Email"), company.email));
@@ -1244,6 +1429,14 @@ const RETURN_LABELS = {
 
 function assignmentCell(worker) {
   const cell = document.createElement("td");
+  if (worker.sites?.length) {
+    for (const site of worker.sites) cell.append(el("div", null, site.label));
+    return cell;
+  }
+  if (worker.available) {
+    cell.textContent = t("Available");
+    return cell;
+  }
   cell.textContent = worker.companyName || "—";
   if (worker.siteLabel) cell.append(el("div", "hint", worker.siteLabel));
   return cell;
@@ -1382,7 +1575,16 @@ function renderProfile(worker) {
   card.dataset.workerName = worker.name;
   card.append(el("h2", null, worker.name));
   card.append(detailLine("Company", worker.companyName || "—"));
-  card.append(detailLine(t("Job site"), worker.siteLabel || "—"));
+  if (worker.sites?.length) {
+    card.append(el("h3", null, t("Assigned job sites")));
+    for (const site of worker.sites) {
+      const line = el("p", null, `${site.label} · ${site.rateText}`);
+      line.dataset.projectId = site.projectId;
+      card.append(line);
+    }
+  } else {
+    card.append(detailLine(t("Job site"), worker.available ? t("Available") : worker.siteLabel || "—"));
+  }
   if (worker.hasPacket) {
     const packetLink = el("a", "ghost packet-link", t("New-hire packet"));
     packetLink.href = `/admin/workers/${encodeURIComponent(worker.id)}`;
@@ -1730,10 +1932,21 @@ async function loadOut() {
 }
 
 async function loadCompanies() {
-  const [payload, assignments] = await Promise.all([
+  const [payload, assignments, roster] = await Promise.all([
     api(`/api/admin/companies?scope=${state.scope}`),
     api("/api/admin/assignments"),
+    api("/api/admin/roster"),
   ]);
+  payload.crewRoster = (roster.workers || [])
+    .filter((worker) => worker.active)
+    .map((worker) => ({
+      id: worker.id,
+      name: worker.name,
+      username: worker.username,
+      hourlyRate: worker.hourlyRate,
+      available: worker.available,
+      sites: worker.sites || [],
+    }));
   renderCompanies(payload, assignments);
 }
 
@@ -2563,9 +2776,86 @@ function bind() {
     button.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
+  panels.companies.addEventListener("input", (event) => {
+    if (!event.target.classList.contains("crew-search")) return;
+    const query = event.target.value.trim().toLowerCase();
+    const panel = event.target.closest(".crew-panel");
+    for (const row of panel.querySelectorAll(".crew-worker-option")) {
+      const name = (row.dataset.workerName || "").toLowerCase();
+      row.hidden = Boolean(query) && !name.includes(query);
+    }
+  });
+
+  panels.companies.addEventListener("change", (event) => {
+    if (!event.target.classList.contains("crew-worker")) return;
+    const panel = event.target.closest(".crew-panel");
+    paintAssignSites(panel);
+  });
+
   panels.companies.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.openCrew) {
+      const card = button.closest(".company-card");
+      const panel = card.querySelector(".crew-panel");
+      const showing = panel.hidden;
+      panel.hidden = !showing;
+      button.setAttribute("aria-expanded", showing ? "true" : "false");
+      button.textContent = showing ? t("Hide crew") : t("Crew");
+      card.classList.toggle("span-2", showing);
+      state.openCrewId = showing ? button.dataset.openCrew : null;
+      if (showing) panel.querySelector(".crew-search")?.focus();
+      return;
+    }
+    if (button.dataset.assignCrew) {
+      const panel = button.closest(".crew-panel");
+      const companyId = button.dataset.assignCrew;
+      const blocks = [...panel.querySelectorAll(".crew-worker-assign")];
+      if (!blocks.length) {
+        setError(t("Choose a worker."));
+        return;
+      }
+      const assignments = [];
+      for (const block of blocks) {
+        const chosen = [...block.querySelectorAll(".crew-site:checked")];
+        if (!chosen.length) {
+          setError(t("Choose a job site."));
+          return;
+        }
+        for (const site of chosen) {
+          const siteBlock = site.closest(".crew-site-block");
+          const amount = siteBlock.querySelector(".crew-rate-amount").value.trim();
+          const unit = siteBlock.querySelector(".crew-rate-unit").value.trim();
+          assignments.push({
+            workerId: block.dataset.workerId,
+            projectId: site.dataset.projectId,
+            hourlyRate: amount === "" ? null : Number(amount),
+            unit: unit || "per hour",
+          });
+        }
+      }
+      guard(async () => {
+        await api(`/api/admin/companies/${companyId}/crew`, { method: "POST", body: { assignments } });
+        state.openCrewId = companyId;
+        await loadCompanies();
+        setStatus(t("Assigned the workers."));
+      });
+      return;
+    }
+    if (button.dataset.removeCrew) {
+      const companyId = button.dataset.removeCrew;
+      const name = button.dataset.workerName || "";
+      guard(async () => {
+        await api(`/api/admin/companies/${companyId}/crew/remove`, {
+          method: "POST",
+          body: { workerId: button.dataset.workerId, projectId: button.dataset.projectId },
+        });
+        state.openCrewId = companyId;
+        await loadCompanies();
+        setStatus(t("Removed {name}.", { name }));
+      });
+      return;
+    }
     if (button.dataset.deactivateSite) {
       armConfirm(
         button,

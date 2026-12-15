@@ -622,6 +622,73 @@ p.below-target .target-flag {
   text-transform: none;
 }
 
+.crew-open-row {
+  align-items: center;
+}
+
+.crew-count {
+  margin: 0;
+  font-weight: 750;
+}
+
+.crew-panel {
+  margin-top: 12px;
+}
+
+.crew-panel h3,
+.crew-panel h4 {
+  margin-bottom: 6px;
+}
+
+.crew-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0;
+  font-weight: 650;
+}
+
+.crew-check input {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin-top: 2px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.crew-assignment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.crew-assignment p {
+  margin: 0;
+  flex: 1 1 12rem;
+}
+
+.crew-assign,
+.crew-panel .crew-assignment button,
+.crew-open-row button {
+  width: 100%;
+}
+
+.crew-site-block {
+  margin: 0 0 12px;
+}
+
+@media (min-width: 800px) {
+  .crew-assign,
+  .crew-panel .crew-assignment button,
+  .crew-open-row button {
+    width: auto;
+  }
+}
+
 .invoice-margin tr.money-note td {
   text-align: left;
   color: var(--muted);

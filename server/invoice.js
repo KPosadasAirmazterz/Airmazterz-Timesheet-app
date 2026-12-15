@@ -1,4 +1,5 @@
 import { adminActor, recordAdminAudit } from "./audit.js";
+import { loadPayRates, resolvePayRate } from "./crew.js";
 import { round2, emptyDays, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
 import { addDays, isSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
@@ -226,21 +227,6 @@ function punchesInWeek(db, weekEnding) {
     .all(rangeStart, rangeEnd);
 }
 
-function currentPayRates(db, day) {
-  const rows = db
-    .prepare(
-      `SELECT employee_id, hourly_rate FROM pay_rates
-       WHERE effective_date <= ?
-       ORDER BY employee_id, effective_date DESC, created_at DESC`,
-    )
-    .all(day);
-  const rates = new Map();
-  for (const row of rows) {
-    if (!rates.has(row.employee_id)) rates.set(row.employee_id, row.hourly_rate);
-  }
-  return rates;
-}
-
 function compareText(left, right) {
   return String(left || "").localeCompare(String(right || ""), "en", { sensitivity: "base" });
 }
@@ -263,7 +249,7 @@ function workerLines(punches, weekEnding, companyId, payRates) {
       // still starts after 40 hours across every project.
       const summary = summarizePunches(employeePunches, weekEnding, project.project_id);
       if (summary.total <= 0) continue;
-      const payRate = payRates.has(employeeId) ? payRates.get(employeeId) : null;
+      const payRate = resolvePayRate(payRates, employeeId, project.project_id);
       const paid = payRate == null ? null : payLine(summary.regular, summary.overtime, payRate);
       const billRate = effectiveBillRate(project);
       const priced = billRate == null ? null : priceLine(summary.regular, summary.overtime, billRate);
@@ -378,7 +364,8 @@ export function invoiceWeek(db, query = {}, now = new Date()) {
   }
   const weekStart = weekStartMonday(weekEnding);
   // Rate in effect on the week-ending Sunday, so a mid-week raise applies to that week.
-  const payRates = currentPayRates(db, weekEnding);
+  // A project rate overrides the worker's default for hours on that site only.
+  const payRates = loadPayRates(db, weekEnding);
   const lines = workerLines(punchesInWeek(db, weekEnding), weekEnding, companyId, payRates);
   const { companies, grand } = rollUp(lines, weekStart, companyId, db);
   const companyChoices = db

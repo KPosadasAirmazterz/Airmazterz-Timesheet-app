@@ -1,5 +1,6 @@
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
 import { assertHourlyRate, createEmployee, deactivateEmployee, reactivateEmployee } from "./accounts.js";
+import { sitesByEmployee } from "./crew.js";
 import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
@@ -160,7 +161,7 @@ function workerQuery(db) {
     .all(today);
 }
 
-function mapWorker(row, counts) {
+function mapWorker(row, counts, sites) {
   const siteLabel = row.site_name
     ? mailboxJobLabel({
         name: row.site_name,
@@ -169,6 +170,7 @@ function mapWorker(row, counts) {
         companyCity: row.site_city || "",
       })
     : null;
+  const assigned = sites || [];
   return {
     id: row.id,
     name: row.name,
@@ -177,6 +179,8 @@ function mapWorker(row, counts) {
     companyName: row.company_name ?? null,
     projectId: row.assigned_project_id ?? null,
     siteLabel,
+    sites: assigned,
+    available: assigned.length === 0,
     hasPacket: row.has_packet === 1,
     hourlyRate: row.hourly_rate ?? null,
     active: row.active === 1,
@@ -204,6 +208,7 @@ function notesFor(db, employeeId) {
 
 export function rosterPage(db) {
   const counts = jobCounts(db);
+  const sites = sitesByEmployee(db);
   const companies = db
     .prepare("SELECT id, name, active FROM companies ORDER BY name COLLATE NOCASE")
     .all()
@@ -213,7 +218,7 @@ export function rosterPage(db) {
       active: company.active === 1,
     }));
   return {
-    workers: workerQuery(db).map((row) => mapWorker(row, counts)),
+    workers: workerQuery(db).map((row) => mapWorker(row, counts, sites.get(row.id) || [])),
     companies,
   };
 }
@@ -222,8 +227,9 @@ export function workerProfile(db, employeeId) {
   const row = workerQuery(db).find((worker) => worker.id === employeeId);
   if (!row) fail(404, "Worker not found.");
   const jobs = listedJobs(collectJobs(db), row.id);
+  const sites = sitesByEmployee(db).get(row.id) || [];
   return {
-    ...mapWorker(row, new Map([[row.id, jobs.length]])),
+    ...mapWorker(row, new Map([[row.id, jobs.length]]), sites),
     jobs,
     notes: notesFor(db, row.id),
     documents: listWorkerDocuments(db, row.id),

@@ -1,5 +1,6 @@
 import { deleteProject, setWorkerAssignment } from "./accounts.js";
 import { setPayRate } from "./agent.js";
+import { attachCompanyCrew } from "./crew.js";
 import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
@@ -335,6 +336,8 @@ export function companiesPage(db, { scope, viewerId }) {
     .filter((project) => !project.company_id)
     .filter((project) => !mine || project.owner_id === viewerId)
     .map((project) => siteOf(project, null));
+
+  attachCompanyCrew(db, companies);
 
   return {
     scope,

@@ -42,6 +42,7 @@ import {
   deactivateJobSite,
   workerNotes,
 } from "./dashboard.js";
+import { assignCrewFromBody, removeCrewFromBody } from "./crew.js";
 import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
 import {
   addWorkerNote,
@@ -577,6 +578,22 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/companies/:id/foremen/:foremanId/pin/reveal", requireAdminButton, (req, res, next) => {
     try {
       res.json(revealForemanPin(db, req.employee, req.params.id, req.params.foremanId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/crew", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(assignCrewFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/crew/remove", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(removeCrewFromBody(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }

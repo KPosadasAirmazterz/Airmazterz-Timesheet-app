@@ -571,6 +571,60 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS pin_notices_created ON pin_notices (created_at);
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS worker_site_assignments (
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (employee_id, project_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS worker_site_assignments_project ON worker_site_assignments (project_id);
+
+    CREATE TABLE IF NOT EXISTS worker_site_removals (
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      removed_at TEXT NOT NULL,
+      PRIMARY KEY (employee_id, project_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS project_pay_rates (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      hourly_rate REAL,
+      unit_label TEXT NOT NULL DEFAULT 'per hour',
+      effective_date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS project_pay_rates_lookup
+      ON project_pay_rates (employee_id, project_id, effective_date, created_at);
+  `);
+  syncLegacySiteAssignments(db);
+}
+
+/**
+ * Copies each worker's single assigned job site into the crew table once.
+ * A later Remove is remembered, so the old column is not copied back.
+ * The employee columns themselves are left as they are.
+ */
+export function syncLegacySiteAssignments(db) {
+  db.prepare(
+    `INSERT INTO worker_site_assignments (employee_id, project_id, created_at)
+     SELECT e.id, e.assigned_project_id, e.created_at
+     FROM employees e
+     JOIN projects p ON p.id = e.assigned_project_id
+     WHERE e.role = 'employee'
+       AND NOT EXISTS (
+         SELECT 1 FROM worker_site_assignments a
+         WHERE a.employee_id = e.id AND a.project_id = e.assigned_project_id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM worker_site_removals r
+         WHERE r.employee_id = e.id AND r.project_id = e.assigned_project_id
+       )`,
+  ).run();
 }
 
 function relaxPacketPayMethod(db) {
