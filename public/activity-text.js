@@ -2,6 +2,8 @@ import { t } from "./i18n.js";
 
 const ACTION_LABELS = {
   "proposal.upload": "Uploaded proposal",
+  "proposal.add": "Added proposal",
+  "proposal.remove": "Removed proposal",
   "company.create": "Created company",
   "company.update": "Edited company",
   "company.attachment": "Uploaded file",

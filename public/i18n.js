@@ -317,7 +317,21 @@ const spanish = {
   "The proposal could not be read.": "No se pudo leer la propuesta.",
   "Download proposal": "Descargar propuesta",
   "Proposal": "Propuesta",
+  "Proposals": "Propuestas",
+  "No proposals yet.": "Todavía no hay propuestas.",
+  "Open proposal": "Abrir propuesta",
+  "Remove {filename}?": "¿Quitar {filename}?",
+  "Removed proposal {filename}.": "Se quitó la propuesta {filename}.",
+  "Opened {filename}.": "Se abrió {filename}.",
+  "Downloaded {filename}.": "Se descargó {filename}.",
+  "No text found in this proposal. Nothing was changed.":
+    "No hay texto en esta propuesta. No se cambió nada.",
+  "No company fields were found in this proposal. Nothing was changed.":
+    "No se encontraron datos de la compañía en esta propuesta. No se cambió nada.",
+  "That proposal was not found.": "No se encontró esa propuesta.",
   "That company has no proposal.": "Esa compañía no tiene propuesta.",
+  "Added proposal": "Agregó una propuesta",
+  "Removed proposal": "Quitó una propuesta",
   "Bill rate must be greater than 0 and at most 10000.":
     "La tarifa de cobro debe ser mayor que 0 y de 10000 como máximo.",
   "Enter a trade or position and a bill rate, or remove the row.":

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { cleanName, normalizeUsername } from "./accounts.js";
-import { recordAdminAudit } from "./audit.js";
+import { centralStamp, recordAdminAudit } from "./audit.js";
 import { billRatesText, inspectProposal, safeFilename } from "./proposal.js";
 
 function fail(status, message) {
@@ -72,7 +72,14 @@ function loadBillRates(db, companyId) {
 }
 
 function proposalFilename(db, companyId) {
-  const row = db.prepare("SELECT filename FROM company_proposals WHERE company_id = ?").get(companyId);
+  const row = db
+    .prepare(
+      `SELECT filename FROM company_proposal_files
+       WHERE company_id = ?
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1`,
+    )
+    .get(companyId);
   return row?.filename || "";
 }
 
@@ -132,6 +139,36 @@ function storedProposal(proposal) {
     filename: safeFilename(proposal.filename, inspected.kind === "pdf" ? "proposal.pdf" : "proposal.docx"),
     contentType: inspected.contentType,
     buffer: proposal.buffer,
+  };
+}
+
+function insertProposalFile(db, companyId, proposal, actor, now = new Date()) {
+  const id = crypto.randomUUID();
+  const who = actorOf(actor);
+  const createdAt = now.toISOString();
+  db.prepare(
+    `INSERT INTO company_proposal_files (
+       id, company_id, filename, content_type, size_bytes, body, uploaded_by, created_at, central_time
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    companyId,
+    proposal.filename,
+    proposal.contentType,
+    proposal.buffer.length,
+    proposal.buffer,
+    who,
+    createdAt,
+    centralStamp(now),
+  );
+  return {
+    id,
+    filename: proposal.filename,
+    contentType: proposal.contentType,
+    sizeBytes: proposal.buffer.length,
+    uploadedBy: who,
+    createdAt,
+    centralTime: centralStamp(now),
   };
 }
 
@@ -196,7 +233,8 @@ export function createCompany(db, input, actor) {
   const clash = db.prepare("SELECT id FROM companies WHERE name = ?").get(name);
   if (clash) fail(400, `Company "${name}" already exists.`);
   const id = crypto.randomUUID();
-  const now = new Date().toISOString();
+  const nowDate = new Date();
+  const now = nowDate.toISOString();
   const after = {
     id,
     name,
@@ -218,12 +256,7 @@ export function createCompany(db, input, actor) {
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(id, name, contactName, phone, email, city, address, active ? 1 : 0, owner.id, overtimeTerms, now, now);
     replaceBillRates(db, id, billRates);
-    if (proposal) {
-      db.prepare(
-        `INSERT INTO company_proposals (company_id, filename, content_type, size_bytes, body, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(id, proposal.filename, proposal.contentType, proposal.buffer.length, proposal.buffer, now);
-    }
+    if (proposal) insertProposalFile(db, id, proposal, actor, nowDate);
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "company.create",
@@ -368,13 +401,74 @@ export function setProjectOwner(db, projectId, ownerId, actor) {
   return after;
 }
 
-export function getCompanyProposal(db, id) {
-  const company = getCompany(db, id);
+export function addCompanyProposal(db, companyId, input, actor) {
+  const company = getCompany(db, companyId);
   if (!company) fail(404, "Company not found.");
+  const proposal = storedProposal(input);
+  if (!proposal) fail(400, "Choose a PDF or Word file (.docx).");
+  const now = new Date();
+  let saved;
+  db.transaction(() => {
+    saved = insertProposalFile(db, company.id, proposal, actor, now);
+    recordAdminAudit(db, {
+      actor: actorOf(actor),
+      action: "proposal.add",
+      targetType: "company",
+      targetId: company.id,
+      before: null,
+      after: {
+        name: company.name,
+        filename: saved.filename,
+        sizeBytes: saved.sizeBytes,
+        uploadedBy: saved.uploadedBy,
+      },
+      now,
+    });
+  })();
+  return saved;
+}
+
+export function removeCompanyProposal(db, companyId, proposalId, actor) {
+  const company = getCompany(db, companyId);
+  if (!company) fail(404, "Company not found.");
+  if (typeof proposalId !== "string" || !proposalId) fail(404, "That proposal was not found.");
   const row = db
-    .prepare("SELECT filename, content_type, body FROM company_proposals WHERE company_id = ?")
-    .get(company.id);
-  if (!row) fail(404, "That company has no proposal.");
+    .prepare(
+      `SELECT id, filename FROM company_proposal_files WHERE id = ? AND company_id = ?`,
+    )
+    .get(proposalId, company.id);
+  if (!row) fail(404, "That proposal was not found.");
+  const now = new Date();
+  db.transaction(() => {
+    const changed = db
+      .prepare("DELETE FROM company_proposal_files WHERE id = ? AND company_id = ?")
+      .run(row.id, company.id);
+    if (changed.changes !== 1) fail(404, "That proposal was not found.");
+    recordAdminAudit(db, {
+      actor: actorOf(actor),
+      action: "proposal.remove",
+      targetType: "company",
+      targetId: company.id,
+      before: { name: company.name, filename: row.filename },
+      after: { name: company.name, filename: row.filename, status: "removed" },
+      now,
+    });
+  })();
+  return { id: row.id, filename: row.filename };
+}
+
+export function getCompanyProposalFile(db, companyId, proposalId) {
+  const company = getCompany(db, companyId);
+  if (!company) fail(404, "Company not found.");
+  if (typeof proposalId !== "string" || !proposalId) fail(404, "That proposal was not found.");
+  const row = db
+    .prepare(
+      `SELECT filename, content_type, body
+       FROM company_proposal_files
+       WHERE id = ? AND company_id = ?`,
+    )
+    .get(proposalId, company.id);
+  if (!row) fail(404, "That proposal was not found.");
   return { filename: row.filename, contentType: row.content_type, body: row.body };
 }
 

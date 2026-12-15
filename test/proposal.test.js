@@ -6,6 +6,7 @@ import test from "node:test";
 import JSZip from "jszip";
 import { createEmployee } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
+import { createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
 import { projectLabel } from "../server/labels.js";
 import { parseProposalText, PROPOSAL_MAX_BYTES, readProposal } from "../server/proposal.js";
@@ -413,6 +414,7 @@ test("upload previews without saving, then Save stores the edited company and th
     assertSample(preview.data.fields);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM companies").get().n, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM company_proposals").get().n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM company_proposal_files").get().n, 0);
     const uploaded = db.prepare("SELECT action, after_json FROM admin_audit WHERE action = 'proposal.upload'").get();
     assert.equal(uploaded.action, "proposal.upload");
     assert.equal(uploaded.after_json.includes("%PDF"), false);
@@ -455,7 +457,8 @@ test("upload previews without saving, then Save stores the edited company and th
     assert.equal(saved.data.proposalFile, "zz-test.pdf");
     assert.match(saved.data.billRates, /Apprentice \$44\.00/);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM companies").get().n, 1);
-    const stored = db.prepare("SELECT body, filename FROM company_proposals").get();
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM company_proposals").get().n, 0);
+    const stored = db.prepare("SELECT body, filename FROM company_proposal_files").get();
     assert.equal(stored.filename, "zz-test.pdf");
     assert.equal(Buffer.compare(stored.body, pdf), 0);
 
@@ -465,7 +468,9 @@ test("upload previews without saving, then Save stores the edited company and th
     assert.equal(company.contactName, "Edited Example");
     assert.equal(company.city, "Dallas");
     assert.equal(company.overtimeTerms, "Time and a half after 40 hours in a week.");
-    assert.equal(company.proposal.filename, "zz-test.pdf");
+    assert.equal(company.proposals.length, 1);
+    assert.equal(company.proposals[0].filename, "zz-test.pdf");
+    assert.match(company.proposals[0].centralTime, / CT$/);
     assert.deepEqual(
       company.billRates.map((rate) => [rate.trade, rate.rate]),
       [
@@ -474,7 +479,7 @@ test("upload previews without saving, then Save stores the edited company and th
       ],
     );
 
-    const download = await fetch(`${base}/api/admin/companies/${company.id}/proposal`, {
+    const download = await fetch(`${base}/api/admin/companies/${company.id}/proposals/${company.proposals[0].id}`, {
       headers: { Authorization: `Bearer ${admin}` },
     });
     assert.equal(download.status, 200);
@@ -491,6 +496,294 @@ test("upload previews without saving, then Save stores the edited company and th
     const docxPreview = await postFile(base, admin, "/api/admin/proposals/extract", "zz-test.docx", await simpleDocx(SAMPLE));
     assert.equal(docxPreview.response.status, 200);
     assert.equal(docxPreview.data.fields.name.value, "ZZ TEST Mechanical");
+  } finally {
+    await harness.close();
+  }
+});
+
+async function request(base, urlPath, { method = "GET", token, body } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(base + urlPath, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = {};
+  }
+  return { response, data, text };
+}
+
+test("uploading proposals adds each file, newest first, and remove deletes only that one", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const { admin } = await login(base, db);
+    const ownerId = db.prepare("SELECT id FROM employees WHERE username = 'test.admin'").get().id;
+    const created = await request(base, "/api/admin/companies", {
+      method: "POST",
+      token: admin,
+      body: { name: "ZZ Multi Mechanical", ownerId },
+    });
+    assert.equal(created.response.status, 201, created.text);
+    const companyId = created.data.id;
+    const older = simplePdf(["Older ZZ proposal"]);
+    const newer = simplePdf(["Newer ZZ proposal"]);
+    const first = await postFile(base, admin, `/api/admin/companies/${companyId}/proposals`, "older.pdf", older);
+    const second = await postFile(base, admin, `/api/admin/companies/${companyId}/proposals`, "newer.pdf", newer);
+    assert.equal(first.response.status, 201, JSON.stringify(first.data));
+    assert.equal(second.response.status, 201, JSON.stringify(second.data));
+    assert.notEqual(first.data.id, second.data.id);
+    assert.match(first.data.centralTime, / CT$/);
+    assert.equal(first.data.uploadedBy, "Test Admin (test.admin)");
+
+    const stored = db.prepare("SELECT id, filename, body FROM company_proposal_files").all();
+    assert.equal(stored.length, 2);
+    const olderRow = stored.find((row) => row.filename === "older.pdf");
+    const newerRow = stored.find((row) => row.filename === "newer.pdf");
+    assert.equal(Buffer.compare(olderRow.body, older), 0);
+    assert.equal(Buffer.compare(newerRow.body, newer), 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action = 'proposal.add'").get().n, 2);
+
+    db.prepare("UPDATE company_proposal_files SET created_at = ? WHERE id = ?").run("2024-08-02T18:00:00.000Z", first.data.id);
+    db.prepare("UPDATE company_proposal_files SET created_at = ? WHERE id = ?").run("2024-01-02T18:00:00.000Z", second.data.id);
+    const page = await request(base, "/api/admin/companies?scope=all", { token: admin });
+    const company = page.data.companies.find((item) => item.id === companyId);
+    assert.deepEqual(
+      company.proposals.map((file) => file.filename),
+      ["older.pdf", "newer.pdf"],
+    );
+    assert.equal(JSON.stringify(company.proposals).includes("%PDF"), false);
+
+    const other = await request(base, "/api/admin/companies", {
+      method: "POST",
+      token: admin,
+      body: { name: "ZZ Other Mechanical", ownerId },
+    });
+    const wrong = await request(base, `/api/admin/companies/${other.data.id}/proposals/${second.data.id}/remove`, {
+      method: "POST",
+      token: admin,
+      body: {},
+    });
+    assert.equal(wrong.response.status, 404);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM company_proposal_files WHERE id = ?").get(second.data.id).n, 1);
+
+    const removed = await request(base, `/api/admin/companies/${companyId}/proposals/${second.data.id}/remove`, {
+      method: "POST",
+      token: admin,
+      body: {},
+    });
+    assert.equal(removed.response.status, 200, removed.text);
+    assert.equal(removed.data.filename, "newer.pdf");
+    const left = db.prepare("SELECT filename, body FROM company_proposal_files WHERE company_id = ?").all(companyId);
+    assert.equal(left.length, 1);
+    assert.equal(left[0].filename, "older.pdf");
+    assert.equal(Buffer.compare(left[0].body, older), 0);
+
+    const audit = db.prepare("SELECT actor, before_json, after_json FROM admin_audit WHERE action = 'proposal.remove'").get();
+    assert.equal(audit.actor, "Test Admin (test.admin)");
+    const before = JSON.parse(audit.before_json);
+    const after = JSON.parse(audit.after_json);
+    assert.equal(before.filename, "newer.pdf");
+    assert.equal(after.filename, "newer.pdf");
+    assert.equal(after.status, "removed");
+    assert.equal(`${audit.before_json}${audit.after_json}`.includes("%PDF"), false);
+    assert.equal(activitySummary({ action: "proposal.remove", before, after }).label, "Removed proposal");
+
+    const afterRemove = await request(base, "/api/admin/companies?scope=all", { token: admin });
+    const remaining = afterRemove.data.companies.find((item) => item.id === companyId);
+    assert.deepEqual(
+      remaining.proposals.map((file) => file.filename),
+      ["older.pdf"],
+    );
+    const download = await fetch(`${base}/api/admin/companies/${companyId}/proposals/${first.data.id}`, {
+      headers: { Authorization: `Bearer ${admin}` },
+    });
+    assert.equal(download.status, 200);
+    assert.equal(Buffer.compare(Buffer.from(await download.arrayBuffer()), older), 0);
+    const gone = await fetch(`${base}/api/admin/companies/${companyId}/proposals/${second.data.id}`, {
+      headers: { Authorization: `Bearer ${admin}` },
+    });
+    assert.equal(gone.status, 404);
+    assert.equal((await gone.text()).includes("%PDF"), false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an existing company proposal is copied once and the original row stays", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-proposal-migrate-"));
+  const dbPath = path.join(dir, "app.sqlite");
+  const pdf = simplePdf(["Legacy signed proposal"]);
+  const createdAt = "2024-03-01T15:00:00.000Z";
+  let companyId;
+  const first = openDatabase(dbPath);
+  try {
+    const admin = await createEmployee(first, {
+      username: "zz.admin",
+      name: "ZZ Admin",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const company = createCompany(first, { name: "ZZ Legacy Mechanical", ownerId: admin.id }, "ZZ Admin (zz.admin)");
+    companyId = company.id;
+    first
+      .prepare(
+        `INSERT INTO company_proposals (company_id, filename, content_type, size_bytes, body, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(companyId, "legacy.pdf", "application/pdf", pdf.length, pdf, createdAt);
+    assert.equal(first.prepare("SELECT COUNT(*) AS n FROM company_proposal_files").get().n, 0);
+  } finally {
+    first.close();
+  }
+
+  const second = openDatabase(dbPath);
+  let server;
+  try {
+    const copied = second.prepare("SELECT * FROM company_proposal_files").all();
+    assert.equal(copied.length, 1);
+    assert.equal(copied[0].company_id, companyId);
+    assert.equal(copied[0].filename, "legacy.pdf");
+    assert.equal(copied[0].content_type, "application/pdf");
+    assert.equal(copied[0].size_bytes, pdf.length);
+    assert.equal(copied[0].uploaded_by, "ZZ Admin (zz.admin)");
+    assert.equal(copied[0].created_at, createdAt);
+    assert.equal(copied[0].central_time, "2024-03-01 09:00:00 CT");
+    assert.equal(Buffer.compare(copied[0].body, pdf), 0);
+    const legacy = second.prepare("SELECT filename, body, created_at FROM company_proposals").get();
+    assert.equal(legacy.filename, "legacy.pdf");
+    assert.equal(legacy.created_at, createdAt);
+    assert.equal(Buffer.compare(legacy.body, pdf), 0);
+
+    const app = createApp(second);
+    server = await new Promise((resolve) => {
+      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const adminLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "zz.admin", pin: "correct-horse" },
+    });
+    assert.equal(adminLogin.response.status, 200);
+    const page = await request(base, "/api/admin/companies?scope=all", { token: adminLogin.data.token });
+    const company = page.data.companies.find((item) => item.id === companyId);
+    assert.equal(company.proposals.length, 1);
+    assert.equal(company.proposals[0].id, copied[0].id);
+    assert.equal(company.proposals[0].filename, "legacy.pdf");
+    assert.equal(company.proposals[0].centralTime, "2024-03-01 09:00:00 CT");
+    const proposalId = copied[0].id;
+    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    server = null;
+    second.close();
+
+    const third = openDatabase(dbPath);
+    try {
+      const again = third.prepare("SELECT id, body FROM company_proposal_files").all();
+      assert.equal(again.length, 1);
+      assert.equal(again[0].id, proposalId);
+      assert.equal(Buffer.compare(again[0].body, pdf), 0);
+      const legacyStill = third.prepare("SELECT body FROM company_proposals").get();
+      assert.equal(Buffer.compare(legacyStill.body, pdf), 0);
+    } finally {
+      third.close();
+    }
+  } finally {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    try {
+      second.close();
+    } catch {
+      // already closed after the first copy check
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("company and foreman sessions cannot read proposals", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const { admin, crew } = await login(base, db);
+    const ownerId = db.prepare("SELECT id FROM employees WHERE username = 'test.admin'").get().id;
+    const created = await request(base, "/api/admin/companies", {
+      method: "POST",
+      token: admin,
+      body: { name: "ZZ Portal Mechanical", ownerId },
+    });
+    assert.equal(created.response.status, 201, created.text);
+    const companyId = created.data.id;
+    const pdf = simplePdf(["Secret proposal body"]);
+    const uploaded = await postFile(base, admin, `/api/admin/companies/${companyId}/proposals`, "zz-secret-proposal.pdf", pdf);
+    assert.equal(uploaded.response.status, 201, JSON.stringify(uploaded.data));
+    const fileUrl = `/api/admin/companies/${companyId}/proposals/${uploaded.data.id}`;
+
+    const anon = await request(base, fileUrl);
+    assert.equal(anon.response.status, 401);
+    assert.equal(anon.text.includes("%PDF"), false);
+    assert.equal(anon.text.includes("zz-secret-proposal"), false);
+
+    const crewGet = await request(base, fileUrl, { token: crew });
+    assert.equal(crewGet.response.status, 403);
+    assert.equal(crewGet.data.error, "Administrator login required.");
+    assert.equal(crewGet.text.includes("%PDF"), false);
+    assert.equal(crewGet.text.includes("zz-secret-proposal"), false);
+
+    const crewAdd = await postFile(base, crew, `/api/admin/companies/${companyId}/proposals`, "extra.pdf", pdf);
+    assert.equal(crewAdd.response.status, 403);
+    const crewRemove = await request(base, `${fileUrl}/remove`, { method: "POST", token: crew, body: {} });
+    assert.equal(crewRemove.response.status, 403);
+    assert.equal(crewRemove.text.includes("%PDF"), false);
+
+    const portal = await request(base, `/api/admin/companies/${companyId}/portal`, {
+      method: "POST",
+      token: admin,
+      body: { username: "zz.portal", pin: "135790", active: true },
+    });
+    assert.equal(portal.response.status, 200, portal.text);
+    const foreman = await request(base, `/api/admin/companies/${companyId}/foremen`, {
+      method: "POST",
+      token: admin,
+      body: { name: "Luis Mora", pin: "222333" },
+    });
+    assert.equal(foreman.response.status, 201, foreman.text);
+
+    const companyLogin = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.portal", pin: "135790" },
+    });
+    assert.equal(companyLogin.response.status, 200, companyLogin.text);
+    const foremanLogin = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.portal", foreman: "Luis Mora", pin: "222333" },
+    });
+    assert.equal(foremanLogin.response.status, 200, foremanLogin.text);
+
+    for (const token of [companyLogin.data.token, foremanLogin.data.token]) {
+      const file = await request(base, fileUrl, { token });
+      assert.notEqual(file.response.status, 200);
+      assert.equal(file.text.includes("%PDF"), false);
+      assert.equal(file.text.includes("zz-secret-proposal"), false);
+      const remove = await request(base, `${fileUrl}/remove`, { method: "POST", token, body: {} });
+      assert.notEqual(remove.response.status, 200);
+      assert.equal(remove.text.includes("%PDF"), false);
+      const list = await request(base, "/api/admin/companies?scope=all", { token });
+      assert.notEqual(list.response.status, 200);
+      assert.equal(list.text.includes("zz-secret-proposal"), false);
+      assert.equal(list.text.includes("%PDF"), false);
+      const queue = await request(base, "/api/portal/timesheets", { token });
+      assert.equal(queue.response.status, 200, queue.text);
+      assert.equal(queue.text.includes("zz-secret-proposal"), false);
+      assert.equal(queue.text.includes("%PDF"), false);
+      assert.equal(queue.text.toLowerCase().includes("proposal"), false);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM company_proposal_files").get().n, 1);
+    assert.equal(Buffer.compare(db.prepare("SELECT body FROM company_proposal_files").get().body, pdf), 0);
   } finally {
     await harness.close();
   }

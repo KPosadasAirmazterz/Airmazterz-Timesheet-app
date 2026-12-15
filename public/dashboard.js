@@ -124,17 +124,54 @@ function fillProposalField(input, source) {
   label.append(el("span", "proposal-snippet", t("From the proposal: {snippet}", { snippet: source.snippet || value })));
 }
 
-function applyProposal(form, result) {
+function applyProposal(form, result, options = {}) {
+  const onlyFilled = options.onlyFilled === true;
   const fields = result.fields || {};
-  fillProposalField(form.elements.name, fields.name);
-  fillProposalField(form.elements.contactName, fields.contactName);
-  fillProposalField(form.elements.phone, fields.phone);
-  fillProposalField(form.elements.overtimeTerms, fields.overtimeTerms);
+  const set = (input, source) => {
+    if (onlyFilled && !source?.value) return;
+    fillProposalField(input, source || {});
+  };
+  set(form.elements.name, fields.name);
+  set(form.elements.contactName, fields.contactName);
+  set(form.elements.phone, fields.phone);
+  set(form.elements.overtimeTerms, fields.overtimeTerms);
+  if (!onlyFilled || fields.billRates?.length) {
+    const list = form.querySelector(".bill-rates");
+    list.replaceChildren();
+    for (const rate of fields.billRates || []) {
+      list.append(billRateRow({ trade: rate.trade, rate: rate.rate, snippet: rate.snippet }));
+    }
+  }
+}
+
+function captureCompanyFields(form) {
+  return {
+    name: form.elements.name.value,
+    contactName: form.elements.contactName.value,
+    phone: form.elements.phone.value,
+    overtimeTerms: form.elements.overtimeTerms.value,
+    billRates: readBillRates(form).map((rate) => ({ trade: rate.trade, rate: rate.rate })),
+  };
+}
+
+function clearProposalMarks(form) {
+  for (const name of ["name", "contactName", "phone", "overtimeTerms"]) {
+    const label = form.elements[name]?.closest("label");
+    if (!label) continue;
+    label.classList.remove("proposal-filled");
+    label.querySelector(".proposal-snippet")?.remove();
+  }
+}
+
+function restoreCompanyFields(form, saved) {
+  form.elements.name.value = saved.name;
+  form.elements.contactName.value = saved.contactName;
+  form.elements.phone.value = saved.phone;
+  form.elements.overtimeTerms.value = saved.overtimeTerms;
+  clearProposalMarks(form);
   const list = form.querySelector(".bill-rates");
   list.replaceChildren();
-  for (const rate of fields.billRates || []) {
-    list.append(billRateRow({ trade: rate.trade, rate: rate.rate, snippet: rate.snippet }));
-  }
+  for (const rate of saved.billRates) list.append(billRateRow(rate));
 }
 
 function appendBillRateEditor(form, rates) {
@@ -234,6 +271,7 @@ function showAdminLogin(message) {
 }
 
 const proposalFiles = new WeakMap();
+const proposalSnapshots = new WeakMap();
 
 async function api(path, { method = "GET", body, form } = {}) {
   const headers = { Authorization: `Bearer ${state.token}` };
@@ -528,6 +566,117 @@ function renderAttachments(company) {
   return block;
 }
 
+function proposalFilled(result) {
+  return Boolean(
+    result.fields?.name?.value ||
+      result.fields?.contactName?.value ||
+      result.fields?.phone?.value ||
+      result.fields?.overtimeTerms?.value ||
+      result.fields?.billRates?.length,
+  );
+}
+
+function proposalUploadControls(form, { onlyFilled = false, clearOnRemove = false, uploadId, fileId } = {}) {
+  const uploadRow = el("div", "proposal-actions span-2");
+  const upload = el("button", "primary-dark", t("Upload proposal"));
+  upload.type = "button";
+  if (uploadId) upload.id = uploadId;
+  const removeProposal = el("button", "ghost", t("Remove proposal"));
+  removeProposal.type = "button";
+  removeProposal.hidden = true;
+  const file = document.createElement("input");
+  file.type = "file";
+  if (fileId) file.id = fileId;
+  file.className = "proposal-file";
+  file.accept = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  file.tabIndex = -1;
+  file.setAttribute("aria-hidden", "true");
+  uploadRow.append(upload, removeProposal, file);
+  upload.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => {
+    const chosen = file.files && file.files[0];
+    file.value = "";
+    if (!chosen) return;
+    guard(async () => {
+      upload.disabled = true;
+      const label = upload.textContent;
+      upload.textContent = t("Reading proposal…");
+      try {
+        const body = new FormData();
+        body.append("proposal", chosen, chosen.name);
+        const result = await api("/api/admin/proposals/extract", { method: "POST", form: body });
+        if (!clearOnRemove && !proposalSnapshots.has(form)) proposalSnapshots.set(form, captureCompanyFields(form));
+        applyProposal(form, result, { onlyFilled });
+        proposalFiles.set(form, chosen);
+        removeProposal.hidden = false;
+        if (proposalFilled(result)) {
+          setStatus(
+            t("Filled in from {filename}. Review the highlighted fields, then press Save.", { filename: result.filename }),
+          );
+        } else if (onlyFilled) {
+          setStatus(
+            result.textFound
+              ? t("No company fields were found in this proposal. Nothing was changed.")
+              : t("No text found in this proposal. Nothing was changed."),
+          );
+        } else if (!result.textFound) {
+          setStatus(t("No text found in this proposal. The fields were left blank."));
+        } else {
+          setStatus(t("No company fields were found in this proposal. The fields were left blank."));
+        }
+      } finally {
+        upload.disabled = false;
+        upload.textContent = label;
+      }
+    });
+  });
+  removeProposal.addEventListener("click", () => {
+    proposalFiles.delete(form);
+    removeProposal.hidden = true;
+    if (clearOnRemove) {
+      applyProposal(form, { fields: { name: {}, contactName: {}, phone: {}, overtimeTerms: {}, billRates: [] } });
+    } else {
+      const saved = proposalSnapshots.get(form);
+      if (saved) restoreCompanyFields(form, saved);
+    }
+    proposalSnapshots.delete(form);
+    setStatus(t("Proposal removed. Nothing was saved."));
+  });
+  return uploadRow;
+}
+
+function renderProposals(company) {
+  const block = el("div", "attachments");
+  block.append(el("h3", null, t("Proposals")));
+  const files = company.proposals || [];
+  if (files.length === 0) block.append(el("p", "hint", t("No proposals yet.")));
+  for (const file of files) {
+    const row = el("div", "attachment-row");
+    row.dataset.proposalId = file.id;
+    row.append(el("p", "detail attachment-name", file.filename));
+    row.append(el("p", "hint", file.centralTime));
+    const actions = el("div", "attachment-actions");
+    const open = el("button", "ghost", t("Open proposal"));
+    open.type = "button";
+    open.dataset.openProposal = file.id;
+    open.dataset.companyId = company.id;
+    open.dataset.proposalName = file.filename;
+    const download = el("button", "ghost", t("Download proposal"));
+    download.type = "button";
+    download.dataset.downloadProposal = file.id;
+    download.dataset.companyId = company.id;
+    download.dataset.proposalName = file.filename;
+    actions.append(open, download);
+    const remove = el("button", "ghost", t("Remove proposal"));
+    remove.type = "button";
+    remove.dataset.removeProposal = file.id;
+    remove.dataset.proposalName = file.filename;
+    row.append(actions, remove);
+    block.append(row);
+  }
+  return block;
+}
+
 function renderCompanyCard(company, payload) {
   const card = el("article", "card company-card");
   card.dataset.companyId = company.id;
@@ -552,14 +701,7 @@ function renderCompanyCard(company, payload) {
     }
     view.append(rates);
   }
-  if (company.proposal) {
-    view.append(detailLine(t("Proposal"), company.proposal.filename));
-    const download = el("button", "ghost", t("Download proposal"));
-    download.type = "button";
-    download.dataset.downloadProposal = company.id;
-    download.dataset.proposalName = company.proposal.filename;
-    view.append(download);
-  }
+  view.append(renderProposals(company));
   const edit = el("button", "ghost edit-button", t("Edit"));
   edit.type = "button";
   edit.dataset.edit = "1";
@@ -622,6 +764,8 @@ function renderCompanyCard(company, payload) {
   );
   active.name = "active";
   form.append(
+    proposalUploadControls(form, { onlyFilled: true }),
+    el("p", "hint span-2", t("PDF or Word, up to 15 MB. Nothing is saved until you press Save.")),
     field(t("Company name"), name, "span-2"),
     field(t("Contact name"), contact),
     field(t("Phone"), phone),
@@ -868,67 +1012,16 @@ function renderCompanies(payload, assignments) {
   createCard.append(el("h2", null, t("New company")));
   const form = el("form", "dash-form");
   form.id = "create-company";
-  const uploadRow = el("div", "proposal-actions span-2");
-  const upload = el("button", "primary-dark", t("Upload proposal"));
-  upload.type = "button";
-  upload.id = "upload-proposal";
-  const removeProposal = el("button", "ghost", t("Remove proposal"));
-  removeProposal.type = "button";
-  removeProposal.hidden = true;
-  const file = document.createElement("input");
-  file.type = "file";
-  file.id = "proposal-file";
-  file.className = "proposal-file";
-  file.accept = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  file.tabIndex = -1;
-  file.setAttribute("aria-hidden", "true");
-  uploadRow.append(upload, removeProposal, file);
+  const uploadRow = proposalUploadControls(form, {
+    clearOnRemove: true,
+    uploadId: "upload-proposal",
+    fileId: "proposal-file",
+  });
   const note = el(
     "p",
     "hint span-2",
     t("PDF or Word, up to 15 MB. Nothing is saved until you press Save."),
   );
-  upload.addEventListener("click", () => file.click());
-  file.addEventListener("change", () => {
-    const chosen = file.files && file.files[0];
-    file.value = "";
-    if (!chosen) return;
-    guard(async () => {
-      upload.disabled = true;
-      const label = upload.textContent;
-      upload.textContent = t("Reading proposal…");
-      try {
-        const body = new FormData();
-        body.append("proposal", chosen, chosen.name);
-        const result = await api("/api/admin/proposals/extract", { method: "POST", form: body });
-        applyProposal(form, result);
-        proposalFiles.set(form, chosen);
-        removeProposal.hidden = false;
-        const filled =
-          result.fields?.name?.value ||
-          result.fields?.contactName?.value ||
-          result.fields?.phone?.value ||
-          result.fields?.overtimeTerms?.value ||
-          result.fields?.billRates?.length;
-        if (!result.textFound) setStatus(t("No text found in this proposal. The fields were left blank."));
-        else if (!filled) setStatus(t("No company fields were found in this proposal. The fields were left blank."));
-        else {
-          setStatus(
-            t("Filled in from {filename}. Review the highlighted fields, then press Save.", { filename: result.filename }),
-          );
-        }
-      } finally {
-        upload.disabled = false;
-        upload.textContent = label;
-      }
-    });
-  });
-  removeProposal.addEventListener("click", () => {
-    proposalFiles.delete(form);
-    removeProposal.hidden = true;
-    applyProposal(form, { fields: { name: {}, contactName: {}, phone: {}, overtimeTerms: {}, billRates: [] } });
-    setStatus(t("Proposal removed. Nothing was saved."));
-  });
   const name = document.createElement("input");
   name.name = "name";
   name.required = true;
@@ -1963,6 +2056,7 @@ function bind() {
           created = await api("/api/admin/companies", { method: "POST", body: payload });
         }
         proposalFiles.delete(form);
+        proposalSnapshots.delete(form);
         await loadCompanies();
         setStatus(t("Created {name}.", { name: created.name }));
         return;
@@ -1983,6 +2077,14 @@ function bind() {
             billRates: readBillRates(form),
           },
         });
+        const proposal = proposalFiles.get(form);
+        if (proposal) {
+          const body = new FormData();
+          body.append("proposal", proposal, proposal.name);
+          await api(`/api/admin/companies/${form.dataset.editCompany}/proposals`, { method: "POST", form: body });
+        }
+        proposalFiles.delete(form);
+        proposalSnapshots.delete(form);
         await loadCompanies();
         setStatus(t("Saved {name}.", { name: saved.name }));
       }
@@ -2276,9 +2378,29 @@ function bind() {
       button.closest(".proposal-rate")?.remove();
       return;
     }
-    if (button.dataset.downloadProposal) {
+    if (button.dataset.openProposal || button.dataset.downloadProposal) {
+      if (state.busy) return;
+      const companyId = button.dataset.companyId;
+      const proposalId = button.dataset.openProposal || button.dataset.downloadProposal;
+      const opening = Boolean(button.dataset.openProposal);
+      const popup = opening ? window.open("about:blank", "_blank") : null;
       guard(async () => {
-        await downloadProposal(button);
+        try {
+          const file = await fetchProposal(companyId, proposalId, button.dataset.proposalName);
+          if (opening && popup && !popup.closed) {
+            const url = URL.createObjectURL(file.blob);
+            popup.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+            setStatus(t("Opened {filename}.", { filename: file.filename }));
+            return;
+          }
+          if (popup && !popup.closed) popup.close();
+          saveBlob(file);
+          setStatus(t("Downloaded {filename}.", { filename: file.filename }));
+        } catch (error) {
+          if (popup && !popup.closed) popup.close();
+          throw error;
+        }
       });
       return;
     }
@@ -2342,6 +2464,26 @@ function bind() {
         });
         await loadCompanies();
         setStatus(t("Added foreman {name}.", { name: added.name }));
+      });
+      return;
+    }
+    if (button.dataset.removeProposal) {
+      button.before(el("p", "hint confirm-copy", t("Remove {filename}?", { filename: button.dataset.proposalName || "" })));
+      button.textContent = t("Confirm");
+      button.dataset.confirmRemoveProposal = button.dataset.removeProposal;
+      delete button.dataset.removeProposal;
+      return;
+    }
+    if (button.dataset.confirmRemoveProposal && card) {
+      const proposalId = button.dataset.confirmRemoveProposal;
+      const filename = button.dataset.proposalName || "";
+      guard(async () => {
+        await api(`/api/admin/companies/${card.dataset.companyId}/proposals/${proposalId}/remove`, {
+          method: "POST",
+          body: {},
+        });
+        await loadCompanies();
+        setStatus(t("Removed proposal {filename}.", { filename }));
       });
       return;
     }
@@ -2561,8 +2703,8 @@ async function loadInvoice() {
   paintInvoice(await api(`/api/admin/invoice?${params}`));
 }
 
-async function downloadProposal(button) {
-  const response = await fetch(`/api/admin/companies/${button.dataset.downloadProposal}/proposal`, {
+async function fetchProposal(companyId, proposalId, fallbackName) {
+  const response = await fetch(`/api/admin/companies/${companyId}/proposals/${proposalId}`, {
     headers: { Authorization: `Bearer ${state.token}` },
   });
   if (response.status === 401) {
@@ -2579,18 +2721,12 @@ async function downloadProposal(button) {
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || t("That company has no proposal."));
+    throw new Error(data.error || t("That proposal was not found."));
   }
-  const blob = await response.blob();
-  const filename = button.dataset.proposalName || "proposal";
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackName),
+  };
 }
 
 async function downloadCsv() {
