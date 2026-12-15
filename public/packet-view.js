@@ -32,6 +32,12 @@ const ACCOUNT = {
   savings: "Savings",
 };
 
+function payMethodLine(method) {
+  if (method === "check_mail") return t("Pay method: Check by mail");
+  if (method === "check_pickup") return t("Pay method: Check pickup at office");
+  return t("Pay method: Direct deposit");
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -166,15 +172,21 @@ export function renderPacket(parent, packet, { onReveal }) {
   addSecret(card, "Foreign passport number", packet.i9.passportMasked, "passportNumber", onReveal);
 
   card.append(el("h3", null, t("Direct deposit")));
-  const deposit = el("dl", "detail-list");
-  deposit.append(
-    term("Bank name", packet.directDeposit.bankName),
-    term("Account type", t(ACCOUNT[packet.directDeposit.accountType] || packet.directDeposit.accountType)),
-    term("Direct-deposit placeholder checked", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
-  );
-  card.append(deposit);
-  addSecret(card, "Routing number", packet.directDeposit.routingMasked, "routingNumber", onReveal);
-  addSecret(card, "Account number", packet.directDeposit.accountMasked, "accountNumber", onReveal);
+  const payMethod = packet.directDeposit.payMethod;
+  card.append(el("p", null, payMethodLine(payMethod)));
+  if (payMethod && payMethod !== "direct_deposit") {
+    card.append(el("p", null, t("Direct deposit: not set up")));
+  } else {
+    const deposit = el("dl", "detail-list");
+    deposit.append(
+      term("Bank name", packet.directDeposit.bankName),
+      term("Account type", t(ACCOUNT[packet.directDeposit.accountType] || packet.directDeposit.accountType)),
+      term("Direct-deposit placeholder checked", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
+    );
+    card.append(deposit);
+    addSecret(card, "Routing number", packet.directDeposit.routingMasked, "routingNumber", onReveal);
+    addSecret(card, "Account number", packet.directDeposit.accountMasked, "accountNumber", onReveal);
+  }
 
   card.append(el("h3", null, t("Emergency contact")));
   const emergency = el("dl", "detail-list");

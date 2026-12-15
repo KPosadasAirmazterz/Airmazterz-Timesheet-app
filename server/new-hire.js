@@ -90,7 +90,8 @@ const I9_FIELDS = [
   "preparerSignature",
 ];
 
-const DEPOSIT_FIELDS = ["bankName", "routingNumber", "accountNumber", "accountType", "acknowledged"];
+const DEPOSIT_FIELDS = ["payMethod", "bankName", "routingNumber", "accountNumber", "accountType", "acknowledged"];
+const PAY_METHODS = new Set(["direct_deposit", "check_mail", "check_pickup"]);
 const EMERGENCY_FIELDS = ["name", "relationship", "phone"];
 
 const FILING = new Set(["single", "married_joint", "head"]);
@@ -445,6 +446,40 @@ function readI9(body, now) {
   };
 }
 
+function emptyPayMethod(payMethod) {
+  return {
+    payMethod,
+    bankName: "",
+    routingNumber: "",
+    accountNumber: "",
+    accountType: "",
+    depositAck: 0,
+  };
+}
+
+function readDeposit(body) {
+  const deposit = plainObject(body.directDeposit, "Direct deposit");
+  assertFields(deposit, DEPOSIT_FIELDS);
+  if (!PAY_METHODS.has(deposit.payMethod)) fail(400, "Choose how you want to be paid.");
+  if (deposit.payMethod !== "direct_deposit") return emptyPayMethod(deposit.payMethod);
+  const bankName = cleanText(deposit.bankName, "Bank name", 80);
+  if (!/^[A-Za-z0-9][A-Za-z0-9 .,&'-]*$/.test(bankName)) fail(400, "Bank name is invalid.");
+  const routingNumber = normalizeRouting(deposit.routingNumber);
+  const accountNumber = normalizeAccount(deposit.accountNumber);
+  if (deposit.accountType !== "checking" && deposit.accountType !== "savings") {
+    fail(400, "Choose checking or savings.");
+  }
+  if (deposit.acknowledged !== true) fail(400, "Check the direct-deposit placeholder.");
+  return {
+    payMethod: deposit.payMethod,
+    bankName,
+    routingNumber,
+    accountNumber,
+    accountType: deposit.accountType,
+    depositAck: 1,
+  };
+}
+
 export function readPacket(packet, application, now = new Date()) {
   if (packet == null) fail(400, "New-hire paperwork is required.");
   const body = plainObject(packet, "New-hire paperwork");
@@ -466,16 +501,10 @@ export function readPacket(packet, application, now = new Date()) {
   const ssn = normalizeSsn(body.ssn);
   const w4 = readW4(body);
   const i9 = readI9(body, now);
-  const deposit = plainObject(body.directDeposit, "Direct deposit");
-  assertFields(deposit, DEPOSIT_FIELDS);
-  const bankName = cleanText(deposit.bankName, "Bank name", 80);
-  if (!/^[A-Za-z0-9][A-Za-z0-9 .,&'-]*$/.test(bankName)) fail(400, "Bank name is invalid.");
-  const routingNumber = normalizeRouting(deposit.routingNumber);
-  const accountNumber = normalizeAccount(deposit.accountNumber);
-  if (deposit.accountType !== "checking" && deposit.accountType !== "savings") {
-    fail(400, "Choose checking or savings.");
-  }
-  if (deposit.acknowledged !== true) fail(400, "Check the direct-deposit placeholder.");
+  const deposit = readDeposit(body);
+  const bankName = deposit.bankName;
+  const routingNumber = deposit.routingNumber;
+  const accountNumber = deposit.accountNumber;
   const emergency = plainObject(body.emergency, "Emergency contact");
   assertFields(emergency, EMERGENCY_FIELDS);
   const emergencyName = personName(emergency.name, "Emergency contact name", 80);
@@ -503,10 +532,12 @@ export function readPacket(packet, application, now = new Date()) {
     ssn,
     w4,
     i9,
+    payMethod: deposit.payMethod,
     bankName,
     routingNumber,
     accountNumber,
     accountType: deposit.accountType,
+    depositAck: deposit.depositAck,
     emergencyName,
     emergencyRelationship,
     emergencyPhone,
@@ -530,7 +561,7 @@ export function insertPacket(db, applicationId, packet) {
        a_number_ciphertext, i94_ciphertext, passport_ciphertext, passport_country,
        preparer_used, preparer_first_name, preparer_last_name, preparer_address1, preparer_address2,
        preparer_city, preparer_state, preparer_zip, preparer_signature,
-       bank_name, routing_ciphertext, account_ciphertext, account_type, deposit_ack, packet_ack, ack_version,
+       bank_name, routing_ciphertext, account_ciphertext, account_type, deposit_ack, pay_method, packet_ack, ack_version,
        emergency_name, emergency_relationship, emergency_phone, w4_revision, i9_revision
      ) VALUES (
        ?, ?, NULL, ?, ?, ?,
@@ -543,7 +574,7 @@ export function insertPacket(db, applicationId, packet) {
        ?, ?, ?, ?,
        ?, ?, ?, ?, ?,
        ?, ?, ?, ?,
-       ?, ?, ?, ?, ?, ?, ?,
+       ?, ?, ?, ?, ?, ?, ?, ?,
        ?, ?, ?, ?, ?
      )`,
   ).run(
@@ -590,10 +621,11 @@ export function insertPacket(db, applicationId, packet) {
     packet.i9.preparer.zip,
     packet.i9.preparer.signature,
     packet.bankName,
-    encryptString(packet.routingNumber),
-    encryptString(packet.accountNumber),
+    encryptOrNull(packet.routingNumber),
+    encryptOrNull(packet.accountNumber),
     packet.accountType,
-    1,
+    packet.depositAck,
+    packet.payMethod,
     1,
     ACK_VERSION,
     packet.emergencyName,
@@ -692,10 +724,11 @@ function maskedPacket(row) {
       preparerSignature: row.preparer_signature,
     },
     directDeposit: {
+      payMethod: row.pay_method || "direct_deposit",
       bankName: row.bank_name,
       accountType: row.account_type,
-      routingMasked: maskTail(routing),
-      accountMasked: maskTail(account),
+      routingMasked: routing ? maskTail(routing) : "",
+      accountMasked: account ? maskTail(account) : "",
       acknowledged: row.deposit_ack === 1,
     },
     emergency: {

@@ -183,7 +183,15 @@
         </section>
 
         <section id="step-deposit" class="card" data-step="deposit" hidden>
-          <h2 data-i18n="Direct deposit">Direct deposit</h2>
+          <h2 data-i18n="How do you want to be paid?">How do you want to be paid?</h2>
+          <fieldset class="choice-list">
+            <legend class="sr-only" data-i18n="How do you want to be paid?">How do you want to be paid?</legend>
+            <label><input type="radio" name="payMethod" value="direct_deposit"> <span data-i18n="Direct deposit">Direct deposit</span></label>
+            <label><input type="radio" name="payMethod" value="check_mail"> <span data-i18n="Paper check by mail">Paper check by mail</span></label>
+            <label><input type="radio" name="payMethod" value="check_pickup"> <span data-i18n="Paper check picked up at the office">Paper check picked up at the office</span></label>
+          </fieldset>
+          <p id="check-mail-address" class="hint" hidden></p>
+          <div id="deposit-fields" hidden>
           <div class="placeholder-ack">
             <p class="placeholder-banner" data-i18n="Placeholder. A lawyer or Patrick must replace this wording before a real hire. This is not legal text.">Placeholder. A lawyer or Patrick must replace this wording before a real hire. This is not legal text.</p>
             <p data-i18n="PLACEHOLDER: Direct deposit authorization. Patrick or a lawyer must write this. Checking the box only records that the person saw this placeholder.">PLACEHOLDER: Direct deposit authorization. Patrick or a lawyer must write this. Checking the box only records that the person saw this placeholder.</p>
@@ -203,6 +211,7 @@
             <input id="ack-deposit" type="checkbox">
             <span data-i18n="I saw the direct-deposit placeholder above.">I saw the direct-deposit placeholder above.</span>
           </label>
+          </div>
           <div class="step-actions">
             <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
             <button type="button" class="primary-dark" data-next data-i18n="Continue">Continue</button>
