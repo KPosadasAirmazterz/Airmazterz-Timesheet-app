@@ -539,6 +539,7 @@ function renderCompanyCard(company, payload) {
   view.append(badge);
   view.append(detailLine(t("Contact"), company.contactName));
   view.append(detailLine(t("Phone"), company.phone));
+  view.append(detailLine(t("Email"), company.email));
   view.append(detailLine(t("City"), company.city));
   view.append(detailLine(t("Address"), company.address));
   view.append(detailLine(t("Owner"), ownerText(company.owner)));
@@ -596,6 +597,12 @@ function renderCompanyCard(company, payload) {
   phone.value = company.phone;
   phone.inputMode = "tel";
   phone.autocomplete = "off";
+  const email = document.createElement("input");
+  email.name = "email";
+  email.maxLength = 120;
+  email.value = company.email || "";
+  email.inputMode = "email";
+  email.autocomplete = "off";
   const city = document.createElement("input");
   city.name = "city";
   city.maxLength = 80;
@@ -618,6 +625,7 @@ function renderCompanyCard(company, payload) {
     field(t("Company name"), name, "span-2"),
     field(t("Contact name"), contact),
     field(t("Phone"), phone),
+    field(t("Email"), email),
     field(t("City"), city),
     field(t("Address"), address),
     field(t("Active"), active),
@@ -935,6 +943,11 @@ function renderCompanies(payload, assignments) {
   phone.maxLength = 40;
   phone.inputMode = "tel";
   phone.autocomplete = "off";
+  const email = document.createElement("input");
+  email.name = "email";
+  email.maxLength = 120;
+  email.inputMode = "email";
+  email.autocomplete = "off";
   const city = document.createElement("input");
   city.name = "city";
   city.maxLength = 80;
@@ -963,6 +976,7 @@ function renderCompanies(payload, assignments) {
     field(t("Company name"), name, "span-2"),
     field(t("Contact name"), contact),
     field(t("Phone"), phone),
+    field(t("Email"), email),
     field(t("City"), city),
     field(t("Address"), address),
     field(t("Owner"), owner),
@@ -1921,6 +1935,7 @@ function bind() {
           name: data.name,
           contactName: data.contactName,
           phone: data.phone,
+          email: data.email,
           city: data.city,
           address: data.address,
           ownerId: data.ownerId,
@@ -1935,6 +1950,7 @@ function bind() {
           body.append("name", payload.name);
           body.append("contactName", payload.contactName || "");
           body.append("phone", payload.phone || "");
+          body.append("email", payload.email || "");
           body.append("city", payload.city || "");
           body.append("address", payload.address || "");
           body.append("ownerId", payload.ownerId);
@@ -1959,6 +1975,7 @@ function bind() {
             name: data.name,
             contactName: data.contactName,
             phone: data.phone,
+            email: data.email,
             city: data.city,
             address: data.address,
             active: data.active === "yes",

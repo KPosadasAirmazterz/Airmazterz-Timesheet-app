@@ -236,6 +236,7 @@ test("an existing database gains companies and an append-only audit log without 
     assert.equal(again.prepare("SELECT name FROM projects WHERE id = 'proj-1'").get().name, "Legacy Yard");
     assert.equal(again.prepare("SELECT display_name FROM employees WHERE id = 'emp-1'").get().display_name, "Keep Me");
     assert.equal(again.prepare("SELECT name FROM companies WHERE id = 'co-legacy'").get().name, "Legacy Co");
+    assert.equal(again.prepare("SELECT email FROM companies WHERE id = 'co-legacy'").get().email, "");
     assert.equal(again.prepare("SELECT original_name FROM company_attachments WHERE id = 'att-1'").get().original_name, "legacy.pdf");
     assert.equal(again.prepare("SELECT hours FROM punches WHERE id = 'punch-1'").get().hours, 8);
   } finally {
@@ -587,6 +588,164 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     });
     assert.equal(clockOut.response.status, 200);
     assert.equal(clockOut.data.punch.clockOutLocation.latitude, 32.78);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an existing company gains a blank contact email", () => {
+  const dir = tempDir();
+  const dbPath = path.join(dir, "legacy-email.sqlite");
+  const legacy = new Database(dbPath);
+  legacy.exec(`
+    CREATE TABLE employees (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('employee', 'admin')),
+      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE companies (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      contact_name TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '',
+      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      owner_id TEXT NOT NULL REFERENCES employees(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  legacy.prepare(
+    `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at)
+     VALUES ('emp-1', 'keep.me', 'Keep Me', 'hash', 'admin', 1, '2026-01-01T00:00:00.000Z')`,
+  ).run();
+  legacy.prepare(
+    `INSERT INTO companies (
+       id, name, contact_name, phone, city, address, active, owner_id, created_at, updated_at
+     ) VALUES (
+       'co-old', 'Old Co', 'Pat Lee', '214-555-0100', 'Dallas', '100 Main St', 1, 'emp-1',
+       '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+     )`,
+  ).run();
+  legacy.close();
+
+  const db = openDatabase(dbPath);
+  try {
+    const columns = db.prepare("PRAGMA table_info(companies)").all().map((column) => column.name);
+    assert.equal(columns.includes("email"), true);
+    assert.equal(columns.filter((name) => name === "email").length, 1);
+    const row = db.prepare("SELECT name, contact_name, email FROM companies WHERE id = 'co-old'").get();
+    assert.equal(row.name, "Old Co");
+    assert.equal(row.contact_name, "Pat Lee");
+    assert.equal(row.email, "");
+  } finally {
+    db.close();
+  }
+
+  const again = openDatabase(dbPath);
+  try {
+    assert.equal(again.prepare("SELECT email FROM companies WHERE id = 'co-old'").get().email, "");
+  } finally {
+    again.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a company contact email is saved, updated, and rejected when the format is wrong", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const admin = await createEmployee(db, {
+      username: "test.admin",
+      name: "Test Admin",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const login = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "test.admin", pin: "correct-horse" },
+    });
+    const token = login.data.token;
+
+    const created = await request(base, "/api/admin/companies", {
+      method: "POST",
+      token,
+      body: {
+        name: "TEST Co",
+        contactName: "Pat Lee",
+        phone: "214-555-0100",
+        email: "  Pat.Lee@Example.com  ",
+        city: "Dallas",
+        address: "100 Main St",
+        ownerId: admin.id,
+      },
+    });
+    assert.equal(created.response.status, 201);
+    assert.equal(created.data.email, "Pat.Lee@Example.com");
+    const stored = db.prepare("SELECT email FROM companies WHERE id = ?").get(created.data.id);
+    assert.equal(stored.email, "Pat.Lee@Example.com");
+    const createdAudit = db.prepare("SELECT after_json FROM admin_audit WHERE action = 'company.create'").get();
+    assert.equal(JSON.parse(createdAudit.after_json).email, "Pat.Lee@Example.com");
+
+    const listed = await request(base, "/api/admin/companies?scope=all", { token });
+    const company = listed.data.companies.find((row) => row.id === created.data.id);
+    assert.equal(company.email, "Pat.Lee@Example.com");
+
+    const blank = await request(base, "/api/admin/companies", {
+      method: "POST",
+      token,
+      body: { name: "TEST Co Blank", ownerId: admin.id, email: "   " },
+    });
+    assert.equal(blank.response.status, 201);
+    assert.equal(blank.data.email, "");
+    assert.equal(db.prepare("SELECT email FROM companies WHERE id = ?").get(blank.data.id).email, "");
+
+    const updated = await request(base, `/api/admin/companies/${created.data.id}`, {
+      method: "POST",
+      token,
+      body: { email: "office@example.com" },
+    });
+    assert.equal(updated.response.status, 200);
+    assert.equal(updated.data.email, "office@example.com");
+    assert.equal(updated.data.contactName, "Pat Lee");
+    const updateAudit = db
+      .prepare("SELECT before_json, after_json FROM admin_audit WHERE action = 'company.update' ORDER BY id DESC LIMIT 1")
+      .get();
+    assert.equal(JSON.parse(updateAudit.before_json).email, "Pat.Lee@Example.com");
+    assert.equal(JSON.parse(updateAudit.after_json).email, "office@example.com");
+
+    const cleared = await request(base, `/api/admin/companies/${created.data.id}`, {
+      method: "POST",
+      token,
+      body: { email: "" },
+    });
+    assert.equal(cleared.response.status, 200);
+    assert.equal(cleared.data.email, "");
+
+    const badUpdate = await request(base, `/api/admin/companies/${created.data.id}`, {
+      method: "POST",
+      token,
+      body: { email: "not-an-email" },
+    });
+    assert.equal(badUpdate.response.status, 400);
+    assert.match(badUpdate.data.error, /valid email/i);
+    assert.equal(db.prepare("SELECT email FROM companies WHERE id = ?").get(created.data.id).email, "");
+
+    const beforeBadCreate = db.prepare("SELECT COUNT(*) AS n FROM companies").get().n;
+    const badCreate = await request(base, "/api/admin/companies", {
+      method: "POST",
+      token,
+      body: { name: "TEST Co Bad", ownerId: admin.id, email: "pat@" },
+    });
+    assert.equal(badCreate.response.status, 400);
+    assert.match(badCreate.data.error, /valid email/i);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM companies").get().n, beforeBadCreate);
+    assert.equal(db.prepare("SELECT id FROM companies WHERE name = 'TEST Co Bad'").get(), undefined);
   } finally {
     await harness.close();
   }
