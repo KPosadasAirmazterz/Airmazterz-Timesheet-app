@@ -268,17 +268,17 @@ export function deactivateRosterWorker(db, employee, employeeId, body) {
   return workerStatus(worker, false);
 }
 
-/** Turns the worker's account back on. Old sessions stay cancelled. */
-export function reactivateRosterWorker(db, employee, employeeId, body) {
+/** Turns the worker's account back on with a new PIN. Old sessions stay cancelled. */
+export async function reactivateRosterWorker(db, employee, employeeId, body) {
   noExtraFields(body);
   const worker = workerById(db, employeeId);
   try {
-    reactivateEmployee(db, worker.username, adminActor(employee));
+    const revived = await reactivateEmployee(db, worker.username, adminActor(employee));
+    return { ...workerStatus(worker, true), pin: revived.pin };
   } catch (error) {
     if (error.status) throw error;
     fail(400, error.message);
   }
-  return workerStatus(worker, true);
 }
 
 export function addWorkerNote(db, employee, employeeId, body) {

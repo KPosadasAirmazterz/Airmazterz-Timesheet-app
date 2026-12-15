@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { recordAdminAudit } from "./audit.js";
+import { randomPin, sealPin } from "./pin-store.js";
 import { isValidISODate } from "./time.js";
 
 export const BCRYPT_COST = 12;
@@ -104,6 +105,7 @@ export async function createEmployee(db, options = {}) {
     effectiveDate = options.effectiveDate;
   }
   const passwordHash = await bcrypt.hash(pin, BCRYPT_COST);
+  const pinCiphertext = role === "employee" && active ? sealPin(pin) : null;
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   const after = { id, username: normalized, name: displayName, role, active };
@@ -116,8 +118,8 @@ export async function createEmployee(db, options = {}) {
   db.transaction(() => {
     db.prepare(
       `INSERT INTO employees (
-         id, username, display_name, password_hash, role, active, created_at, hired_at, company_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         id, username, display_name, password_hash, role, active, created_at, hired_at, company_id, pin_ciphertext
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       normalized,
@@ -128,6 +130,7 @@ export async function createEmployee(db, options = {}) {
       createdAt,
       role === "employee" ? createdAt : null,
       company ? company.id : null,
+      pinCiphertext,
     );
     if (hourlyRate != null) {
       db.prepare(
@@ -294,7 +297,11 @@ export function deactivateEmployee(db, username, actor) {
   const before = employeeSnapshot(employee);
   db.transaction(() => {
     db.prepare(
-      "UPDATE employees SET active = 0, deactivated_at = COALESCE(deactivated_at, ?) WHERE id = ?",
+      `UPDATE employees SET
+         active = 0,
+         deactivated_at = COALESCE(deactivated_at, ?),
+         pin_ciphertext = CASE WHEN role = 'employee' THEN NULL ELSE pin_ciphertext END
+       WHERE id = ?`,
     ).run(now, employee.id);
     db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(
       now,
@@ -319,15 +326,31 @@ export function deactivateEmployee(db, username, actor) {
  * Passkeys and API keys were not revoked by deactivate, so they work again once active is on.
  * This matches employee.update when active is set back to true.
  */
-export function reactivateEmployee(db, username, actor) {
+export async function issueWorkerPin() {
+  const pin = randomPin();
+  return {
+    pin,
+    passwordHash: await bcrypt.hash(pin, BCRYPT_COST),
+    pinCiphertext: sealPin(pin),
+  };
+}
+
+export async function reactivateEmployee(db, username, actor) {
   const normalized = normalizeUsername(username);
   const employee = db
     .prepare("SELECT id, username, display_name, role, active FROM employees WHERE username = ?")
     .get(normalized);
   if (!employee) throw new Error(`No employee with username ${normalized}.`);
   const before = employeeSnapshot(employee);
+  const issued = employee.role === "employee" ? await issueWorkerPin() : null;
   db.transaction(() => {
-    db.prepare("UPDATE employees SET active = 1, deactivated_at = NULL WHERE id = ?").run(employee.id);
+    if (issued) {
+      db.prepare(
+        "UPDATE employees SET active = 1, deactivated_at = NULL, password_hash = ?, pin_ciphertext = ? WHERE id = ?",
+      ).run(issued.passwordHash, issued.pinCiphertext, employee.id);
+    } else {
+      db.prepare("UPDATE employees SET active = 1, deactivated_at = NULL WHERE id = ?").run(employee.id);
+    }
     if (actor) {
       recordAdminAudit(db, {
         actor,
@@ -339,7 +362,9 @@ export function reactivateEmployee(db, username, actor) {
       });
     }
   })();
-  return { username: normalized, active: true };
+  const result = { username: normalized, active: true };
+  if (issued) result.pin = issued.pin;
+  return result;
 }
 
 /** Keeps every punch and timesheet. Cancels sessions and marks the account inactive. */

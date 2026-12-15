@@ -285,6 +285,36 @@ async function onQueueClick(event) {
   }
 }
 
+const changePinForm = document.querySelector("#change-pin-form");
+changePinForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const errorEl = document.querySelector("#change-pin-error");
+  const successEl = document.querySelector("#change-pin-success");
+  const submit = document.querySelector("#change-pin-submit");
+  errorEl.hidden = true;
+  successEl.hidden = true;
+  submit.disabled = true;
+  try {
+    const data = await api("/api/portal/pin", {
+      method: "POST",
+      body: {
+        currentPin: changePinForm.currentPin.value,
+        newPin: changePinForm.newPin.value,
+        repeatPin: changePinForm.repeatPin.value,
+      },
+    });
+    changePinForm.reset();
+    successEl.hidden = false;
+    successEl.textContent = t(data.message || "PIN changed.");
+  } catch (error) {
+    if (error.status === 401) return;
+    errorEl.hidden = false;
+    errorEl.textContent = error.displayMessage || translateError(error.message || "Could not change the PIN.");
+  } finally {
+    submit.disabled = false;
+  }
+});
+
 loginForm.addEventListener("submit", onLogin);
 logoutButton.addEventListener("click", onLogout);
 queue.addEventListener("click", onQueueClick);

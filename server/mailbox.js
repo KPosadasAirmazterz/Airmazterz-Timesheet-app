@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { projectLabel } from "./labels.js";
+import { openPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekStartMonday, zonedParts } from "./time.js";
 
 const FALLBACK_USERNAMES = ["p.mireles", "k.posadas"];
@@ -102,6 +103,52 @@ export function addMailboxItem(
   return id;
 }
 
+export function addPinNotice(db, { name, role, companyName, pinCiphertext, createdAt }) {
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO pin_notices (
+       id, status, subject_name, role_label, company_name, pin_ciphertext, created_at
+     ) VALUES (?, 'open', ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    String(name || "").slice(0, 200),
+    String(role || "").slice(0, 40),
+    String(companyName || "No company").slice(0, 200),
+    pinCiphertext,
+    createdAt,
+  );
+  return id;
+}
+
+function listPinNotices(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, status, subject_name, role_label, company_name, pin_ciphertext, created_at
+       FROM pin_notices
+       ORDER BY created_at DESC, id DESC`,
+    )
+    .all();
+  return rows.map((row) => {
+    let pin = "";
+    try {
+      pin = openPin(row.pin_ciphertext) || "";
+    } catch {
+      pin = "";
+    }
+    return {
+      id: row.id,
+      kind: "pin",
+      status: row.status,
+      name: row.subject_name,
+      role: row.role_label,
+      companyName: row.company_name,
+      pin,
+      createdAt: row.created_at,
+      actorName: row.subject_name,
+    };
+  });
+}
+
 function loadItem(db, id) {
   return (
     db
@@ -133,8 +180,7 @@ export function listMailbox(db) {
        ORDER BY m.created_at DESC, m.id DESC`,
     )
     .all();
-  return {
-    items: rows.map((row) => {
+  const items = rows.map((row) => {
       const responsible = responsibleAdmin(row, fallback);
       return {
         id: row.id,
@@ -155,8 +201,13 @@ export function listMailbox(db) {
         responsible,
         punches: weekPunches(db, row.employee_id, row.project_id, row.week_ending),
       };
-    }),
-  };
+    });
+  items.push(...listPinNotices(db));
+  items.sort((left, right) => {
+    if (left.createdAt === right.createdAt) return String(right.id).localeCompare(String(left.id));
+    return left.createdAt < right.createdAt ? 1 : -1;
+  });
+  return { items };
 }
 
 export function openMailboxItem(db, admin, id, now = new Date()) {
@@ -174,9 +225,40 @@ export function openMailboxItem(db, admin, id, now = new Date()) {
   return { id: item.id, weekEnding: item.week_ending };
 }
 
+function handlePinNotice(db, admin, notice, now) {
+  if (notice.status === "handled") throw httpError(409, "This item is already handled.");
+  const handledAt = now.toISOString();
+  const handledBy = admin?.name || admin?.username || "cli";
+  const actor = adminActor(admin);
+  db.transaction(() => {
+    const changed = db
+      .prepare(
+        `UPDATE pin_notices
+         SET status = 'handled', handled_at = ?, handled_by = ?
+         WHERE id = ? AND status = 'open'`,
+      )
+      .run(handledAt, handledBy, notice.id);
+    if (changed.changes !== 1) throw httpError(409, "This item is already handled.");
+    recordAdminAudit(db, {
+      actor,
+      action: "mailbox.handle",
+      targetType: "mailbox",
+      targetId: notice.id,
+      before: { name: notice.subject_name, status: "open" },
+      after: { name: notice.subject_name, status: "handled" },
+      now,
+    });
+  })();
+  return { id: notice.id, status: "handled", handledAt };
+}
+
 export function handleMailboxItem(db, admin, id, now = new Date()) {
   const item = loadItem(db, id);
-  if (!item) throw httpError(404, "Mailbox item not found.");
+  if (!item) {
+    const notice = db.prepare("SELECT id, status, subject_name FROM pin_notices WHERE id = ?").get(id);
+    if (!notice) throw httpError(404, "Mailbox item not found.");
+    return handlePinNotice(db, admin, notice, now);
+  }
   if (item.status === "handled") throw httpError(409, "This item is already handled.");
   const handledAt = now.toISOString();
   const handledBy = admin?.name || admin?.username || "cli";
