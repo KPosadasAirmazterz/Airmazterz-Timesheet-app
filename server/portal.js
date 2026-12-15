@@ -13,11 +13,12 @@ import {
   verifyStoredSecret,
 } from "./auth.js";
 import { projectLabel } from "./labels.js";
+import { randomPin, sealPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekStartMonday } from "./time.js";
 
 const PIN_RE = /^\d{6,8}$/;
 const NOTE_MAX = 500;
-const PORTAL_SCOPE = "portal";
+export const PORTAL_SCOPE = "portal";
 
 function fail(status, message) {
   const error = new Error(message);
@@ -70,7 +71,7 @@ function loginForemanName(value) {
   return cleaned;
 }
 
-function foremanAccountKey(username, name) {
+export function foremanAccountKey(username, name) {
   return `foreman:${username}:${name.toLowerCase()}`;
 }
 
@@ -137,7 +138,6 @@ export async function setCompanyPortal(db, companyId, { username, pin, active },
     nextUsername = null;
   }
   if (active && !nextUsername) throw fail(400, "Username is required.");
-  if (active && !hadHash && !pinProvided) throw fail(400, "PIN must be 6 to 8 digits.");
   if (pinProvided) assertPin(pin);
   if (nextUsername) {
     const clash = db
@@ -145,6 +145,24 @@ export async function setCompanyPortal(db, companyId, { username, pin, active },
       .get(nextUsername, company.id);
     if (clash) throw fail(400, `Username ${nextUsername} is already used.`);
   }
+  const now = new Date();
+  let nextPin = null;
+  let generated = false;
+  let pinHash = company.portal_pin_hash;
+  let pinCiphertext = company.portal_pin_ciphertext ?? null;
+  if (!active) {
+    pinCiphertext = null;
+  } else if (pinProvided) {
+    nextPin = pin;
+    pinHash = await bcrypt.hash(pin, BCRYPT_COST);
+    pinCiphertext = sealPin(pin);
+  } else if (company.portal_active !== 1 || !hadHash) {
+    nextPin = randomPin();
+    generated = true;
+    pinHash = await bcrypt.hash(nextPin, BCRYPT_COST);
+    pinCiphertext = sealPin(nextPin);
+  }
+  const wrotePin = Boolean(nextPin);
   const before = {
     id: company.id,
     name: company.name,
@@ -156,17 +174,15 @@ export async function setCompanyPortal(db, companyId, { username, pin, active },
     ...before,
     username: nextUsername,
     login: active ? "on" : "off",
-    credential: credentialLabel(hadHash, pinProvided),
+    credential: credentialLabel(hadHash, wrotePin),
   };
-  const now = new Date();
-  const pinHash = pinProvided ? await bcrypt.hash(pin, BCRYPT_COST) : company.portal_pin_hash;
   db.transaction(() => {
     db.prepare(
       `UPDATE companies
-       SET portal_username = ?, portal_pin_hash = ?, portal_active = ?, updated_at = ?
+       SET portal_username = ?, portal_pin_hash = ?, portal_pin_ciphertext = ?, portal_active = ?, updated_at = ?
        WHERE id = ?`,
-    ).run(nextUsername, pinHash, active ? 1 : 0, now.toISOString(), company.id);
-    if (!active || pinProvided || nextUsername !== company.portal_username) {
+    ).run(nextUsername, pinHash, pinCiphertext, active ? 1 : 0, now.toISOString(), company.id);
+    if (!active || wrotePin || nextUsername !== company.portal_username) {
       revokeCompanySessions(db, company.id, now);
     }
     recordAdminAudit(db, {
@@ -179,7 +195,9 @@ export async function setCompanyPortal(db, companyId, { username, pin, active },
       now,
     });
   })();
-  return { id: company.id, name: company.name, username: nextUsername, active };
+  const result = { id: company.id, name: company.name, username: nextUsername, active };
+  if (active && generated) result.pin = nextPin;
+  return result;
 }
 
 export function activeForemenByCompany(db) {
@@ -188,6 +206,24 @@ export function activeForemenByCompany(db) {
       `SELECT id, company_id, name
        FROM company_foremen
        WHERE active = 1
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all();
+  const byCompany = new Map();
+  for (const row of rows) {
+    const list = byCompany.get(row.company_id) || [];
+    list.push({ id: row.id, name: row.name });
+    byCompany.set(row.company_id, list);
+  }
+  return byCompany;
+}
+
+export function inactiveForemenByCompany(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, company_id, name
+       FROM company_foremen
+       WHERE active = 0
        ORDER BY name COLLATE NOCASE`,
     )
     .all();
@@ -215,12 +251,13 @@ export async function addCompanyForeman(db, companyId, { name, pin }, actor) {
   const now = new Date();
   const id = crypto.randomUUID();
   const pinHash = await bcrypt.hash(pin, BCRYPT_COST);
+  const pinCiphertext = sealPin(pin);
   const stamp = now.toISOString();
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO company_foremen (id, company_id, name, pin_hash, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?)`,
-    ).run(id, company.id, cleaned, pinHash, stamp, stamp);
+      `INSERT INTO company_foremen (id, company_id, name, pin_hash, pin_ciphertext, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+    ).run(id, company.id, cleaned, pinHash, pinCiphertext, stamp, stamp);
     recordAdminAudit(db, {
       actor: actor || "cli",
       action: "company.foreman_add",
@@ -243,7 +280,10 @@ export function removeCompanyForeman(db, companyId, foremanId, actor) {
   if (!foreman || foreman.active !== 1) throw fail(404, "Foreman not found.");
   const now = new Date();
   db.transaction(() => {
-    db.prepare("UPDATE company_foremen SET active = 0, updated_at = ? WHERE id = ?").run(now.toISOString(), foreman.id);
+    db.prepare("UPDATE company_foremen SET active = 0, pin_ciphertext = NULL, updated_at = ? WHERE id = ?").run(
+      now.toISOString(),
+      foreman.id,
+    );
     revokeForemanSessions(db, foreman.id, now);
     recordAdminAudit(db, {
       actor: actor || "cli",
@@ -256,6 +296,72 @@ export function removeCompanyForeman(db, companyId, foremanId, actor) {
     });
   })();
   return { id: foreman.id, companyId: company.id, name: foreman.name };
+}
+
+export async function reactivateCompanyForeman(db, companyId, foremanId, actor) {
+  const company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId);
+  if (!company) throw fail(404, "Company not found.");
+  const foreman = db
+    .prepare("SELECT id, name, active FROM company_foremen WHERE id = ? AND company_id = ?")
+    .get(foremanId, company.id);
+  if (!foreman || foreman.active !== 0) throw fail(404, "Foreman not found.");
+  const clash = db
+    .prepare(
+      `SELECT id FROM company_foremen
+       WHERE company_id = ? AND name = ? COLLATE NOCASE AND active = 1`,
+    )
+    .get(company.id, foreman.name);
+  if (clash) throw fail(400, "That name is already used for this company.");
+  const pin = randomPin();
+  const pinHash = await bcrypt.hash(pin, BCRYPT_COST);
+  const pinCiphertext = sealPin(pin);
+  const now = new Date();
+  db.transaction(() => {
+    db.prepare(
+      "UPDATE company_foremen SET active = 1, pin_hash = ?, pin_ciphertext = ?, updated_at = ? WHERE id = ?",
+    ).run(pinHash, pinCiphertext, now.toISOString(), foreman.id);
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "company.foreman_reactivate",
+      targetType: "company",
+      targetId: company.id,
+      before: { name: foreman.name, status: "removed" },
+      after: { name: foreman.name, credential: "set" },
+      now,
+    });
+  })();
+  return { id: foreman.id, companyId: company.id, name: foreman.name, pin, active: true };
+}
+
+export async function setForemanPin(db, companyId, foremanId, pin, actor) {
+  const company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId);
+  if (!company) throw fail(404, "Company not found.");
+  const foreman = db
+    .prepare("SELECT id, name, active FROM company_foremen WHERE id = ? AND company_id = ?")
+    .get(foremanId, company.id);
+  if (!foreman || foreman.active !== 1) throw fail(404, "Foreman not found.");
+  assertPin(pin);
+  const pinHash = await bcrypt.hash(pin, BCRYPT_COST);
+  const pinCiphertext = sealPin(pin);
+  const now = new Date();
+  db.transaction(() => {
+    db.prepare("UPDATE company_foremen SET pin_hash = ?, pin_ciphertext = ?, updated_at = ? WHERE id = ?").run(
+      pinHash,
+      pinCiphertext,
+      now.toISOString(),
+      foreman.id,
+    );
+    recordAdminAudit(db, {
+      actor: actor || "cli",
+      action: "company.foreman_pin",
+      targetType: "company",
+      targetId: company.id,
+      before: null,
+      after: { name: foreman.name, credential: "updated" },
+      now,
+    });
+  })();
+  return { id: foreman.id, companyId: company.id, name: foreman.name, pin };
 }
 
 async function foremanPortalLogin(db, req, { username, pin, foremanName, now }) {

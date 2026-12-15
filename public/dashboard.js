@@ -13,6 +13,7 @@ import {
   signInWithPasskey,
 } from "./passkey.js";
 import { isValidISODate, snapToSunday } from "./shared/dates.js";
+import { randomPin } from "./shared/pin.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -26,6 +27,7 @@ const dashStatus = document.querySelector("#dash-status");
 const panels = {
   out: document.querySelector("#panel-out"),
   mailbox: document.querySelector("#panel-mailbox"),
+  invoice: document.querySelector("#panel-invoice"),
   companies: document.querySelector("#panel-companies"),
   roster: document.querySelector("#panel-roster"),
   activity: document.querySelector("#panel-activity"),
@@ -36,7 +38,7 @@ const panels = {
   records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "mailbox", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
@@ -76,6 +78,33 @@ function field(labelText, control, className) {
   const label = el("label", className);
   label.append(labelText, control);
   return label;
+}
+
+function pinBox({ className, prefill = false, placeholder = "" } = {}) {
+  const input = document.createElement("input");
+  if (className) input.className = className;
+  input.type = "text";
+  input.inputMode = "numeric";
+  input.maxLength = 8;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  if (placeholder) input.placeholder = placeholder;
+  if (prefill) input.value = randomPin();
+  const button = el("button", "ghost", t("Random PIN"));
+  button.type = "button";
+  button.dataset.randomPin = "1";
+  button.addEventListener("click", () => {
+    input.value = randomPin();
+    input.focus();
+  });
+  const wrap = el("div", "pin-field");
+  wrap.append(input, button);
+  return { input, wrap };
+}
+
+function showPinResult(slot, result) {
+  slot.hidden = false;
+  slot.textContent = result.viewable ? result.pin : t(result.message || "Not viewable – set a new PIN to view");
 }
 
 function billRateRow({ trade = "", rate = "", snippet = "" } = {}) {
@@ -660,13 +689,12 @@ function renderPortal(company) {
   username.maxLength = 40;
   username.autocomplete = "off";
   username.value = company.portalUsername || "";
-  const pin = document.createElement("input");
-  pin.className = "portal-pin";
-  pin.type = "password";
-  pin.inputMode = "numeric";
-  pin.maxLength = 8;
-  pin.autocomplete = "new-password";
-  if (company.portalUsername) pin.placeholder = t("New PIN");
+  const portalPin = pinBox({
+    className: "portal-pin",
+    prefill: !company.portalActive,
+    placeholder: company.portalActive ? t("New PIN") : "",
+  });
+  const pin = portalPin.input;
   const active = selectEl(
     [
       { value: "yes", label: t("On") },
@@ -679,8 +707,16 @@ function renderPortal(company) {
   button.type = "button";
   button.dataset.savePortal = company.id;
   const pair = el("div", "dash-pair");
-  pair.append(field(t("Username"), username), field(t("PIN"), pin), field(t("Login"), active), button);
+  pair.append(field(t("Username"), username), field(t("PIN"), portalPin.wrap), field(t("Login"), active), button);
   block.append(pair);
+  if (company.portalActive) {
+    const show = el("button", "ghost", t("Show PIN"));
+    show.type = "button";
+    show.dataset.showCompanyPin = company.id;
+    const revealed = el("p", "pin-reveal");
+    revealed.hidden = true;
+    block.append(show, revealed);
+  }
   return block;
 }
 
@@ -699,28 +735,50 @@ function renderForemen(company) {
   for (const foreman of foremen) {
     const row = el("div", "dash-pair foreman-row");
     row.append(el("p", null, foreman.name));
+    const show = el("button", "ghost", t("Show PIN"));
+    show.type = "button";
+    show.dataset.showForemanPin = foreman.id;
+    show.dataset.foremanName = foreman.name;
     const remove = el("button", "ghost", t("Remove"));
     remove.type = "button";
     remove.dataset.removeForeman = foreman.id;
     remove.dataset.foremanName = foreman.name;
-    row.append(remove);
-    block.append(row);
+    row.append(show, remove);
+    const revealed = el("p", "pin-reveal");
+    revealed.hidden = true;
+    const reset = pinBox({ className: "foreman-reset-pin", placeholder: t("New PIN") });
+    const save = el("button", "primary-dark", t("Save PIN"));
+    save.type = "button";
+    save.dataset.saveForemanPin = foreman.id;
+    save.dataset.foremanName = foreman.name;
+    const resetRow = el("div", "dash-pair");
+    resetRow.append(field(t("New PIN"), reset.wrap), save);
+    block.append(row, revealed, resetRow);
+  }
+  const inactive = company.inactiveForemen || [];
+  if (inactive.length) {
+    block.append(el("p", "hint", t("Removed foremen")));
+    for (const foreman of inactive) {
+      const row = el("div", "dash-pair foreman-row");
+      row.append(el("p", null, foreman.name));
+      const revive = el("button", "ghost", t("Reactivate"));
+      revive.type = "button";
+      revive.dataset.reactivateForeman = foreman.id;
+      revive.dataset.foremanName = foreman.name;
+      row.append(revive);
+      block.append(row);
+    }
   }
   const name = document.createElement("input");
   name.className = "foreman-name-input";
   name.maxLength = 80;
   name.autocomplete = "off";
-  const pin = document.createElement("input");
-  pin.className = "foreman-pin";
-  pin.type = "password";
-  pin.inputMode = "numeric";
-  pin.maxLength = 8;
-  pin.autocomplete = "new-password";
+  const foremanPin = pinBox({ className: "foreman-pin", prefill: true });
   const add = el("button", "primary-dark", t("Add foreman"));
   add.type = "button";
   add.dataset.addForeman = company.id;
   const pair = el("div", "dash-pair");
-  pair.append(field(t("Name"), name), field(t("PIN"), pin), add);
+  pair.append(field(t("Name"), name), field(t("PIN"), foremanPin.wrap), add);
   block.append(pair);
   return block;
 }
@@ -1017,6 +1075,16 @@ function statusCell(worker) {
   if (worker.active) button.dataset.deactivateWorker = worker.id;
   else button.dataset.reactivateWorker = worker.id;
   cell.append(button);
+  if (worker.active) {
+    cell.append(document.createElement("br"));
+    const show = el("button", "ghost", t("Show PIN"));
+    show.type = "button";
+    show.dataset.showWorkerPin = worker.id;
+    cell.append(show);
+    const revealed = el("p", "pin-reveal");
+    revealed.hidden = true;
+    cell.append(revealed);
+  }
   return cell;
 }
 
@@ -1066,14 +1134,11 @@ function renderRoster(payload) {
   username.autocomplete = "off";
   username.autocapitalize = "none";
   username.spellcheck = false;
-  const pin = document.createElement("input");
+  const workerPin = pinBox({ prefill: true });
+  const pin = workerPin.input;
   pin.name = "pin";
-  pin.type = "password";
   pin.required = true;
   pin.minLength = 6;
-  pin.maxLength = 8;
-  pin.inputMode = "numeric";
-  pin.autocomplete = "new-password";
   const companyOptions = payload.companies.map((company) => ({
     value: company.id,
     label: company.active ? company.name : `${company.name} (inactive)`,
@@ -1106,7 +1171,7 @@ function renderRoster(payload) {
   form.append(
     field("Name", name, "span-2"),
     field("Username", username),
-    field("PIN", pin),
+    field("PIN", workerPin.wrap),
     field("Company", company),
     field("Pay rate", rate),
     field("Status", active),
@@ -1169,6 +1234,22 @@ function renderProfile(worker) {
   card.append(detailLine("Status", statusLabel(worker.active)));
   card.append(detailLine("Jobs", String(worker.jobCount)));
   card.append(detailLine("Username", worker.username));
+  if (worker.active) {
+    const show = el("button", "ghost", t("Show PIN"));
+    show.type = "button";
+    show.dataset.showWorkerPin = worker.id;
+    const revealed = el("p", "pin-reveal");
+    revealed.hidden = true;
+    const reset = pinBox({ placeholder: t("New PIN") });
+    reset.input.className = "worker-reset-pin";
+    const save = el("button", "primary-dark", t("Save PIN"));
+    save.type = "button";
+    save.dataset.saveWorkerPin = worker.id;
+    save.dataset.workerName = worker.name;
+    const resetRow = el("div", "dash-pair");
+    resetRow.append(field(t("New PIN"), reset.wrap), save);
+    card.append(show, revealed, resetRow);
+  }
   card.append(el("h3", null, "Job history"));
   if (!worker.jobs.length) {
     card.append(el("p", "empty-copy", "No jobs yet."));
@@ -1265,12 +1346,55 @@ function mailboxPunch(punch) {
   return item;
 }
 
+function renderPinNotice(item) {
+  const card = el("article", "card");
+  card.dataset.mailboxId = item.id;
+  card.append(el("h2", null, item.name));
+  card.append(el("p", null, t("PIN change")));
+  card.append(
+    el(
+      "p",
+      null,
+      t("{name} ({role}, {company}) changed their PIN.", {
+        name: item.name,
+        role: t(item.role),
+        company: item.companyName,
+      }),
+    ),
+  );
+  card.append(
+    el(
+      "p",
+      "pin-reveal",
+      item.pin ? t("The new PIN is {pin}.", { pin: item.pin }) : t("Not viewable – set a new PIN to view"),
+    ),
+  );
+  card.append(el("p", null, item.status === "handled" ? t("Status: handled") : t("Status: open")));
+  card.append(el("p", "hint", t("When: {when}", { when: formatWhen(item.createdAt) })));
+  if (item.status !== "handled") {
+    const actions = el("div", "button-row");
+    const handle = el("button", "primary-dark", t("Mark handled"));
+    handle.type = "button";
+    handle.dataset.handle = item.id;
+    actions.append(handle);
+    card.append(actions);
+  }
+  const error = el("p", "form-error");
+  error.hidden = true;
+  card.append(error);
+  return card;
+}
+
 function renderMailbox(payload) {
   panels.mailbox.replaceChildren();
   const stack = el("div", "stack");
   const items = payload?.items || [];
   if (!items.length) stack.append(el("p", "empty-copy", t("No mailbox items.")));
   for (const item of items) {
+    if (item.kind === "pin") {
+      stack.append(renderPinNotice(item));
+      continue;
+    }
     const card = el("article", "card");
     card.dataset.mailboxId = item.id;
     card.append(el("h2", null, item.workerName));
@@ -1693,6 +1817,7 @@ async function showTab(tab) {
   }
   scopeSwitch.hidden =
     tab === "mailbox" ||
+    tab === "invoice" ||
     tab === "activity" ||
     tab === "notes" ||
     tab === "password" ||
@@ -2214,15 +2339,42 @@ function bind() {
       const name = button.dataset.workerName;
       const reactivate = Boolean(button.dataset.confirmReactivate);
       guard(async () => {
-        await api(`/api/admin/employees/${id}/${reactivate ? "reactivate" : "deactivate"}`, {
+        const result = await api(`/api/admin/employees/${id}/${reactivate ? "reactivate" : "deactivate"}`, {
           method: "POST",
           body: {},
         });
         await loadRoster();
-        setStatus(reactivate ? t("Reactivated {name}.", { name }) : t("Deactivated {name}.", { name }));
+        setStatus(
+          reactivate
+            ? t("Reactivated {name}. The new PIN is {pin}.", { name, pin: result.pin })
+            : t("Deactivated {name}.", { name }),
+        );
       });
       return;
     }
+    if (button?.dataset.showWorkerPin) {
+      const slot = button.parentElement.querySelector(".pin-reveal");
+      guard(async () => {
+        const result = await api(`/api/admin/employees/${button.dataset.showWorkerPin}/pin/reveal`, {
+          method: "POST",
+          body: {},
+        });
+        if (slot) showPinResult(slot, result);
+      });
+      return;
+    }
+    if (button?.dataset.saveWorkerPin) {
+      const pin = button.parentElement.querySelector(".worker-reset-pin")?.value || "";
+      guard(async () => {
+        await api(`/api/admin/employees/${button.dataset.saveWorkerPin}/pin`, {
+          method: "POST",
+          body: { pin },
+        });
+        setStatus(t("Saved the PIN for {name}.", { name: button.dataset.workerName }));
+      });
+      return;
+    }
+    if (button?.dataset.randomPin) return;
     if (!event.target.closest("#roster-back") || state.returnTab === "week") return;
     const tab = state.returnTab || "roster";
     guard(async () => {
@@ -2345,6 +2497,51 @@ function bind() {
       });
       return;
     }
+    if (button.dataset.showForemanPin && card) {
+      const slot = button.closest(".foreman-row")?.nextElementSibling;
+      guard(async () => {
+        const result = await api(
+          `/api/admin/companies/${card.dataset.companyId}/foremen/${button.dataset.showForemanPin}/pin/reveal`,
+          { method: "POST", body: {} },
+        );
+        if (slot?.classList.contains("pin-reveal")) showPinResult(slot, result);
+      });
+      return;
+    }
+    if (button.dataset.saveForemanPin && card) {
+      const pin = button.parentElement.querySelector(".foreman-reset-pin")?.value || "";
+      guard(async () => {
+        const saved = await api(
+          `/api/admin/companies/${card.dataset.companyId}/foremen/${button.dataset.saveForemanPin}/pin`,
+          { method: "POST", body: { pin } },
+        );
+        await loadCompanies();
+        setStatus(t("Saved the PIN for {name}. The new PIN is {pin}.", { name: saved.name, pin: saved.pin }));
+      });
+      return;
+    }
+    if (button.dataset.reactivateForeman && card) {
+      guard(async () => {
+        const revived = await api(
+          `/api/admin/companies/${card.dataset.companyId}/foremen/${button.dataset.reactivateForeman}/reactivate`,
+          { method: "POST", body: {} },
+        );
+        await loadCompanies();
+        setStatus(t("Reactivated {name}. The new PIN is {pin}.", { name: revived.name, pin: revived.pin }));
+      });
+      return;
+    }
+    if (button.dataset.showCompanyPin && card) {
+      const slot = button.nextElementSibling;
+      guard(async () => {
+        const result = await api(`/api/admin/companies/${button.dataset.showCompanyPin}/portal/pin/reveal`, {
+          method: "POST",
+          body: {},
+        });
+        if (slot?.classList.contains("pin-reveal")) showPinResult(slot, result);
+      });
+      return;
+    }
     if (button.dataset.removeForeman && card) {
       const foremanName = button.dataset.foremanName || "";
       if (!window.confirm(t("Remove {name}?", { name: foremanName }))) return;
@@ -2364,12 +2561,19 @@ function bind() {
       const pin = card.querySelector(".portal-pin").value;
       const active = card.querySelector(".portal-active").value === "yes";
       guard(async () => {
-        await api(`/api/admin/companies/${button.dataset.savePortal}/portal`, {
+        const saved = await api(`/api/admin/companies/${button.dataset.savePortal}/portal`, {
           method: "POST",
           body: { username, pin, active },
         });
         await loadCompanies();
-        setStatus(t("Saved the company login for {name}.", { name: card.dataset.companyName }));
+        setStatus(
+          saved.pin
+            ? t("Saved the company login for {name}. The new PIN is {pin}.", {
+                name: card.dataset.companyName,
+                pin: saved.pin,
+              })
+            : t("Saved the company login for {name}.", { name: card.dataset.companyName }),
+        );
       });
       return;
     }

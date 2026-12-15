@@ -547,6 +547,24 @@ function migrate(db) {
   ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_truthful", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "employees", "pin_ciphertext", "TEXT");
+  ensureColumn(db, "companies", "portal_pin_ciphertext", "TEXT");
+  ensureColumn(db, "company_foremen", "pin_ciphertext", "TEXT");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pin_notices (
+      id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'handled')),
+      subject_name TEXT NOT NULL,
+      role_label TEXT NOT NULL,
+      company_name TEXT NOT NULL,
+      pin_ciphertext TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      handled_at TEXT,
+      handled_by TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS pin_notices_created ON pin_notices (created_at);
+  `);
 }
 
 function relaxPacketPayMethod(db) {

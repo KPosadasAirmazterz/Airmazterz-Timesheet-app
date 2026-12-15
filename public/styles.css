@@ -318,6 +318,33 @@ button:disabled {
   margin-top: 12px;
 }
 
+.pin-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.pin-field input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.pin-field button {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.pin-reveal {
+  margin: 8px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
 .days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
