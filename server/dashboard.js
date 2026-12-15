@@ -14,7 +14,15 @@ import {
 import { hoursBetween, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
 import { readMultipart } from "./multipart.js";
-import { activeForemenByCompany, addCompanyForeman, removeCompanyForeman, setCompanyPortal } from "./portal.js";
+import {
+  activeForemenByCompany,
+  addCompanyForeman,
+  inactiveForemenByCompany,
+  reactivateCompanyForeman,
+  removeCompanyForeman,
+  setCompanyPortal,
+  setForemanPin,
+} from "./portal.js";
 import { inspectProposal, previewProposal, PROPOSAL_MAX_BYTES, safeFilename } from "./proposal.js";
 import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
@@ -260,6 +268,7 @@ export function companiesPage(db, { scope, viewerId }) {
 
   const files = attachmentsByCompany(db);
   const foremenByCompany = activeForemenByCompany(db);
+  const inactiveByCompany = inactiveForemenByCompany(db);
   const rateRows = db
     .prepare("SELECT company_id, trade, hourly_rate FROM company_bill_rates ORDER BY position")
     .all();
@@ -313,6 +322,7 @@ export function companiesPage(db, { scope, viewerId }) {
       portalUsername: company.portal_username || "",
       portalActive: company.portal_active === 1,
       foremen: foremenByCompany.get(company.id) || [],
+      inactiveForemen: inactiveByCompany.get(company.id) || [],
       overtimeTerms: company.overtime_terms || "",
       billRates: ratesByCompany.get(company.id) || [],
       proposals: proposalsByCompany.get(company.id) || [],
@@ -495,6 +505,15 @@ export async function addCompanyForemanFromBody(db, employee, companyId, body) {
 
 export function removeCompanyForemanFromBody(db, employee, companyId, foremanId) {
   return removeCompanyForeman(db, companyId, foremanId, adminActor(employee));
+}
+
+export async function reactivateCompanyForemanFromBody(db, employee, companyId, foremanId) {
+  return reactivateCompanyForeman(db, companyId, foremanId, adminActor(employee));
+}
+
+export async function setForemanPinFromBody(db, employee, companyId, foremanId, body) {
+  const input = pick(body, ["pin"]);
+  return setForemanPin(db, companyId, foremanId, input.pin, adminActor(employee));
 }
 
 export function setProjectOwnerFromBody(db, employee, projectId, body) {

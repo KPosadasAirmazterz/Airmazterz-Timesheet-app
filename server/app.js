@@ -30,6 +30,8 @@ import {
   readScope,
   removeCompanyForemanFromBody,
   removeCompanyProposalFromBody,
+  reactivateCompanyForemanFromBody,
+  setForemanPinFromBody,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
   setWorkerNoteFromBody,
@@ -61,6 +63,14 @@ import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { getCompanyProposalFile } from "./companies.js";
 import { contentDisposition } from "./proposal.js";
 import { handleMailboxItem, listMailbox, openMailboxItem } from "./mailbox.js";
+import {
+  changePortalPin,
+  changeWorkerPin,
+  revealCompanyPin,
+  revealForemanPin,
+  revealWorkerPin,
+  setWorkerPin,
+} from "./pin-access.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 import {
@@ -297,6 +307,22 @@ export function createApp(db, options = {}) {
     res.json(req.employee);
   });
 
+  app.post(
+    "/api/pin",
+    (req, res, next) => {
+      const token = bearerToken(req);
+      if (token && readCompanySession(db, token)) {
+        return res.status(403).json({ error: "Worker login required." });
+      }
+      return requireCrew(req, res, next);
+    },
+    asyncRoute(async (req, res) => {
+      const result = await changeWorkerPin(db, req, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
   app.get("/api/projects", requireSession, (req, res) => {
     if (req.employee.role !== "admin") {
       const project = workerAssignment(db, req.employee.id).project;
@@ -522,6 +548,38 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post(
+    "/api/admin/companies/:id/foremen/:foremanId/reactivate",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await reactivateCompanyForemanFromBody(db, req.employee, req.params.id, req.params.foremanId));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies/:id/foremen/:foremanId/pin",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await setForemanPinFromBody(db, req.employee, req.params.id, req.params.foremanId, req.body));
+    }),
+  );
+
+  app.post("/api/admin/companies/:id/portal/pin/reveal", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(revealCompanyPin(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/foremen/:foremanId/pin/reveal", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(revealForemanPin(db, req.employee, req.params.id, req.params.foremanId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setCompanyOwnerFromBody(db, req.employee, req.params.id, req.body));
@@ -667,9 +725,25 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/employees/:id/reactivate", requireAdminButton, (req, res, next) => {
+  app.post(
+    "/api/admin/employees/:id/reactivate",
+    requireAdminButton,
+    asyncRoute(async (req, res) => {
+      res.json(await reactivateRosterWorker(db, req.employee, req.params.id, req.body));
+    }),
+  );
+
+  app.post(
+    "/api/admin/employees/:id/pin",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await setWorkerPin(db, req.employee, req.params.id, req.body?.pin));
+    }),
+  );
+
+  app.post("/api/admin/employees/:id/pin/reveal", requireAdminButton, (req, res, next) => {
     try {
-      res.json(reactivateRosterWorker(db, req.employee, req.params.id, req.body));
+      res.json(revealWorkerPin(db, req.employee, req.params.id));
     } catch (error) {
       next(error);
     }
@@ -818,6 +892,16 @@ export function createApp(db, options = {}) {
     revokeCompanySession(db, req.companySessionId);
     res.json({ ok: true });
   });
+
+  app.post(
+    "/api/portal/pin",
+    requireCompany,
+    asyncRoute(async (req, res) => {
+      const result = await changePortalPin(db, req, req.body);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
 
   app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
     try {

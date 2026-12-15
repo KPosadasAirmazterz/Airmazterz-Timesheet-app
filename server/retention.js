@@ -427,6 +427,7 @@ function clearWorkerSide(db, employee, now, bucket, uploadDir) {
        display_name = ?,
        username = ?,
        password_hash = 'removed',
+       pin_ciphertext = NULL,
        personal_deleted_at = ?
      WHERE id = ?`,
   ).run(retiredLabel, retiredName, now.toISOString(), employee.id);

@@ -318,6 +318,33 @@ button:disabled {
   margin-top: 12px;
 }
 
+.pin-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.pin-field input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.pin-field button {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.pin-reveal {
+  margin: 8px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
 .days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -517,6 +544,19 @@ button:disabled {
   color: var(--warn-ink);
   font-size: 13px;
   font-weight: 750;
+}
+
+.week-totals {
+  margin: 10px 0 0;
+  font-weight: 700;
+}
+
+.prior-flag {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
 }
 
 @media (max-width: 359px) {

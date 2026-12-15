@@ -104,6 +104,22 @@
         <button id="submit-timesheet" type="submit" class="primary-red submit" disabled data-i18n="Submit timesheet">Submit timesheet</button>
       </form>
 
+      <section id="change-pin-card" class="card" aria-labelledby="change-pin-heading">
+        <h2 id="change-pin-heading" data-i18n="Change PIN">Change PIN</h2>
+        <p class="hint" data-i18n="Enter the current PIN, then a new PIN of 6 to 8 digits. It cannot be all one digit or a straight run such as 123456.">Enter the current PIN, then a new PIN of 6 to 8 digits. It cannot be all one digit or a straight run such as 123456.</p>
+        <form id="change-pin-form">
+          <label for="current-pin" data-i18n="Current PIN">Current PIN</label>
+          <input id="current-pin" name="currentPin" type="password" inputmode="numeric" autocomplete="current-password" required>
+          <label for="new-pin" data-i18n="New PIN">New PIN</label>
+          <input id="new-pin" name="newPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="6" maxlength="8" required>
+          <label for="repeat-pin" data-i18n="Repeat new PIN">Repeat new PIN</label>
+          <input id="repeat-pin" name="repeatPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="6" maxlength="8" required>
+          <p id="change-pin-error" class="form-error" role="alert" hidden></p>
+          <div id="change-pin-success" class="banner success" role="status" hidden></div>
+          <button id="change-pin-submit" type="submit" class="primary-dark" data-i18n="Change PIN">Change PIN</button>
+        </form>
+      </section>
+
       <section id="documents-card" class="card" aria-labelledby="documents-heading">
         <h2 id="documents-heading">My documents</h2>
         <p class="hint">Scan an ID with your camera, or pick a photo or PDF. It is added to your file only.</p>
