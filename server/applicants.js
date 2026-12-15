@@ -366,6 +366,7 @@ function listItem(row) {
     submittedAt: row.created_at,
     submittedCentral: centralStamp(new Date(row.created_at)),
     hasPacket: row.has_packet === 1,
+    hired: Boolean(row.hired_at),
   };
 }
 
@@ -374,6 +375,7 @@ export function listApplicants(db, limit = 200) {
   const rows = db
     .prepare(
       `SELECT a.id, a.created_at, a.position, a.position_other, a.years_experience, a.full_name, a.phone,
+              a.hired_at,
               CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS has_packet
        FROM applications a
        LEFT JOIN new_hire_packets p ON p.application_id = a.id
@@ -420,6 +422,8 @@ function detail(row) {
     workHistory: JSON.parse(row.work_history_json),
     references: JSON.parse(row.references_json),
     consent: row.consent === 1,
+    hired: Boolean(row.hired_at),
+    workerId: row.hired_employee_id || null,
   };
 }
 
@@ -427,5 +431,8 @@ export function getApplicant(db, id) {
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) fail(404, "Applicant not found.");
   const row = db.prepare("SELECT * FROM applications WHERE id = ?").get(id);
   if (!row) fail(404, "Applicant not found.");
-  return { ...detail(row), hasPacket: applicationHasPacket(db, row.id) };
+  const workerName = row.hired_employee_id
+    ? db.prepare("SELECT display_name AS name FROM employees WHERE id = ?").get(row.hired_employee_id)?.name || ""
+    : "";
+  return { ...detail(row), hasPacket: applicationHasPacket(db, row.id), workerName };
 }

@@ -36,6 +36,8 @@ Open `http://localhost:3000`. The server listens on port 3000 unless `PORT` is s
 
 Social Security numbers, dates of birth, bank routing and account numbers, and I-9 ID numbers are encrypted with `FIELD_ENCRYPTION_KEY`. Admins open the packet from the applicant, or from **New-hire packet** on that worker's week review. Full numbers stay masked until the admin uses **Show Social Security number** (or the same kind of button for the other numbers). Each open and each show is written to the activity log, without the number itself.
 
+On a completed packet, **Approve and add to roster** creates an active worker, gives that worker a random PIN, and links this packet. The Social Security number is not copied onto the worker. Trade, phone, email, and pay method stay on the application and the packet. The same step can assign an existing company and a job site for that company. The applicant is marked hired and cannot be approved again.
+
 The acknowledgement sentences on the form are placeholders. A lawyer or Patrick has to replace them before a real hire. The app does not delete these records on a schedule.
 
 ## Create employees and projects

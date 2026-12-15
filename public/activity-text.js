@@ -46,6 +46,7 @@ const ACTION_LABELS = {
   "company.foreman_reactivate": "Reactivated foreman",
   "new_hire.attach": "Attached new-hire packet",
   "new_hire.send": "Sent new-hire packet",
+  "applicant.hire": "Approved and added to the roster",
   "retention.save": "Saved retention period",
   "retention.delete": "Deleted expired personal data",
 };

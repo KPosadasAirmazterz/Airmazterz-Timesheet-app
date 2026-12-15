@@ -1190,6 +1190,13 @@ const RETURN_LABELS = {
   week: "week review",
 };
 
+function assignmentCell(worker) {
+  const cell = document.createElement("td");
+  cell.textContent = worker.companyName || "—";
+  if (worker.siteLabel) cell.append(el("div", "hint", worker.siteLabel));
+  return cell;
+}
+
 function workerButton(name, id) {
   const open = el("button", "text-button", name);
   open.type = "button";
@@ -1294,7 +1301,7 @@ function renderRoster(payload) {
       nameCell.append(workerButton(worker.name, worker.id));
       row.append(
         nameCell,
-        el("td", null, worker.companyName || "—"),
+        assignmentCell(worker),
         el("td", null, formatPay(worker.hourlyRate)),
         statusCell(worker),
         el("td", null, String(worker.jobCount)),
@@ -1323,6 +1330,12 @@ function renderProfile(worker) {
   card.dataset.workerName = worker.name;
   card.append(el("h2", null, worker.name));
   card.append(detailLine("Company", worker.companyName || "—"));
+  card.append(detailLine(t("Job site"), worker.siteLabel || "—"));
+  if (worker.hasPacket) {
+    const packetLink = el("a", "ghost packet-link", t("New-hire packet"));
+    packetLink.href = `/admin/workers/${encodeURIComponent(worker.id)}`;
+    card.append(packetLink);
+  }
   card.append(detailLine("Pay rate", formatPay(worker.hourlyRate)));
   card.append(detailLine("Status", statusLabel(worker.active)));
   card.append(detailLine("Jobs", String(worker.jobCount)));

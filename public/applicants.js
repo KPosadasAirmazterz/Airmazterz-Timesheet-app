@@ -15,6 +15,8 @@ const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
   person: null,
   workers: [],
+  applicants: [],
+  placements: [],
 };
 
 function el(tag, className, text) {
@@ -93,7 +95,8 @@ function renderList(applicants) {
     );
     const meta = el("p", "hint", `${person.phone} · ${person.submittedCentral}`);
     button.append(meta);
-    if (person.hasPacket) button.append(el("p", "hint", t("New-hire packet")));
+    if (person.hired) button.append(el("p", "hint", t("Hired")));
+    else if (person.hasPacket) button.append(el("p", "hint", t("New-hire packet")));
     button.addEventListener("click", () => {
       showDetail(person.id).catch((error) => {
         if (!error?.redirect) setError(error.message || "Could not open that application.");
@@ -115,13 +118,20 @@ function renderDetail(person) {
   back.addEventListener("click", () => {
     setError("");
     state.person = null;
-    listEl.hidden = false;
-    listNote.hidden = false;
-    detailEl.hidden = true;
+    renderList(state.applicants);
   });
 
   const card = el("article", "card");
   card.append(el("h2", null, person.fullName));
+  if (person.hired) {
+    card.append(
+      el(
+        "p",
+        "hired-banner",
+        person.workerName ? t("On the roster as {name}", { name: person.workerName }) : t("Hired"),
+      ),
+    );
+  }
   const facts = el("dl", "detail-list");
   facts.append(
     term("Position", person.positionLabel),
@@ -230,10 +240,112 @@ async function sendLink(id, packetCard) {
   packetCard.replaceChildren(box, again);
 }
 
-async function openPacket(id, packetCard) {
-  setError("");
-  const packet = await api(`/api/admin/applicants/${encodeURIComponent(id)}/packet`);
-  const host = el("div");
+function payMethodText(method) {
+  if (method === "check_mail") return t("Paper check by mail");
+  if (method === "check_pickup") return t("Paper check picked up at the office");
+  return t("Direct deposit");
+}
+
+function rosterLink(workerId) {
+  const link = el("a", "ghost packet-link", t("Open this worker on the roster"));
+  link.href = `/admin#worker=${encodeURIComponent(workerId)}`;
+  return link;
+}
+
+function hiredSummary(packet) {
+  const box = el("div", "hired-banner");
+  const name = packet.employeeName || state.person?.workerName || "";
+  box.append(el("p", null, name ? t("On the roster as {name}", { name }) : t("Hired")));
+  if (packet.employeeId) box.append(rosterLink(packet.employeeId));
+  return box;
+}
+
+function hireConfirmation(worker) {
+  const box = el("div", "hired-banner");
+  box.id = "hire-confirmation";
+  box.append(el("h3", null, t("Added to the roster")));
+  box.append(el("p", null, t("{name} is an active worker.", { name: worker.name })));
+  const facts = el("dl", "detail-list");
+  facts.append(
+    term("Username", worker.username),
+    term("PIN", worker.pin),
+    term("Company", worker.companyName || t("No company")),
+    term("Job site", worker.siteLabel || t("No job site")),
+    term("Trade", worker.trade),
+    term("Phone", worker.phone),
+    term("Email", worker.email),
+    term("Pay method", payMethodText(worker.payMethod)),
+  );
+  box.append(facts);
+  box.append(
+    el(
+      "p",
+      null,
+      t("The PIN is {pin}. It is saved on this worker. Open the roster and use Show PIN if you need it again.", {
+        pin: worker.pin,
+      }),
+    ),
+  );
+  box.append(rosterLink(worker.id));
+  return box;
+}
+
+function fillJobSites(companySelect, siteSelect) {
+  const chosen = state.placements.find((item) => item.id === companySelect.value);
+  siteSelect.replaceChildren();
+  const none = el("option", null, t("No job site"));
+  none.value = "";
+  siteSelect.append(none);
+  siteSelect.disabled = !chosen;
+  if (!chosen) return;
+  for (const job of chosen.sites || []) {
+    const option = el("option", null, job.label);
+    option.value = job.id;
+    siteSelect.append(option);
+  }
+}
+
+function approveStep(id, packetCard) {
+  const step = el("div", "attach-row approve-step");
+  step.append(el("h3", null, t("Approve and add to roster")));
+  step.append(
+    el(
+      "p",
+      "hint",
+      t("This adds an active worker from this packet. The Social Security number stays on the packet. You can assign a company and a job site."),
+    ),
+  );
+  const companyLabel = el("label", null, t("Company"));
+  companyLabel.htmlFor = "approve-company";
+  const company = el("select");
+  company.id = "approve-company";
+  const noneCompany = el("option", null, t("No company"));
+  noneCompany.value = "";
+  company.append(noneCompany);
+  for (const item of state.placements) {
+    const option = el("option", null, item.name);
+    option.value = item.id;
+    company.append(option);
+  }
+  const siteLabel = el("label", null, t("Job site"));
+  siteLabel.htmlFor = "approve-site";
+  const site = el("select");
+  site.id = "approve-site";
+  company.addEventListener("change", () => fillJobSites(company, site));
+  fillJobSites(company, site);
+  const button = el("button", "primary-dark", t("Approve and add to roster"));
+  button.type = "button";
+  button.id = "approve-roster";
+  button.addEventListener("click", () => {
+    approveHire(id, packetCard, button, company.value, site.value).catch((error) => {
+      if (!error?.redirect) setError(error.message || "Could not add this worker.");
+    });
+  });
+  step.append(companyLabel, company, siteLabel, site, button);
+  return step;
+}
+
+function attachControls(id, packet, packetCard) {
   const attach = el("div", "attach-row");
   const select = el("select");
   select.id = "worker-select";
@@ -268,7 +380,23 @@ async function openPacket(id, packetCard) {
     link.href = `/admin/workers/${encodeURIComponent(packet.employeeId)}`;
     attach.append(el("p", null, t("Attached to {name}", { name: packet.employeeName })), link);
   }
-  packetCard.replaceChildren(host, attach);
+  return attach;
+}
+
+async function openPacket(id, packetCard) {
+  setError("");
+  const [packet, placements] = await Promise.all([
+    api(`/api/admin/applicants/${encodeURIComponent(id)}/packet`),
+    api("/api/admin/placements"),
+  ]);
+  state.placements = placements.companies || [];
+  const host = el("div");
+  const pieces = [];
+  if (packet.hired) pieces.push(hiredSummary(packet));
+  else if (!packet.employeeId) pieces.push(approveStep(id, packetCard));
+  pieces.push(host);
+  if (!packet.hired) pieces.push(attachControls(id, packet, packetCard));
+  packetCard.replaceChildren(...pieces);
   renderPacket(host, packet, {
     onReveal: async (field) => {
       const data = await api(`/api/admin/applicants/${encodeURIComponent(id)}/packet/reveal`, {
@@ -278,6 +406,39 @@ async function openPacket(id, packetCard) {
       return data.value;
     },
   });
+}
+
+async function approveHire(id, packetCard, button, companyId, projectId) {
+  setError("");
+  button.disabled = true;
+  const previous = button.textContent;
+  button.textContent = t("Adding…");
+  try {
+    const body = {};
+    if (companyId) body.companyId = companyId;
+    if (projectId) body.projectId = projectId;
+    const result = await api(`/api/admin/applicants/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      body,
+    });
+    const worker = result.worker;
+    if (state.person && state.person.id === id) {
+      state.person.hired = true;
+      state.person.workerId = worker.id;
+      state.person.workerName = worker.name;
+    }
+    const listed = state.applicants.find((person) => person.id === id);
+    if (listed) listed.hired = true;
+    state.workers = (await api("/api/admin/workers")).workers;
+    await openPacket(id, packetCard);
+    const existing = packetCard.querySelector(".hired-banner");
+    if (existing) existing.replaceWith(hireConfirmation(worker));
+    else packetCard.prepend(hireConfirmation(worker));
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = previous;
+    if (!error?.redirect) setError(error.message || "Could not add this worker.");
+  }
 }
 
 async function attachWorker(id, employeeId, packetCard) {
@@ -333,7 +494,8 @@ async function boot() {
   try {
     const [data, workers] = await Promise.all([api("/api/admin/applicants"), api("/api/admin/workers")]);
     state.workers = workers.workers;
-    renderList(data.applicants);
+    state.applicants = data.applicants;
+    renderList(state.applicants);
     const requested = new URLSearchParams(location.search).get("id");
     if (requested) await showDetail(requested);
   } catch (error) {

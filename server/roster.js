@@ -1,6 +1,7 @@
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
 import { assertHourlyRate, createEmployee, deactivateEmployee, reactivateEmployee } from "./accounts.js";
 import { listWorkerDocuments } from "./documents.js";
+import { mailboxJobLabel } from "./mailbox.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
 
 const NOTE_MAX = 2000;
@@ -134,7 +135,13 @@ function workerQuery(db) {
   return db
     .prepare(
       `SELECT e.id, e.display_name AS name, e.username, e.active, e.company_id,
+              e.assigned_project_id,
               c.name AS company_name,
+              p.name AS site_name,
+              sc.name AS site_company_name,
+              sc.address AS site_address,
+              sc.city AS site_city,
+              CASE WHEN hp.id IS NULL THEN 0 ELSE 1 END AS has_packet,
               (
                 SELECT pr.hourly_rate
                 FROM pay_rates pr
@@ -144,6 +151,9 @@ function workerQuery(db) {
               ) AS hourly_rate
        FROM employees e
        LEFT JOIN companies c ON c.id = e.company_id
+       LEFT JOIN projects p ON p.id = e.assigned_project_id
+       LEFT JOIN companies sc ON sc.id = p.company_id
+       LEFT JOIN new_hire_packets hp ON hp.employee_id = e.id
        WHERE e.role = 'employee'
        ORDER BY e.display_name COLLATE NOCASE, e.username`,
     )
@@ -151,12 +161,23 @@ function workerQuery(db) {
 }
 
 function mapWorker(row, counts) {
+  const siteLabel = row.site_name
+    ? mailboxJobLabel({
+        name: row.site_name,
+        companyName: row.site_company_name || row.company_name || "",
+        companyAddress: row.site_address || "",
+        companyCity: row.site_city || "",
+      })
+    : null;
   return {
     id: row.id,
     name: row.name,
     username: row.username,
     companyId: row.company_id ?? null,
     companyName: row.company_name ?? null,
+    projectId: row.assigned_project_id ?? null,
+    siteLabel,
+    hasPacket: row.has_packet === 1,
     hourlyRate: row.hourly_rate ?? null,
     active: row.active === 1,
     jobCount: counts.get(row.id) || 0,

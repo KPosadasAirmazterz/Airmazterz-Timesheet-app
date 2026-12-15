@@ -74,7 +74,9 @@ import {
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 import {
+  approveApplicant,
   attachPacket,
+  hirePlacements,
   listWorkers,
   openHireLink,
   revealField,
@@ -976,6 +978,22 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.get("/api/admin/placements", requireAdmin, (req, res, next) => {
+    try {
+      res.json(hirePlacements(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/admin/applicants/:id/approve",
+    requireAdminButton,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await approveApplicant(db, req.params.id, req.employee, req.body));
+    }),
+  );
 
   app.post("/api/admin/applicants/:id/hire-link", requireAdmin, (req, res, next) => {
     try {
