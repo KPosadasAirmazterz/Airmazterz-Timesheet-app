@@ -1,14 +1,19 @@
 import { t } from "./i18n.js";
 
 const ACTION_LABELS = {
+  "proposal.upload": "Uploaded proposal",
   "company.create": "Created company",
   "company.update": "Edited company",
+  "company.attachment": "Uploaded file",
   "company.set_owner": "Changed owner",
   "company.portal": "Updated company login",
   "company.foreman_add": "Added foreman",
   "company.foreman_remove": "Removed foreman",
   "timesheet.approve": "Approved timesheet",
   "punch.correct": "Corrected hours",
+  "mailbox.flag": "Flagged a problem",
+  "mailbox.open": "Opened the week",
+  "mailbox.handle": "Marked handled",
   "project.create": "Added job site",
   "project.assign": "Moved job site",
   "project.move": "Moved job site",
@@ -16,12 +21,16 @@ const ACTION_LABELS = {
   "employee.assign": "Updated assignment",
   "employee.set_pay_rate": "Saved hourly rate",
   "employee.create": "Added worker",
+  "employee.note": "Added note",
+  "employee.document": "Uploaded document",
   "admin.create": "Added admin",
   "employee.deactivate": "Deactivated worker",
+  "employee.reactivate": "Reactivated worker",
   "employee.delete": "Deleted worker",
   "project.deactivate": "Deactivated job site",
   "project.delete": "Deleted job site",
   "admin.password": "Changed password",
+  "employee.note": "Edited worker note",
   "api_key.create": "Created API key",
   "api_key.revoke": "Revoked API key",
   "passkey.revoke": "Revoked phone login",
@@ -30,6 +39,8 @@ const ACTION_LABELS = {
   "new_hire.reveal": "Showed a hidden number",
   "new_hire.attach": "Attached new-hire packet",
   "new_hire.send": "Sent new-hire packet",
+  "retention.save": "Saved retention period",
+  "retention.delete": "Deleted expired personal data",
 };
 
 const FIELD_LABELS = {
@@ -37,18 +48,37 @@ const FIELD_LABELS = {
   username: "Username",
   contactName: "Contact",
   phone: "Phone",
+  overtimeTerms: "Overtime terms",
+  billRates: "Bill rates",
+  proposalFile: "Proposal",
+  filename: "File",
+  textFound: "Text found",
+  sizeBytes: "Size",
+  error: "Error",
   city: "City",
   address: "Address",
   companyId: "Company",
   ownerId: "Owner",
   role: "Role",
   active: "Active",
+  hourlyRate: "Pay rate",
+  effectiveDate: "Effective date",
+  note: "Note",
+  documentType: "Document type",
+  filename: "File",
+  contentType: "Type",
+  sizeBytes: "Size",
+  uploadedBy: "Uploaded by",
+  attachmentId: "Attachment",
+  documentId: "Document",
   projectName: "Project",
   foreman: "Foreman",
   login: "Login",
   credential: "PIN",
   inHouseForeman: "Airmazterz foreman",
   reason: "Reason",
+  note: "Note",
+  weekEnding: "Week ending",
   clockInAt: "Clock in",
   clockOutAt: "Clock out",
   approvedBy: "Approved by",
@@ -57,6 +87,7 @@ const FIELD_LABELS = {
   where: "Where",
   field: "Field",
   worker: "Worker",
+  years: "Years",
 };
 
 const FIELD_ORDER = [
@@ -64,18 +95,36 @@ const FIELD_ORDER = [
   "username",
   "contactName",
   "phone",
+  "overtimeTerms",
+  "billRates",
+  "proposalFile",
+  "filename",
+  "textFound",
+  "error",
   "city",
   "address",
   "companyId",
   "ownerId",
   "role",
   "active",
+  "hourlyRate",
+  "effectiveDate",
+  "note",
+  "documentType",
+  "filename",
+  "contentType",
+  "sizeBytes",
+  "uploadedBy",
+  "attachmentId",
+  "documentId",
   "projectName",
   "foreman",
   "login",
   "credential",
   "inHouseForeman",
   "reason",
+  "note",
+  "weekEnding",
   "clockInAt",
   "clockOutAt",
   "approvedBy",
@@ -165,6 +214,14 @@ function displayValue(key, value, names) {
   if (key === "status") {
     if (value === "active") return t("Active");
     if (value === "revoked") return t("Revoked");
+    if (value === "open") return t("Open");
+    if (value === "handled") return t("Handled");
+  }
+  if (key === "hourlyRate") {
+    if (value == null || value === "") return "—";
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    return `$${number.toFixed(2)}`;
   }
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return value ? t("Yes") : t("No");
@@ -239,6 +296,7 @@ export function activitySummary(entry, names) {
   return {
     label,
     title,
+    name,
     meta,
     lines: activityChanges(entry, names),
   };

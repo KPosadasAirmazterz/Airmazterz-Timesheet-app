@@ -30,6 +30,7 @@ function migrate(db) {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL CHECK (role IN ('employee', 'admin')),
       active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+      note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -160,6 +161,20 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS companies_owner ON companies (owner_id);
 
+    CREATE TABLE IF NOT EXISTS company_attachments (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      stored_name TEXT NOT NULL UNIQUE,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      uploaded_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS company_attachments_company ON company_attachments (company_id, uploaded_at);
+
     CREATE TABLE IF NOT EXISTS admin_audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at TEXT NOT NULL,
@@ -183,6 +198,44 @@ function migrate(db) {
     BEGIN
       SELECT RAISE(ABORT, 'admin_audit is append-only');
     END;
+
+    CREATE TABLE IF NOT EXISTS worker_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      author TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS worker_notes_employee ON worker_notes (employee_id);
+
+    CREATE TRIGGER IF NOT EXISTS worker_notes_no_update
+    BEFORE UPDATE ON worker_notes
+    BEGIN
+      SELECT RAISE(ABORT, 'worker_notes is append-only');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS worker_notes_no_delete
+    BEFORE DELETE ON worker_notes
+    BEGIN
+      SELECT RAISE(ABORT, 'worker_notes is append-only');
+    END;
+
+    CREATE TABLE IF NOT EXISTS worker_documents (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      document_type TEXT NOT NULL CHECK (document_type IN ('drivers_license', 'other_id', 'certification', 'other')),
+      stored_name TEXT NOT NULL UNIQUE,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      uploaded_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS worker_documents_employee ON worker_documents (employee_id, uploaded_at);
   `);
   ensureColumn(db, "punches", "original_clock_in_at", "TEXT");
   ensureColumn(db, "punches", "original_clock_out_at", "TEXT");
@@ -190,6 +243,8 @@ function migrate(db) {
   ensureColumn(db, "punches", "corrected_at", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
+  ensureColumn(db, "employees", "note", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "employees", "assigned_project_id", "TEXT REFERENCES projects(id)");
   ensureColumn(db, "employees", "assigned_foreman", "TEXT");
   ensureColumn(db, "employees", "in_house_foreman", "INTEGER NOT NULL DEFAULT 0");
@@ -208,6 +263,7 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS projects_company ON projects (company_id);
     CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner_id);
     CREATE INDEX IF NOT EXISTS employees_assigned_project ON employees (assigned_project_id);
+    CREATE INDEX IF NOT EXISTS employees_company ON employees (company_id);
     CREATE UNIQUE INDEX IF NOT EXISTS companies_portal_username
       ON companies (portal_username)
       WHERE portal_username IS NOT NULL;
@@ -232,6 +288,22 @@ function migrate(db) {
       flagged_at TEXT NOT NULL,
       UNIQUE (employee_id, project_id, week_ending)
     );
+
+    CREATE TABLE IF NOT EXISTS mailbox_items (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('flag', 'hours')),
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'handled')),
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      week_ending TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      handled_at TEXT,
+      handled_by TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS mailbox_items_created ON mailbox_items (created_at);
 
     CREATE TABLE IF NOT EXISTS hour_resets (
       employee_id TEXT NOT NULL REFERENCES employees(id),
@@ -416,6 +488,56 @@ function migrate(db) {
     );
 
     CREATE INDEX IF NOT EXISTS new_hire_links_application ON new_hire_links (application_id);
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  ensureColumn(db, "employees", "hired_at", "TEXT");
+  ensureColumn(db, "employees", "deactivated_at", "TEXT");
+  ensureColumn(db, "employees", "personal_deleted_at", "TEXT");
+  ensureColumn(db, "applications", "personal_deleted_at", "TEXT");
+  db.exec(`
+    UPDATE employees
+    SET hired_at = created_at
+    WHERE role = 'employee' AND hired_at IS NULL;
+
+    UPDATE employees
+    SET deactivated_at = (
+      SELECT created_at FROM admin_audit
+      WHERE target_id = employees.id
+        AND action IN ('employee.deactivate', 'employee.delete')
+      ORDER BY id DESC
+      LIMIT 1
+    )
+    WHERE active = 0
+      AND deactivated_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM admin_audit
+        WHERE target_id = employees.id
+          AND action IN ('employee.deactivate', 'employee.delete')
+      );
+  `);
+  ensureColumn(db, "companies", "overtime_terms", "TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS company_bill_rates (
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      position INTEGER NOT NULL,
+      trade TEXT NOT NULL,
+      hourly_rate REAL NOT NULL,
+      PRIMARY KEY (company_id, position)
+    );
+
+    CREATE TABLE IF NOT EXISTS company_proposals (
+      company_id TEXT PRIMARY KEY REFERENCES companies(id),
+      filename TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      body BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
   ensureColumn(db, "new_hire_packets", "signature_png_ciphertext", "TEXT");
   ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");

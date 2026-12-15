@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { recordAdminAudit } from "./audit.js";
+import { isValidISODate } from "./time.js";
 
 export const BCRYPT_COST = 12;
 
@@ -69,7 +70,20 @@ function assertAdminId(db, ownerId) {
   return row.id;
 }
 
-export async function createEmployee(db, { username, name, pin, role = "employee", actor } = {}) {
+export function assertHourlyRate(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 500) {
+    throw new Error("Pay rate must be a dollar amount greater than 0 and at most 500.");
+  }
+  const cents = Math.round(value * 100);
+  if (Math.abs(value * 100 - cents) > 1e-6) {
+    throw new Error("Pay rate must be a dollar amount greater than 0 and at most 500.");
+  }
+  return cents / 100;
+}
+
+export async function createEmployee(db, options = {}) {
+  const { username, name, pin, role = "employee", actor } = options;
+  const active = options.active !== false;
   const normalized = normalizeUsername(username);
   assertUsername(normalized);
   if (role !== "employee" && role !== "admin") throw new Error("Role must be employee or admin.");
@@ -77,15 +91,49 @@ export async function createEmployee(db, { username, name, pin, role = "employee
   const displayName = cleanName(name, "Name");
   const existing = db.prepare("SELECT id FROM employees WHERE username = ?").get(normalized);
   if (existing) throw new Error(`Username ${normalized} already exists.`);
+  let company = null;
+  if (options.companyId != null) {
+    company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(options.companyId);
+    if (!company) throw new Error("Company not found.");
+  }
+  let hourlyRate = null;
+  let effectiveDate = null;
+  if (options.hourlyRate != null) {
+    hourlyRate = assertHourlyRate(options.hourlyRate);
+    if (!isValidISODate(options.effectiveDate)) throw new Error("effectiveDate must be a YYYY-MM-DD date.");
+    effectiveDate = options.effectiveDate;
+  }
   const passwordHash = await bcrypt.hash(pin, BCRYPT_COST);
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  const after = { id, username: normalized, name: displayName, role, active: true };
+  const after = { id, username: normalized, name: displayName, role, active };
+  if (company) after.companyId = company.id;
+  if (hourlyRate != null) {
+    after.hourlyRate = hourlyRate;
+    after.effectiveDate = effectiveDate;
+  }
+  const rateId = hourlyRate == null ? null : crypto.randomUUID();
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO employees (id, username, display_name, password_hash, role, active, created_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?)`,
-    ).run(id, normalized, displayName, passwordHash, role, createdAt);
+      `INSERT INTO employees (
+         id, username, display_name, password_hash, role, active, created_at, hired_at, company_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      normalized,
+      displayName,
+      passwordHash,
+      role,
+      active ? 1 : 0,
+      createdAt,
+      role === "employee" ? createdAt : null,
+      company ? company.id : null,
+    );
+    if (hourlyRate != null) {
+      db.prepare(
+        "INSERT INTO pay_rates (id, employee_id, hourly_rate, effective_date, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(rateId, id, hourlyRate, effectiveDate, createdAt);
+    }
     if (actor) {
       recordAdminAudit(db, {
         actor,
@@ -245,7 +293,9 @@ export function deactivateEmployee(db, username, actor) {
   const now = new Date().toISOString();
   const before = employeeSnapshot(employee);
   db.transaction(() => {
-    db.prepare("UPDATE employees SET active = 0 WHERE id = ?").run(employee.id);
+    db.prepare(
+      "UPDATE employees SET active = 0, deactivated_at = COALESCE(deactivated_at, ?) WHERE id = ?",
+    ).run(now, employee.id);
     db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(
       now,
       employee.id,
@@ -262,6 +312,34 @@ export function deactivateEmployee(db, username, actor) {
     }
   })();
   return { username: normalized, active: false };
+}
+
+/**
+ * Turns a deactivated account back on. Sessions stay cancelled; the person signs in again.
+ * Passkeys and API keys were not revoked by deactivate, so they work again once active is on.
+ * This matches employee.update when active is set back to true.
+ */
+export function reactivateEmployee(db, username, actor) {
+  const normalized = normalizeUsername(username);
+  const employee = db
+    .prepare("SELECT id, username, display_name, role, active FROM employees WHERE username = ?")
+    .get(normalized);
+  if (!employee) throw new Error(`No employee with username ${normalized}.`);
+  const before = employeeSnapshot(employee);
+  db.transaction(() => {
+    db.prepare("UPDATE employees SET active = 1, deactivated_at = NULL WHERE id = ?").run(employee.id);
+    if (actor) {
+      recordAdminAudit(db, {
+        actor,
+        action: "employee.reactivate",
+        targetType: "employee",
+        targetId: employee.id,
+        before,
+        after: { ...before, active: true },
+      });
+    }
+  })();
+  return { username: normalized, active: true };
 }
 
 /** Keeps every punch and timesheet. Cancels sessions and marks the account inactive. */

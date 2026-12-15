@@ -1,9 +1,10 @@
-import fs from "node:fs";
+import fs, { createReadStream } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { fillHirePage } from "../public/hire-content.js";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
+import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
 import {
@@ -22,16 +23,30 @@ import {
   addCompanyForemanFromBody,
   companiesPage,
   createCompanyFromBody,
+  createCompanyFromUpload,
   outNow,
+  previewProposalFromUpload,
   readScope,
   removeCompanyForemanFromBody,
   setCompanyOwnerFromBody,
   setProjectOwnerFromBody,
+  setWorkerNoteFromBody,
   setCompanyPortalFromBody,
   setWorkerAssignmentFromBody,
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
+  deactivateJobSite,
+  workerNotes,
 } from "./dashboard.js";
+import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
+import {
+  addWorkerNote,
+  createRosterWorker,
+  deactivateRosterWorker,
+  reactivateRosterWorker,
+  rosterPage,
+  workerProfile,
+} from "./roster.js";
 import {
   approveTimesheet,
   flagTimesheet,
@@ -41,6 +56,9 @@ import {
   revokeCompanySession,
 } from "./portal.js";
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
+import { getCompanyProposal } from "./companies.js";
+import { contentDisposition } from "./proposal.js";
+import { handleMailboxItem, listMailbox, openMailboxItem } from "./mailbox.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
 import {
@@ -54,6 +72,7 @@ import {
   viewPacket,
   viewWorker,
 } from "./new-hire.js";
+import { deleteExpiredRecords, retentionPage, saveRetentionYears } from "./retention.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -96,6 +115,8 @@ export function createApp(db, options = {}) {
   app.disable("x-powered-by");
   app.set("trust proxy", options.trustProxy ? 1 : false);
   const allowedOrigins = options.allowedOrigins || [];
+  const uploadDir = options.uploadDir;
+  const maxUploadBytes = uploadByteLimit(options.maxUploadBytes);
   const webauthn = options.webauthn || {};
 
   app.use(securityHeaders);
@@ -166,6 +187,45 @@ export function createApp(db, options = {}) {
     req.employee = agent.employee;
     req.sessionId = "api-key";
     return next();
+  }
+
+  // Crew sessions already 403 inside requireAdmin. A live company, foreman, or
+  // portal PIN session is not an employee session, so reject it here as 403.
+  // A deactivated admin's API key still falls through to requireAdmin and 401s.
+  function requireAdminButton(req, res, next) {
+    const token = bearerToken(req);
+    if (token && readCompanySession(db, token)) {
+      return res.status(403).json({ error: "Administrator login required." });
+    }
+    return requireAdmin(req, res, next);
+  }
+
+  function requireCrew(req, res, next) {
+    requireSession(req, res, () => {
+      if (req.employee.role !== "employee") {
+        return res.status(403).json({ error: "Worker login required." });
+      }
+      next();
+    });
+  }
+
+  function requireUploadDir() {
+    if (uploadDir) return;
+    const error = new Error("Uploads are not configured.");
+    error.status = 500;
+    throw error;
+  }
+
+  function sendStoredFile(res, file) {
+    res.setHeader("Content-Type", file.contentType);
+    res.setHeader("Content-Disposition", file.disposition);
+    res.setHeader("Content-Length", String(file.size));
+    const stream = createReadStream(file.path);
+    stream.on("error", () => {
+      if (!res.headersSent) res.status(404).json({ error: "File not found." });
+      else res.destroy();
+    });
+    stream.pipe(res);
   }
 
   app.post(
@@ -278,6 +338,39 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/documents", requireCrew, (req, res, next) => {
+    try {
+      res.json({ documents: listWorkerDocuments(db, req.employee.id) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/documents",
+    requireCrew,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const saved = await saveWorkerDocument(db, {
+        uploadDir,
+        employee: req.employee,
+        req,
+        maxBytes: maxUploadBytes,
+      });
+      res.status(201).json(saved);
+    }),
+  );
+
+  app.get(
+    "/api/documents/:id",
+    requireCrew,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const file = await readWorkerDocument(db, uploadDir, req.employee.id, req.params.id);
+      sendStoredFile(res, file);
+    }),
+  );
+
   app.post(
     "/api/agent/commands",
     asyncRoute(async (req, res) => {
@@ -355,9 +448,33 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/companies", requireAdmin, (req, res, next) => {
-    try {
+  app.post(
+    "/api/admin/proposals/extract",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.json(await previewProposalFromUpload(db, req.employee, req));
+    }),
+  );
+
+  app.post(
+    "/api/admin/companies",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if ((req.get("content-type") || "").includes("multipart/form-data")) {
+        res.status(201).json(await createCompanyFromUpload(db, req.employee, req));
+        return;
+      }
       res.status(201).json(createCompanyFromBody(db, req.employee, req.body));
+    }),
+  );
+
+  app.get("/api/admin/companies/:id/proposal", requireAdmin, (req, res, next) => {
+    try {
+      const file = getCompanyProposal(db, req.params.id);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Disposition", contentDisposition(file.filename));
+      res.setHeader("Content-Length", String(file.body.length));
+      res.end(file.body);
     } catch (error) {
       next(error);
     }
@@ -403,6 +520,48 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post(
+    "/api/admin/companies/:id/attachments",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const saved = await saveCompanyAttachment(db, {
+        uploadDir,
+        employee: req.employee,
+        companyId: req.params.id,
+        req,
+        maxBytes: maxUploadBytes,
+      });
+      res.status(201).json(saved);
+    }),
+  );
+
+  app.get(
+    "/api/admin/companies/:id/attachments/:attachmentId",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      if (!uploadDir) {
+        const error = new Error("Uploads are not configured.");
+        error.status = 500;
+        throw error;
+      }
+      const file = await readCompanyAttachment(db, uploadDir, req.params.id, req.params.attachmentId);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Disposition", file.disposition);
+      res.setHeader("Content-Length", String(file.size));
+      const stream = createReadStream(file.path);
+      stream.on("error", () => {
+        if (!res.headersSent) res.status(404).json({ error: "File not found." });
+        else res.destroy();
+      });
+      stream.pipe(res);
+    }),
+  );
+
   app.post("/api/admin/projects/:id/company", requireAdmin, (req, res, next) => {
     try {
       res.json(assignProjectFromBody(db, req.employee, req.params.id, req.body));
@@ -418,6 +577,95 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post("/api/admin/projects/:id/deactivate", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(deactivateJobSite(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
+    try {
+      const notes = workerNotes(db);
+      const packets = new Map(listWorkers(db).workers.map((worker) => [worker.id, worker.hasPacket]));
+      res.json({
+        workers: notes.workers.map((worker) => ({
+          ...worker,
+          hasPacket: packets.get(worker.id) === true,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/workers/:id/note", requireAdmin, (req, res, next) => {
+    try {
+      res.json(setWorkerNoteFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/roster", requireAdmin, (req, res, next) => {
+    try {
+      res.json(rosterPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/admin/employees",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await createRosterWorker(db, req.employee, req.body));
+    }),
+  );
+
+  app.get("/api/admin/employees/:id", requireAdmin, (req, res, next) => {
+    try {
+      res.json(workerProfile(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/notes", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(addWorkerNote(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/deactivate", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(deactivateRosterWorker(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/reactivate", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(reactivateRosterWorker(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get(
+    "/api/admin/employees/:id/documents/:documentId",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      requireUploadDir();
+      const file = await readWorkerDocument(db, uploadDir, req.params.id, req.params.documentId);
+      sendStoredFile(res, file);
+    }),
+  );
 
   app.post(
     "/api/admin/timesheets/:id/approve",
@@ -472,10 +720,58 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/mailbox", requireAdmin, (req, res, next) => {
+    try {
+      res.json(listMailbox(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/mailbox/:id/open", requireAdmin, (req, res, next) => {
+    try {
+      res.json(openMailboxItem(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/mailbox/:id/handled", requireAdmin, (req, res, next) => {
+    try {
+      res.json(handleMailboxItem(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/activity", requireAdmin, (req, res, next) => {
     try {
       const limit = typeof req.query.limit === "string" ? req.query.limit : undefined;
       res.json(activityFeed(db, limit));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/retention", requireAdmin, (req, res, next) => {
+    try {
+      res.json(retentionPage(db));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/retention", requireAdmin, (req, res, next) => {
+    try {
+      res.json(saveRetentionYears(db, req.employee, req.body?.years));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/retention/delete", requireAdmin, (req, res, next) => {
+    try {
+      res.json(deleteExpiredRecords(db, req.employee, req.body, new Date(), uploadDir));
     } catch (error) {
       next(error);
     }
@@ -604,14 +900,6 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.get("/api/admin/workers", requireAdmin, (req, res, next) => {
-    try {
-      res.json(listWorkers(db));
-    } catch (error) {
-      next(error);
-    }
-  });
-
   app.get("/api/admin/workers/:id/packet", requireAdmin, (req, res, next) => {
     try {
       res.json(viewWorker(db, req.params.id, req.employee));
@@ -708,7 +996,8 @@ export function createApp(db, options = {}) {
       return res.status(400).json({ error: "Invalid request." });
     }
     if (error?.status === 413) {
-      return res.status(413).json({ error: "Request is too large." });
+      const message = error.type === "entity.too.large" || !error.message ? "Request is too large." : error.message;
+      return res.status(413).json({ error: message });
     }
     if (error?.status === 503) {
       return res.status(503).json({ error: error.message });

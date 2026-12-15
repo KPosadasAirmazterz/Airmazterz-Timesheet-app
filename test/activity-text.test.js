@@ -19,6 +19,7 @@ const names = {
 test("activity labels are plain English and unknown actions still read as words", () => {
   assert.equal(actionLabel("company.create"), "Created company");
   assert.equal(actionLabel("company.update"), "Edited company");
+  assert.equal(actionLabel("company.attachment"), "Uploaded file");
   assert.equal(actionLabel("project.assign"), "Moved job site");
   assert.equal(actionLabel("project.move"), "Moved job site");
   assert.equal(actionLabel("company.set_owner"), "Changed owner");
@@ -29,8 +30,10 @@ test("activity labels are plain English and unknown actions still read as words"
   assert.equal(actionLabel("employee.assign"), "Updated assignment");
   assert.equal(actionLabel("employee.set_pay_rate"), "Saved hourly rate");
   assert.equal(actionLabel("employee.create"), "Added worker");
+  assert.equal(actionLabel("employee.document"), "Uploaded document");
   assert.equal(actionLabel("admin.create"), "Added admin");
   assert.equal(actionLabel("employee.deactivate"), "Deactivated worker");
+  assert.equal(actionLabel("employee.reactivate"), "Reactivated worker");
   assert.equal(actionLabel("employee.deactivate", { before: { role: "admin" } }), "Deactivated admin");
   assert.equal(actionLabel("employee.delete"), "Deleted worker");
   assert.equal(actionLabel("employee.delete", { before: { role: "admin" } }), "Deleted admin");
@@ -125,6 +128,29 @@ test("activity text shows only changed fields and resolves owner and company nam
   ]);
   assert.equal(created.join(" ").includes("246810"), false);
   assert.equal(created.join(" ").includes("$2b$"), false);
+
+  const uploaded = activityChanges(
+    {
+      before: null,
+      after: {
+        name: "ZZ Test Co",
+        filename: "signed proposal.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 42,
+        uploadedBy: "Test Admin (test.admin)",
+        attachmentId: "att-1",
+      },
+    },
+    names,
+  );
+  assert.deepEqual(uploaded, [
+    "Name: ZZ Test Co",
+    "File: signed proposal.pdf",
+    "Type: application/pdf",
+    "Size: 42",
+    "Uploaded by: Test Admin (test.admin)",
+    "Attachment: att-1",
+  ]);
 
   const removed = activityChanges(
     {

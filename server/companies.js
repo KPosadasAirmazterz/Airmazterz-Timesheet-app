@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { cleanName, normalizeUsername } from "./accounts.js";
 import { recordAdminAudit } from "./audit.js";
+import { billRatesText, inspectProposal, safeFilename } from "./proposal.js";
 
 function fail(status, message) {
   const error = new Error(message);
@@ -50,7 +51,23 @@ export function adminIdByUsername(db, username) {
   return row.id;
 }
 
-function companySnapshot(row) {
+function loadBillRates(db, companyId) {
+  return db
+    .prepare(
+      `SELECT trade, hourly_rate AS rate
+       FROM company_bill_rates
+       WHERE company_id = ?
+       ORDER BY position`,
+    )
+    .all(companyId);
+}
+
+function proposalFilename(db, companyId) {
+  const row = db.prepare("SELECT filename FROM company_proposals WHERE company_id = ?").get(companyId);
+  return row?.filename || "";
+}
+
+function companySnapshot(db, row) {
   return {
     id: row.id,
     name: row.name,
@@ -60,7 +77,60 @@ function companySnapshot(row) {
     address: row.address,
     active: row.active === 1,
     ownerId: row.owner_id,
+    overtimeTerms: row.overtime_terms || "",
+    billRates: billRatesText(loadBillRates(db, row.id)),
+    proposalFile: proposalFilename(db, row.id),
   };
+}
+
+const MAX_BILL_RATES = 40;
+
+export function normalizeBillRates(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) fail(400, "Invalid request.");
+  if (value.length > MAX_BILL_RATES) fail(400, "Too many bill rates.");
+  const seen = new Set();
+  const rates = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) fail(400, "Invalid request.");
+    const trade = cleanOptional(item.trade, "Trade or position", 80);
+    const rateText = item.rate == null ? "" : String(item.rate).trim();
+    if (!trade && !rateText) continue;
+    if (!trade || !rateText || !/[A-Za-z]/.test(trade)) {
+      fail(400, "Enter a trade or position and a bill rate, or remove the row.");
+    }
+    const cleaned = rateText.replace(/[$,\s]/g, "");
+    if (!/^\d{1,5}(\.\d{1,2})?$/.test(cleaned)) {
+      fail(400, "Bill rate must be greater than 0 and at most 10000.");
+    }
+    const rate = Number(cleaned);
+    if (!(rate > 0) || rate > 10000) fail(400, "Bill rate must be greater than 0 and at most 10000.");
+    const key = trade.toLowerCase();
+    if (seen.has(key)) fail(400, "Each trade or position can only be listed once.");
+    seen.add(key);
+    rates.push({ trade, rate });
+  }
+  return rates;
+}
+
+function storedProposal(proposal) {
+  if (proposal == null) return null;
+  if (!Buffer.isBuffer(proposal.buffer)) fail(400, "Choose a PDF or Word file (.docx).");
+  const inspected = inspectProposal(proposal.filename, proposal.buffer);
+  if (!inspected.ok) fail(400, inspected.error);
+  return {
+    filename: safeFilename(proposal.filename, inspected.kind === "pdf" ? "proposal.pdf" : "proposal.docx"),
+    contentType: inspected.contentType,
+    buffer: proposal.buffer,
+  };
+}
+
+function replaceBillRates(db, companyId, rates) {
+  db.prepare("DELETE FROM company_bill_rates WHERE company_id = ?").run(companyId);
+  const insert = db.prepare(
+    `INSERT INTO company_bill_rates (company_id, position, trade, hourly_rate) VALUES (?, ?, ?, ?)`,
+  );
+  rates.forEach((rate, index) => insert.run(companyId, index, rate.trade, rate.rate));
 }
 
 function projectSnapshot(row) {
@@ -109,6 +179,9 @@ export function createCompany(db, input, actor) {
   const address = cleanOptional(input?.address, "Address", 200);
   const active = input?.active == null ? true : asBool(input.active, "Active");
   const owner = requireActiveAdmin(db, input?.ownerId);
+  const overtimeTerms = cleanOptional(input?.overtimeTerms, "Overtime terms", 500);
+  const billRates = normalizeBillRates(input?.billRates);
+  const proposal = storedProposal(input?.proposal);
   const clash = db.prepare("SELECT id FROM companies WHERE name = ?").get(name);
   if (clash) fail(400, `Company "${name}" already exists.`);
   const id = crypto.randomUUID();
@@ -122,13 +195,23 @@ export function createCompany(db, input, actor) {
     address,
     active,
     ownerId: owner.id,
+    overtimeTerms,
+    billRates: billRatesText(billRates),
+    proposalFile: proposal?.filename || "",
   };
   db.transaction(() => {
     db.prepare(
       `INSERT INTO companies (
-         id, name, contact_name, phone, city, address, active, owner_id, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, name, contactName, phone, city, address, active ? 1 : 0, owner.id, now, now);
+         id, name, contact_name, phone, city, address, active, owner_id, overtime_terms, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, name, contactName, phone, city, address, active ? 1 : 0, owner.id, overtimeTerms, now, now);
+    replaceBillRates(db, id, billRates);
+    if (proposal) {
+      db.prepare(
+        `INSERT INTO company_proposals (company_id, filename, content_type, size_bytes, body, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(id, proposal.filename, proposal.contentType, proposal.buffer.length, proposal.buffer, now);
+    }
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "company.create",
@@ -151,22 +234,42 @@ export function updateCompany(db, id, patch, actor) {
     city: patch?.city == null ? current.city : cleanOptional(patch.city, "City", 80),
     address: patch?.address == null ? current.address : cleanOptional(patch.address, "Address", 200),
     active: patch?.active == null ? current.active === 1 : asBool(patch.active, "Active"),
+    overtimeTerms:
+      patch?.overtimeTerms == null ? current.overtime_terms || "" : cleanOptional(patch.overtimeTerms, "Overtime terms", 500),
   };
+  const nextRates = Object.hasOwn(patch || {}, "billRates") ? normalizeBillRates(patch.billRates) : loadBillRates(db, current.id);
   reservedName(next.name);
   if (next.name.toLowerCase() !== current.name.toLowerCase()) {
     const clash = db.prepare("SELECT id FROM companies WHERE name = ?").get(next.name);
     if (clash) fail(400, `Company "${next.name}" already exists.`);
   }
-  const before = companySnapshot(current);
-  const after = { ...before, ...next, ownerId: current.owner_id };
+  const before = companySnapshot(db, current);
+  const after = {
+    ...before,
+    ...next,
+    ownerId: current.owner_id,
+    billRates: billRatesText(nextRates),
+    proposalFile: before.proposalFile,
+  };
   if (same(before, after)) return after;
   const now = new Date().toISOString();
   db.transaction(() => {
     db.prepare(
       `UPDATE companies
-       SET name = ?, contact_name = ?, phone = ?, city = ?, address = ?, active = ?, updated_at = ?
+       SET name = ?, contact_name = ?, phone = ?, city = ?, address = ?, active = ?, overtime_terms = ?, updated_at = ?
        WHERE id = ?`,
-    ).run(next.name, next.contactName, next.phone, next.city, next.address, next.active ? 1 : 0, now, current.id);
+    ).run(
+      next.name,
+      next.contactName,
+      next.phone,
+      next.city,
+      next.address,
+      next.active ? 1 : 0,
+      next.overtimeTerms,
+      now,
+      current.id,
+    );
+    if (Object.hasOwn(patch || {}, "billRates")) replaceBillRates(db, current.id, nextRates);
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "company.update",
@@ -183,7 +286,7 @@ export function setCompanyOwner(db, id, ownerId, actor) {
   const current = getCompany(db, id);
   if (!current) fail(404, "Company not found.");
   const owner = requireActiveAdmin(db, ownerId);
-  const before = companySnapshot(current);
+  const before = companySnapshot(db, current);
   const after = { ...before, ownerId: owner.id };
   if (same(before, after)) return after;
   const now = new Date().toISOString();
@@ -249,6 +352,16 @@ export function setProjectOwner(db, projectId, ownerId, actor) {
     });
   })();
   return after;
+}
+
+export function getCompanyProposal(db, id) {
+  const company = getCompany(db, id);
+  if (!company) fail(404, "Company not found.");
+  const row = db
+    .prepare("SELECT filename, content_type, body FROM company_proposals WHERE company_id = ?")
+    .get(company.id);
+  if (!row) fail(404, "That company has no proposal.");
+  return { filename: row.filename, contentType: row.content_type, body: row.body };
 }
 
 export function companyDirectory(db) {

@@ -286,7 +286,86 @@ body {
   margin: 0;
 }
 
-#password-form button {
+.roster-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.roster-table {
+  width: 100%;
+  min-width: 34rem;
+  border-collapse: collapse;
+}
+
+.roster-table th,
+.roster-table td {
+  text-align: left;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.roster-table th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.roster-table .text-button {
+  min-height: 44px;
+  padding: 8px 0;
+  font-weight: 750;
+  text-align: left;
+}
+
+.roster-back {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.note-card p {
+  margin: 4px 0 0;
+}
+
+.job-history {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.job-history li {
+  margin: 6px 0;
+}
+
+.document-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.document-row .detail {
+  margin-bottom: 0;
+}
+
+.document-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.document-actions button {
+  flex: 1;
+}
+
+.audit-action .text-button,
+.worker h3 .text-button {
+  min-height: 44px;
+  font: inherit;
+  font-weight: 750;
+}
+
+#password-form button,
+.worker-note button {
   margin-top: 18px;
 }
 
@@ -329,7 +408,7 @@ body {
 
   .dash-tabs {
     flex: 1 1 auto;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .dash-scope {
@@ -387,6 +466,60 @@ body {
     justify-content: space-between;
     gap: 6px 16px;
   }
+
+  .roster-back {
+    width: auto;
+  }
+}
+
+.proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.proposal-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+label.proposal-filled input,
+label.proposal-filled textarea,
+.proposal-rate.proposal-filled input {
+  background: #fff4cc;
+  border-color: #c4922a;
+}
+
+.proposal-rate {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.proposal-rate.proposal-filled {
+  background: #fff8e6;
+  border: 1px solid #c4922a;
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.proposal-snippet {
+  display: block;
+  margin-top: 4px;
+  color: #6b5420;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.proposal-saved-rates {
+  margin: 4px 0 8px;
+  padding-left: 18px;
 }
 
 #invoice-panel {
@@ -407,4 +540,38 @@ body {
   .dash-tabs {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
+}
+
+.attachments {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.attachments h3 {
+  margin-top: 0;
+}
+
+.attachment-form {
+  display: grid;
+  gap: 8px;
+}
+
+.attachment-row {
+  margin-top: 12px;
+}
+
+.attachment-name {
+  font-weight: 750;
+}
+
+.attachment-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.attachments .attachment-form button,
+.attachments .attachment-actions button {
+  width: 100%;
 }

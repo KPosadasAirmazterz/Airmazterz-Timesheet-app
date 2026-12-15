@@ -1,6 +1,7 @@
-import { overtimeBadgeLabel } from "./admin.js";
+import { chicagoWallToIso, overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
+import { deletionBody } from "./retention-confirm.js";
 import { renderInvoice } from "./invoice-view.js";
 import {
   enrollPasskey,
@@ -24,27 +25,45 @@ const dashError = document.querySelector("#dash-error");
 const dashStatus = document.querySelector("#dash-status");
 const panels = {
   out: document.querySelector("#panel-out"),
+  mailbox: document.querySelector("#panel-mailbox"),
   companies: document.querySelector("#panel-companies"),
+  roster: document.querySelector("#panel-roster"),
   activity: document.querySelector("#panel-activity"),
+  notes: document.querySelector("#panel-notes"),
   password: document.querySelector("#panel-password"),
   phones: document.querySelector("#panel-phones"),
   keys: document.querySelector("#panel-keys"),
+  records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "companies", "activity", "password", "phones", "keys"];
+const TABS = ["out", "mailbox", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
   me: null,
   tab: "out",
   scope: "mine",
+  workerId: null,
+  returnTab: null,
   timer: null,
   busy: false,
   revealedKey: null,
   invoice: null,
+  retention: null,
+  pendingDelete: null,
   bound: false,
   passkeyReady: false,
 };
+
+function armConfirm(button, message, nextFlag, id) {
+  button.before(el("p", "hint confirm-copy", message));
+  button.textContent = t("Confirm");
+  button.dataset[nextFlag] = id;
+  delete button.dataset.deactivateWorker;
+  delete button.dataset.reactivateWorker;
+  delete button.dataset.deactivateSite;
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -57,6 +76,81 @@ function field(labelText, control, className) {
   const label = el("label", className);
   label.append(labelText, control);
   return label;
+}
+
+function billRateRow({ trade = "", rate = "", snippet = "" } = {}) {
+  const row = el("div", "proposal-rate");
+  const tradeInput = document.createElement("input");
+  tradeInput.name = "trade";
+  tradeInput.maxLength = 80;
+  tradeInput.autocomplete = "off";
+  tradeInput.value = trade;
+  const rateInput = document.createElement("input");
+  rateInput.name = "rate";
+  rateInput.inputMode = "decimal";
+  rateInput.maxLength = 12;
+  rateInput.autocomplete = "off";
+  rateInput.value = rate === "" || rate == null ? "" : String(rate);
+  const remove = el("button", "ghost", t("Remove"));
+  remove.type = "button";
+  remove.dataset.removeRate = "1";
+  row.append(field(t("Trade or position"), tradeInput), field(t("Bill rate"), rateInput), remove);
+  if (snippet) {
+    row.classList.add("proposal-filled");
+    row.append(el("p", "proposal-snippet", t("From the proposal: {snippet}", { snippet })));
+  }
+  return row;
+}
+
+function readBillRates(form) {
+  return [...form.querySelectorAll(".proposal-rate")]
+    .map((row) => ({
+      trade: row.querySelector("[name=trade]").value,
+      rate: row.querySelector("[name=rate]").value,
+    }))
+    .filter((row) => row.trade.trim() || String(row.rate).trim());
+}
+
+function fillProposalField(input, source) {
+  const value = source?.value || "";
+  input.value = value;
+  const label = input.closest("label");
+  if (!label) return;
+  label.classList.remove("proposal-filled");
+  const old = label.querySelector(".proposal-snippet");
+  if (old) old.remove();
+  if (!value) return;
+  label.classList.add("proposal-filled");
+  label.append(el("span", "proposal-snippet", t("From the proposal: {snippet}", { snippet: source.snippet || value })));
+}
+
+function applyProposal(form, result) {
+  const fields = result.fields || {};
+  fillProposalField(form.elements.name, fields.name);
+  fillProposalField(form.elements.contactName, fields.contactName);
+  fillProposalField(form.elements.phone, fields.phone);
+  fillProposalField(form.elements.overtimeTerms, fields.overtimeTerms);
+  const list = form.querySelector(".bill-rates");
+  list.replaceChildren();
+  for (const rate of fields.billRates || []) {
+    list.append(billRateRow({ trade: rate.trade, rate: rate.rate, snippet: rate.snippet }));
+  }
+}
+
+function appendBillRateEditor(form, rates) {
+  const overtime = document.createElement("textarea");
+  overtime.name = "overtimeTerms";
+  overtime.maxLength = 500;
+  overtime.value = "";
+  const list = el("div", "bill-rates span-2");
+  for (const rate of rates || []) list.append(billRateRow(rate));
+  const add = el("button", "ghost", t("Add bill rate"));
+  add.type = "button";
+  add.dataset.addRate = "1";
+  const addWrap = el("div", "span-2");
+  addWrap.append(add);
+  form.append(field(t("Overtime terms"), overtime, "span-2"), list, addWrap);
+  return overtime;
 }
 
 function selectEl(options, selected) {
@@ -89,6 +183,13 @@ function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
   if (!Number.isFinite(rounded)) return "0";
   return rounded.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function formatPay(value) {
+  if (value == null || value === "") return "—";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  return `$${number.toFixed(2)}`;
 }
 
 function ownerText(owner) {
@@ -132,13 +233,20 @@ function showAdminLogin(message) {
   showPasskeyLogin(passkeyButton);
 }
 
-async function api(path, { method = "GET", body } = {}) {
+const proposalFiles = new WeakMap();
+
+async function api(path, { method = "GET", body, form } = {}) {
   const headers = { Authorization: `Bearer ${state.token}` };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let payload;
+  if (form) payload = form;
+  else if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
   const response = await fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: payload,
   });
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) {
@@ -155,6 +263,89 @@ async function api(path, { method = "GET", body } = {}) {
   }
   if (!response.ok) throw new Error(data.error || "Request failed.");
   return data;
+}
+
+function filenameFromDisposition(header, fallback) {
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header || "");
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      return fallback || "document";
+    }
+  }
+  const plain = /filename="([^"]*)"/i.exec(header || "");
+  return (plain && plain[1]) || fallback || "document";
+}
+
+async function uploadAttachment(companyId, file) {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch(`/api/admin/companies/${companyId}/attachments`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${state.token}` },
+    body,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error(data.error || "Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) throw new Error(data.error || "Could not upload that file.");
+  return data;
+}
+
+async function fetchAttachment(companyId, attachmentId, fallbackName) {
+  const response = await fetch(`/api/admin/companies/${companyId}/attachments/${attachmentId}`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error("Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Could not open that file.");
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackName),
+  };
+}
+
+async function fetchWorkerDocument(workerId, documentId, fallbackName) {
+  const response = await fetch(`/api/admin/employees/${workerId}/documents/${documentId}`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401 || response.status === 403) {
+    leave();
+    const error = new Error("Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Could not open that file.");
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("Content-Disposition"), fallbackName),
+  };
+}
+
+function saveBlob(file) {
+  const url = URL.createObjectURL(file.blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 async function guard(work) {
@@ -209,7 +400,9 @@ function renderOut(payload) {
         const person = el("article", worker.longShift ? "worker long-shift" : "worker");
         person.dataset.workerName = worker.name;
         if (worker.longShift) person.dataset.longShift = "true";
-        person.append(el("h3", null, worker.name));
+        const heading = el("h3");
+        heading.append(workerButton(worker.name, worker.employeeId));
+        person.append(heading);
         const badge = overtimeBadgeLabel(worker.weeklyOvertime);
         if (badge) {
           const flag = el("p", "ot-flag", badge);
@@ -285,6 +478,53 @@ function renderSite(site, companyId, payload) {
   owner.append(field(t("Owner"), ownerSelect), ownerButton);
 
   block.append(move, owner);
+  if (site.active) {
+    const deactivate = el("button", "ghost", t("Deactivate"));
+    deactivate.type = "button";
+    deactivate.dataset.deactivateSite = site.id;
+    deactivate.dataset.deactivateName = site.name;
+    block.append(deactivate);
+  }
+  return block;
+}
+
+function renderAttachments(company) {
+  const block = el("div", "attachments");
+  block.append(el("h3", null, "Documents"));
+  const form = el("form", "attachment-form");
+  form.dataset.companyId = company.id;
+  const input = document.createElement("input");
+  input.type = "file";
+  input.name = "file";
+  input.accept = FILE_ACCEPT;
+  input.required = true;
+  const upload = el("button", "primary-dark", "Upload");
+  upload.type = "submit";
+  form.append(field("Attach a file", input), upload);
+  block.append(el("p", "hint", "PDF, images, Word, or Excel. 15 MB maximum."));
+  block.append(form);
+  const files = company.attachments || [];
+  if (files.length === 0) block.append(el("p", "hint attachment-empty", "No files yet."));
+  for (const file of files) {
+    const row = el("div", "attachment-row");
+    row.dataset.attachmentId = file.id;
+    row.append(el("p", "detail attachment-name", file.filename));
+    row.append(el("p", "hint", `${file.centralTime} · ${file.uploadedBy}`));
+    const actions = el("div", "attachment-actions");
+    const open = el("button", "ghost", "Open");
+    open.type = "button";
+    open.dataset.openAttachment = file.id;
+    open.dataset.companyId = company.id;
+    open.dataset.filename = file.filename;
+    const download = el("button", "ghost", "Download");
+    download.type = "button";
+    download.dataset.downloadAttachment = file.id;
+    download.dataset.companyId = company.id;
+    download.dataset.filename = file.filename;
+    actions.append(open, download);
+    row.append(actions);
+    block.append(row);
+  }
   return block;
 }
 
@@ -302,6 +542,23 @@ function renderCompanyCard(company, payload) {
   view.append(detailLine(t("City"), company.city));
   view.append(detailLine(t("Address"), company.address));
   view.append(detailLine(t("Owner"), ownerText(company.owner)));
+  if (company.overtimeTerms) view.append(detailLine(t("Overtime terms"), company.overtimeTerms));
+  if (company.billRates?.length) {
+    view.append(el("h3", null, t("Bill rates")));
+    const rates = el("ul", "proposal-saved-rates");
+    for (const rate of company.billRates) {
+      rates.append(el("li", null, `${rate.trade}: $${Number(rate.rate).toFixed(2)}`));
+    }
+    view.append(rates);
+  }
+  if (company.proposal) {
+    view.append(detailLine(t("Proposal"), company.proposal.filename));
+    const download = el("button", "ghost", t("Download proposal"));
+    download.type = "button";
+    download.dataset.downloadProposal = company.id;
+    download.dataset.proposalName = company.proposal.filename;
+    view.append(download);
+  }
   const edit = el("button", "ghost edit-button", t("Edit"));
   edit.type = "button";
   edit.dataset.edit = "1";
@@ -314,7 +571,7 @@ function renderCompanyCard(company, payload) {
   ownerButton.type = "button";
   ownerButton.dataset.saveCompanyOwner = company.id;
   ownerPair.append(field(t("Change owner"), ownerSelect), ownerButton);
-  view.append(ownerPair, renderPortal(company), renderForemen(company));
+  view.append(ownerPair, renderPortal(company), renderForemen(company), renderAttachments(company));
 
   if (company.sites.length === 0) view.append(el("p", "hint", t("No job sites yet.")));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
@@ -365,6 +622,8 @@ function renderCompanyCard(company, payload) {
     field(t("Address"), address),
     field(t("Active"), active),
   );
+  const overtime = appendBillRateEditor(form, company.billRates);
+  overtime.value = company.overtimeTerms || "";
   const actions = el("div", "dash-actions span-2");
   const save = el("button", "primary-dark", t("Save changes"));
   save.type = "submit";
@@ -601,6 +860,67 @@ function renderCompanies(payload, assignments) {
   createCard.append(el("h2", null, t("New company")));
   const form = el("form", "dash-form");
   form.id = "create-company";
+  const uploadRow = el("div", "proposal-actions span-2");
+  const upload = el("button", "primary-dark", t("Upload proposal"));
+  upload.type = "button";
+  upload.id = "upload-proposal";
+  const removeProposal = el("button", "ghost", t("Remove proposal"));
+  removeProposal.type = "button";
+  removeProposal.hidden = true;
+  const file = document.createElement("input");
+  file.type = "file";
+  file.id = "proposal-file";
+  file.className = "proposal-file";
+  file.accept = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  file.tabIndex = -1;
+  file.setAttribute("aria-hidden", "true");
+  uploadRow.append(upload, removeProposal, file);
+  const note = el(
+    "p",
+    "hint span-2",
+    t("PDF or Word, up to 15 MB. Nothing is saved until you press Save."),
+  );
+  upload.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => {
+    const chosen = file.files && file.files[0];
+    file.value = "";
+    if (!chosen) return;
+    guard(async () => {
+      upload.disabled = true;
+      const label = upload.textContent;
+      upload.textContent = t("Reading proposal…");
+      try {
+        const body = new FormData();
+        body.append("proposal", chosen, chosen.name);
+        const result = await api("/api/admin/proposals/extract", { method: "POST", form: body });
+        applyProposal(form, result);
+        proposalFiles.set(form, chosen);
+        removeProposal.hidden = false;
+        const filled =
+          result.fields?.name?.value ||
+          result.fields?.contactName?.value ||
+          result.fields?.phone?.value ||
+          result.fields?.overtimeTerms?.value ||
+          result.fields?.billRates?.length;
+        if (!result.textFound) setStatus(t("No text found in this proposal. The fields were left blank."));
+        else if (!filled) setStatus(t("No company fields were found in this proposal. The fields were left blank."));
+        else {
+          setStatus(
+            t("Filled in from {filename}. Review the highlighted fields, then press Save.", { filename: result.filename }),
+          );
+        }
+      } finally {
+        upload.disabled = false;
+        upload.textContent = label;
+      }
+    });
+  });
+  removeProposal.addEventListener("click", () => {
+    proposalFiles.delete(form);
+    removeProposal.hidden = true;
+    applyProposal(form, { fields: { name: {}, contactName: {}, phone: {}, overtimeTerms: {}, billRates: [] } });
+    setStatus(t("Proposal removed. Nothing was saved."));
+  });
   const name = document.createElement("input");
   name.name = "name";
   name.required = true;
@@ -634,9 +954,12 @@ function renderCompanies(payload, assignments) {
     "yes",
   );
   active.name = "active";
-  const submit = el("button", "primary-dark span-2", t("Create company"));
+  const submit = el("button", "primary-dark span-2", t("Save"));
   submit.type = "submit";
+  submit.id = "save-company";
   form.append(
+    uploadRow,
+    note,
     field(t("Company name"), name, "span-2"),
     field(t("Contact name"), contact),
     field(t("Phone"), phone),
@@ -644,8 +967,9 @@ function renderCompanies(payload, assignments) {
     field(t("Address"), address),
     field(t("Owner"), owner),
     field(t("Active"), active),
-    submit,
   );
+  appendBillRateEditor(form, []);
+  form.append(submit);
   createCard.append(form);
   columns.append(renderAssignments(assignments), createCard);
 
@@ -665,6 +989,327 @@ function renderCompanies(payload, assignments) {
   panels.companies.append(intro, columns);
 }
 
+function statusLabel(active) {
+  return active ? "Active" : "Deactivated";
+}
+
+function statusCell(worker) {
+  const cell = document.createElement("td");
+  cell.append(document.createTextNode(statusLabel(worker.active)));
+  cell.append(document.createElement("br"));
+  const button = el("button", "ghost", worker.active ? t("Deactivate") : t("Reactivate"));
+  button.type = "button";
+  button.dataset.workerName = worker.name;
+  if (worker.active) button.dataset.deactivateWorker = worker.id;
+  else button.dataset.reactivateWorker = worker.id;
+  cell.append(button);
+  return cell;
+}
+
+const RETURN_LABELS = {
+  out: "Out now",
+  companies: "Companies",
+  roster: "Roster",
+  activity: "Activity Log",
+  password: "Password",
+  week: "week review",
+};
+
+function workerButton(name, id) {
+  const open = el("button", "text-button", name);
+  open.type = "button";
+  open.dataset.openWorker = id;
+  return open;
+}
+
+function activityWorkerId(entry) {
+  if (entry?.targetType !== "employee" || !entry.targetId) return null;
+  const role = entry.after?.role || entry.before?.role;
+  if (role === "admin") return null;
+  if (role === "employee" || entry.action === "employee.note" || entry.action === "employee.document") {
+    return entry.targetId;
+  }
+  return null;
+}
+
+function renderRoster(payload) {
+  panels.roster.replaceChildren();
+  const intro = el("p", "hint", "Every worker. Pay rate is the latest rate effective today or earlier.");
+  const columns = el("div", "dash-columns");
+  const createCard = el("section", "card span-2");
+  createCard.append(el("h2", null, "New worker"));
+  const form = el("form", "dash-form");
+  form.id = "create-worker";
+  const name = document.createElement("input");
+  name.name = "name";
+  name.required = true;
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  const username = document.createElement("input");
+  username.name = "username";
+  username.required = true;
+  username.maxLength = 40;
+  username.autocomplete = "off";
+  username.autocapitalize = "none";
+  username.spellcheck = false;
+  const pin = document.createElement("input");
+  pin.name = "pin";
+  pin.type = "password";
+  pin.required = true;
+  pin.minLength = 6;
+  pin.maxLength = 8;
+  pin.inputMode = "numeric";
+  pin.autocomplete = "new-password";
+  const companyOptions = payload.companies.map((company) => ({
+    value: company.id,
+    label: company.active ? company.name : `${company.name} (inactive)`,
+  }));
+  const company = selectEl([{ value: "", label: "Choose a company" }, ...companyOptions], "");
+  company.name = "companyId";
+  company.required = true;
+  const rate = document.createElement("input");
+  rate.name = "hourlyRate";
+  rate.type = "number";
+  rate.required = true;
+  rate.min = "0.01";
+  rate.max = "500";
+  rate.step = "0.01";
+  rate.inputMode = "decimal";
+  const active = selectEl(
+    [
+      { value: "yes", label: "Active" },
+      { value: "no", label: "Deactivated" },
+    ],
+    "yes",
+  );
+  active.name = "active";
+  const submit = el("button", "primary-dark span-2", "Add worker");
+  submit.type = "submit";
+  if (!payload.companies.length) {
+    submit.disabled = true;
+    createCard.append(el("p", "hint", "Create a company on the Companies tab before adding a worker."));
+  }
+  form.append(
+    field("Name", name, "span-2"),
+    field("Username", username),
+    field("PIN", pin),
+    field("Company", company),
+    field("Pay rate", rate),
+    field("Status", active),
+    submit,
+  );
+  createCard.append(form);
+
+  const tableCard = el("section", "card span-2");
+  tableCard.append(el("h2", null, "Workers"));
+  if (!payload.workers.length) {
+    tableCard.append(el("p", "empty-copy", "No workers yet."));
+  } else {
+    const wrap = el("div", "roster-wrap");
+    const table = document.createElement("table");
+    table.className = "roster-table";
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const label of ["Name", "Company", "Pay rate", "Status", "Jobs"]) {
+      headRow.append(el("th", null, label));
+    }
+    head.append(headRow);
+    const body = document.createElement("tbody");
+    for (const worker of payload.workers) {
+      const row = document.createElement("tr");
+      row.dataset.workerName = worker.name;
+      const nameCell = document.createElement("td");
+      nameCell.append(workerButton(worker.name, worker.id));
+      row.append(
+        nameCell,
+        el("td", null, worker.companyName || "—"),
+        el("td", null, formatPay(worker.hourlyRate)),
+        statusCell(worker),
+        el("td", null, String(worker.jobCount)),
+      );
+      body.append(row);
+    }
+    table.append(head, body);
+    wrap.append(table);
+    tableCard.append(wrap);
+  }
+  columns.append(createCard, tableCard);
+  panels.roster.append(intro, columns);
+}
+
+function renderProfile(worker) {
+  panels.roster.replaceChildren();
+  const backLabel = `Back to ${RETURN_LABELS[state.returnTab] || "Roster"}`;
+  const back =
+    state.returnTab === "week"
+      ? el("a", "ghost roster-back", backLabel)
+      : el("button", "ghost roster-back", backLabel);
+  back.id = "roster-back";
+  if (state.returnTab === "week") back.href = "/";
+  else back.type = "button";
+  const card = el("section", "card");
+  card.dataset.workerName = worker.name;
+  card.append(el("h2", null, worker.name));
+  card.append(detailLine("Company", worker.companyName || "—"));
+  card.append(detailLine("Pay rate", formatPay(worker.hourlyRate)));
+  card.append(detailLine("Status", statusLabel(worker.active)));
+  card.append(detailLine("Jobs", String(worker.jobCount)));
+  card.append(detailLine("Username", worker.username));
+  card.append(el("h3", null, "Job history"));
+  if (!worker.jobs.length) {
+    card.append(el("p", "empty-copy", "No jobs yet."));
+  } else {
+    const history = el("ul", "job-history");
+    for (const job of worker.jobs) {
+      const item = el("li");
+      item.dataset.weekEnding = job.weekEnding;
+      item.dataset.projectName = job.projectName;
+      const where = job.companyName ? `${job.projectName} (${job.companyName})` : job.projectName;
+      item.textContent = `${where} · week ending ${job.weekEnding} · ${formatHours(job.hours)} hours`;
+      history.append(item);
+    }
+    card.append(history);
+  }
+
+  const documents = el("section", "card");
+  documents.append(el("h2", null, "Documents"));
+  documents.append(el("p", "hint", "Uploaded by this worker. A document cannot be deleted here."));
+  const files = worker.documents || [];
+  if (!files.length) documents.append(el("p", "empty-copy", "No documents yet."));
+  for (const doc of files) {
+    const row = el("div", "document-row");
+    row.dataset.documentId = doc.id;
+    row.append(el("p", "detail", doc.typeLabel));
+    row.append(el("p", "hint", `${doc.filename} · ${doc.centralTime}`));
+    const actions = el("div", "document-actions");
+    const view = el("button", "ghost", "View");
+    view.type = "button";
+    view.dataset.viewDocument = doc.id;
+    view.dataset.filename = doc.filename;
+    const download = el("button", "ghost", "Download");
+    download.type = "button";
+    download.dataset.downloadDocument = doc.id;
+    download.dataset.filename = doc.filename;
+    actions.append(view, download);
+    row.append(actions);
+    documents.append(row);
+  }
+
+  const notes = el("section", "card");
+  notes.append(el("h2", null, "Notes"));
+  notes.append(el("p", "hint", "Newest first. A note cannot be edited or deleted."));
+  if (!worker.notes.length) notes.append(el("p", "empty-copy", "No notes yet."));
+  for (const note of worker.notes) {
+    const item = el("article", "note-card");
+    item.dataset.noteId = String(note.id);
+    item.append(el("p", "audit-meta", `${note.author} · ${note.centralTime}`));
+    item.append(el("p", null, note.body));
+    notes.append(item);
+  }
+  const form = el("form", "dash-form");
+  form.id = "add-note";
+  const body = document.createElement("textarea");
+  body.name = "body";
+  body.required = true;
+  body.maxLength = 2000;
+  const save = el("button", "primary-dark", "Add note");
+  save.type = "submit";
+  form.append(field("Note", body, "span-2"), save);
+  notes.append(form);
+  panels.roster.append(back, card, documents, notes);
+}
+
+function mailboxPunch(punch) {
+  const item = el("li", "punch");
+  item.append(
+    el("p", "punch-when", `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`),
+    el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
+  );
+  const inn = document.createElement("input");
+  inn.type = "datetime-local";
+  inn.className = "correct-in";
+  inn.value = punch.clockInWall || "";
+  const out = document.createElement("input");
+  out.type = "datetime-local";
+  out.className = "correct-out";
+  out.value = punch.clockOutWall || "";
+  const reason = document.createElement("input");
+  reason.className = "correct-reason";
+  reason.maxLength = 500;
+  reason.placeholder = t("Why this time changed");
+  reason.required = true;
+  const save = el("button", "ghost", t("Fix hours"));
+  save.type = "button";
+  save.dataset.correctPunch = punch.id;
+  const inLabel = el("label", null, t("Clock in"));
+  inLabel.append(inn);
+  const outLabel = el("label", null, t("Clock out"));
+  outLabel.append(out);
+  const reasonLabel = el("label", null, t("Reason"));
+  reasonLabel.append(reason);
+  item.append(inLabel, outLabel, reasonLabel, save);
+  return item;
+}
+
+function renderMailbox(payload) {
+  panels.mailbox.replaceChildren();
+  const stack = el("div", "stack");
+  const items = payload?.items || [];
+  if (!items.length) stack.append(el("p", "empty-copy", t("No mailbox items.")));
+  for (const item of items) {
+    const card = el("article", "card");
+    card.dataset.mailboxId = item.id;
+    card.append(el("h2", null, item.workerName));
+    card.append(el("p", null, item.projectName));
+    card.append(el("p", "hint", t("Week of {start} to {end}", {
+      start: formatCalendar(item.weekStart),
+      end: formatCalendar(item.weekEnding),
+    })));
+    card.append(el("p", null, item.kind === "hours" ? t("Hour edit") : t("Flag")));
+    card.append(el("p", null, item.status === "handled" ? t("Status: handled") : t("Status: open")));
+    card.append(el("p", null, t("Who: {name}", { name: item.actorName })));
+    card.append(el("p", null, `${t("Note")}: ${item.note}`));
+    card.append(el("p", "hint", t("When: {when}", { when: formatWhen(item.createdAt) })));
+    const responsible = item.responsible
+      ? t("Responsible: {name}", {
+          name: item.responsible.username
+            ? `${item.responsible.name} (${item.responsible.username})`
+            : item.responsible.name,
+        })
+      : t("No one assigned");
+    card.append(el("p", null, responsible));
+    const actions = el("div", "button-row");
+    const open = el("button", "ghost", t("Open the week"));
+    open.type = "button";
+    open.dataset.openWeek = item.id;
+    actions.append(open);
+    if (item.status !== "handled") {
+      const handle = el("button", "primary-dark", t("Mark handled"));
+      handle.type = "button";
+      handle.dataset.handle = item.id;
+      actions.append(handle);
+    }
+    card.append(actions);
+    const punches = item.punches || [];
+    if (!punches.length) {
+      card.append(el("p", "hint", t("No punches for this week.")));
+    } else {
+      const list = el("ul", "punch-log");
+      for (const punch of punches) list.append(mailboxPunch(punch));
+      card.append(list);
+    }
+    const error = el("p", "form-error");
+    error.hidden = true;
+    card.append(error);
+    stack.append(card);
+  }
+  panels.mailbox.append(stack);
+}
+
+async function loadMailbox() {
+  renderMailbox(await api("/api/admin/mailbox"));
+}
+
 function renderActivity(payload, directory) {
   const names = nameIndex(directory);
   panels.activity.replaceChildren();
@@ -676,7 +1321,15 @@ function renderActivity(payload, directory) {
     const card = el("article", "card");
     card.dataset.action = entry.action;
     const head = el("div", "audit-head");
-    head.append(el("h2", "audit-action", summary.title));
+    const title = el("h2", "audit-action");
+    const workerId = activityWorkerId(entry);
+    if (workerId && summary.name) {
+      title.append(`${summary.label} · `);
+      title.append(workerButton(summary.name, workerId));
+    } else {
+      title.textContent = summary.title;
+    }
+    head.append(title);
     head.append(el("p", "audit-meta", summary.meta));
     card.append(head);
     if (summary.lines.length === 0) {
@@ -788,6 +1441,215 @@ async function loadCompanies() {
   renderCompanies(payload, assignments);
 }
 
+function formatDay(iso) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "America/Chicago",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function removalText(record) {
+  if (record.kind === "applicant") {
+    return record.hasPacket
+      ? t("Removes the application and the new-hire packet: W-4, I-9, direct deposit, and signature.")
+      : t("Removes the application.");
+  }
+  return record.hasPacket
+    ? t("Removes the name, sign-in, and new-hire packet. Hours and pay rates stay.")
+    : t("Removes the name and sign-in. Hours and pay rates stay.");
+}
+
+function kindLabel(kind) {
+  if (kind === "applicant") return t("Applicant");
+  if (kind === "former_admin") return t("Former admin");
+  return t("Former worker");
+}
+
+function renderRecords(payload) {
+  panels.records.replaceChildren();
+  const setting = el("form", "card");
+  setting.id = "retention-form";
+  const years = el("input");
+  years.id = "retention-years";
+  years.name = "years";
+  years.type = "number";
+  years.min = "1";
+  years.max = "25";
+  years.step = "1";
+  years.inputMode = "numeric";
+  years.required = true;
+  years.value = String(payload.years);
+  const label = el("label", null, t("Years"));
+  label.htmlFor = "retention-years";
+  const save = el("button", "primary-dark", t("Save"));
+  save.type = "submit";
+  setting.append(
+    el("h2", null, t("Record retention")),
+    label,
+    years,
+    save,
+    el("p", "hint", t("How long to keep personal records for applicants and former workers.")),
+    el("p", "hint", t("Nothing is deleted on its own. Use Delete expired records when you are ready.")),
+  );
+  if (payload.taxWarning) {
+    const warning = el(
+      "p",
+      "banner failure",
+      t("Tax records such as Form W-4 and pay data are normally kept 4 years. This period is under 4 years. Hours and pay rates stay. A lawyer should confirm this period."),
+    );
+    warning.id = "retention-warning";
+    warning.setAttribute("role", "status");
+    setting.append(warning);
+  }
+  panels.records.append(setting);
+
+  const list = el("section", "card");
+  list.append(el("h2", null, t("Records past retention")));
+  if (!payload.records.length) {
+    list.append(el("p", "empty-copy", t("No records are past the retention period.")));
+    panels.records.append(list);
+    return;
+  }
+
+  if (state.pendingDelete) {
+    const count = state.pendingDelete.recordId ? 1 : payload.records.length;
+    const box = el("div", "banner failure");
+    box.id = "retention-confirm-box";
+    box.setAttribute("role", "alert");
+    box.append(el(
+      "p",
+      null,
+      count === 1
+        ? t("This permanently removes personal details from {count} expired record. Hours and pay rates stay. The activity log stores the record ID and field names, not the values.", { count })
+        : t("This permanently removes personal details from {count} expired records. Hours and pay rates stay. The activity log stores record IDs and field names, not the values.", { count }),
+    ));
+    const row = el("div", "button-row");
+    const confirm = el("button", "primary-dark", t("Confirm delete"));
+    confirm.id = "retention-confirm";
+    confirm.type = "button";
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.id = "retention-cancel";
+    cancel.type = "button";
+    row.append(confirm, cancel);
+    box.append(row);
+    list.append(box);
+  }
+
+  for (const record of payload.records) {
+    const card = el("article", "worker");
+    card.dataset.recordId = record.id;
+    card.append(el("h3", null, record.name));
+    card.append(el("p", null, kindLabel(record.kind)));
+    card.append(el(
+      "p",
+      null,
+      record.anchorKind === "application"
+        ? t("Applied {date}", { date: formatDay(record.anchor) })
+        : t("Left on {date}", { date: formatDay(record.anchor) }),
+    ));
+    card.append(el("p", null, t("Eligible since {date}", { date: formatDay(record.eligibleOn) })));
+    if (record.i9Governs && record.i9EligibleOn) {
+      card.append(el(
+        "p",
+        "hint",
+        t("Form I-9 is kept until {date}. That is the later of 3 years after the hire date or 1 year after the worker left.", {
+          date: formatDay(record.i9EligibleOn),
+        }),
+      ));
+    }
+    card.append(el("p", "hint", removalText(record)));
+    if (!state.pendingDelete) {
+      const button = el("button", "ghost", t("Delete this record"));
+      button.type = "button";
+      button.dataset.deleteRecord = record.id;
+      card.append(button);
+    }
+    list.append(card);
+  }
+
+  if (!state.pendingDelete) {
+    const all = el("button", "primary-dark", t("Delete expired records"));
+    all.id = "retention-ask-all";
+    all.type = "button";
+    list.append(all);
+  }
+  panels.records.append(list);
+}
+
+async function loadRecords() {
+  const payload = await api("/api/admin/retention");
+  state.retention = payload;
+  renderRecords(payload);
+}
+
+async function loadRoster() {
+  const payload = await api("/api/admin/roster");
+  renderRoster(payload);
+}
+
+function showRosterPanel() {
+  state.tab = "roster";
+  for (const name of TABS) {
+    const on = name === "roster";
+    document.querySelector(`#tab-${name}`).setAttribute("aria-selected", on ? "true" : "false");
+    panels[name].hidden = !on;
+  }
+  scopeSwitch.hidden = true;
+  armTimer();
+}
+
+async function openWorker(workerId, origin) {
+  const worker = await api(`/api/admin/employees/${workerId}`);
+  state.returnTab = origin;
+  state.workerId = worker.id;
+  showRosterPanel();
+  renderProfile(worker);
+}
+
+async function loadProfile(workerId) {
+  const worker = await api(`/api/admin/employees/${workerId}`);
+  state.workerId = worker.id;
+  renderProfile(worker);
+}
+
+function renderNotes(payload) {
+  panels.notes.replaceChildren();
+  const intro = el("p", "hint", "One note per worker. The crew cannot see or submit these.");
+  const stack = el("div", "dash-columns");
+  const workers = payload?.workers || [];
+  if (!workers.length) {
+    stack.append(el("p", "empty-copy", "No workers yet."));
+  }
+  for (const worker of workers) {
+    const form = el("form", "card worker-note");
+    form.dataset.workerId = worker.id;
+    const title = el("h2", null, worker.name);
+    const meta = el("p", "hint", worker.active ? worker.username : `${worker.username} · inactive`);
+    const label = el("label", null, "Note");
+    const area = document.createElement("textarea");
+    area.id = `worker-note-${worker.id}`;
+    area.name = "note";
+    area.maxLength = 2000;
+    area.value = worker.note || "";
+    label.htmlFor = area.id;
+    const button = el("button", "primary-dark", "Save note");
+    button.type = "submit";
+    form.append(title, meta, label, area, button);
+    stack.append(form);
+  }
+  panels.notes.append(intro, stack);
+}
+
+async function loadNotes() {
+  const payload = await api("/api/admin/workers");
+  renderNotes(payload);
+}
+
 async function loadActivity() {
   const payload = await api("/api/admin/activity?limit=100");
   let directory = { admins: [], companies: [], unassigned: [], allCompanies: [] };
@@ -815,13 +1677,31 @@ async function showTab(tab) {
     document.querySelector(`#tab-${name}`).setAttribute("aria-selected", on ? "true" : "false");
     panels[name].hidden = !on;
   }
-  scopeSwitch.hidden = tab === "activity" || tab === "password" || tab === "phones" || tab === "keys";
+  scopeSwitch.hidden =
+    tab === "mailbox" ||
+    tab === "activity" ||
+    tab === "notes" ||
+    tab === "password" ||
+    tab === "roster" ||
+    tab === "phones" ||
+    tab === "keys" ||
+    tab === "records";
   armTimer();
   if (tab === "out") await loadOut();
+  else if (tab === "mailbox") await loadMailbox();
   else if (tab === "companies") await loadCompanies();
-  else if (tab === "activity") await loadActivity();
+  else if (tab === "roster") {
+    state.workerId = null;
+    state.returnTab = null;
+    await loadRoster();
+  } else if (tab === "activity") await loadActivity();
+  else if (tab === "notes") await loadNotes();
   else if (tab === "phones") await loadPhones();
   else if (tab === "keys") await loadKeys();
+  else if (tab === "records") {
+    state.pendingDelete = null;
+    await loadRecords();
+  }
 }
 
 function setScope(scope) {
@@ -936,6 +1816,31 @@ function bind() {
     });
   }
 
+  panels.notes.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const workerId = form.dataset.workerId;
+    const submit = form.querySelector("button");
+    guard(async () => {
+      submit.disabled = true;
+      const label = submit.textContent;
+      submit.textContent = "Saving…";
+      try {
+        const saved = await api(`/api/admin/workers/${workerId}/note`, {
+          method: "POST",
+          body: { note: form.note.value },
+        });
+        await loadNotes();
+        setStatus(`Saved the note for ${saved.name}.`);
+      } finally {
+        if (submit.isConnected) {
+          submit.disabled = false;
+          submit.textContent = label;
+        }
+      }
+    });
+  });
+
   document.querySelector("#password-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target;
@@ -989,21 +1894,59 @@ function bind() {
   panels.companies.addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target;
+    if (form.classList.contains("attachment-form")) {
+      const input = form.querySelector('input[type="file"]');
+      const submit = form.querySelector('button[type="submit"]');
+      guard(async () => {
+        const chosen = input.files && input.files[0];
+        if (!chosen) {
+          setError("Choose a file to upload.");
+          return;
+        }
+        submit.disabled = true;
+        try {
+          const saved = await uploadAttachment(form.dataset.companyId, chosen);
+          await loadCompanies();
+          setStatus(`Uploaded ${saved.filename}.`);
+        } finally {
+          if (submit.isConnected) submit.disabled = false;
+        }
+      });
+      return;
+    }
     guard(async () => {
       if (form.id === "create-company") {
         const data = formData(form);
-        const created = await api("/api/admin/companies", {
-          method: "POST",
-          body: {
-            name: data.name,
-            contactName: data.contactName,
-            phone: data.phone,
-            city: data.city,
-            address: data.address,
-            ownerId: data.ownerId,
-            active: data.active === "yes",
-          },
-        });
+        const payload = {
+          name: data.name,
+          contactName: data.contactName,
+          phone: data.phone,
+          city: data.city,
+          address: data.address,
+          ownerId: data.ownerId,
+          active: data.active === "yes",
+          overtimeTerms: data.overtimeTerms || "",
+          billRates: readBillRates(form),
+        };
+        const proposal = proposalFiles.get(form);
+        let created;
+        if (proposal) {
+          const body = new FormData();
+          body.append("name", payload.name);
+          body.append("contactName", payload.contactName || "");
+          body.append("phone", payload.phone || "");
+          body.append("city", payload.city || "");
+          body.append("address", payload.address || "");
+          body.append("ownerId", payload.ownerId);
+          body.append("active", payload.active ? "yes" : "no");
+          body.append("overtimeTerms", payload.overtimeTerms);
+          body.append("billRates", JSON.stringify(payload.billRates));
+          body.append("proposal", proposal, proposal.name);
+          created = await api("/api/admin/companies", { method: "POST", form: body });
+        } else {
+          created = await api("/api/admin/companies", { method: "POST", body: payload });
+        }
+        proposalFiles.delete(form);
         await loadCompanies();
         setStatus(t("Created {name}.", { name: created.name }));
         return;
@@ -1019,6 +1962,8 @@ function bind() {
             city: data.city,
             address: data.address,
             active: data.active === "yes",
+            overtimeTerms: data.overtimeTerms || "",
+            billRates: readBillRates(form),
           },
         });
         await loadCompanies();
@@ -1072,6 +2017,54 @@ function bind() {
     });
   });
 
+  panels.records.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (form.id !== "retention-form") return;
+    event.preventDefault();
+    guard(async () => {
+      const years = Number(new FormData(form).get("years"));
+      const saved = await api("/api/admin/retention", { method: "POST", body: { years } });
+      state.retention = saved;
+      state.pendingDelete = null;
+      renderRecords(saved);
+      setStatus(t("Saved the retention period."));
+    });
+  });
+
+  panels.records.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button || !state.retention) return;
+    if (button.id === "retention-ask-all") {
+      state.pendingDelete = { recordId: null };
+      renderRecords(state.retention);
+      return;
+    }
+    if (button.dataset.deleteRecord) {
+      state.pendingDelete = { recordId: button.dataset.deleteRecord };
+      renderRecords(state.retention);
+      return;
+    }
+    if (button.id === "retention-cancel") {
+      state.pendingDelete = null;
+      renderRecords(state.retention);
+      return;
+    }
+    if (button.id !== "retention-confirm") return;
+    const body = deletionBody(state.pendingDelete, true);
+    if (!body) return;
+    guard(async () => {
+      const result = await api("/api/admin/retention/delete", { method: "POST", body });
+      state.pendingDelete = null;
+      await loadRecords();
+      const count = result.deleted;
+      setStatus(
+        count === 1
+          ? t("Deleted {count} expired record.", { count })
+          : t("Deleted {count} expired records.", { count }),
+      );
+    });
+  });
+
   panels.phones.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button?.dataset.revokePasskey) return;
@@ -1105,6 +2098,125 @@ function bind() {
     });
   });
 
+  panels.roster.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    guard(async () => {
+      if (form.id === "create-worker") {
+        const data = formData(form);
+        const created = await api("/api/admin/employees", {
+          method: "POST",
+          body: {
+            name: data.name,
+            username: data.username,
+            pin: data.pin,
+            companyId: data.companyId,
+            hourlyRate: data.hourlyRate,
+            active: data.active === "yes",
+          },
+        });
+        state.workerId = null;
+        await loadRoster();
+        setStatus(`Added ${created.name}.`);
+        return;
+      }
+      if (form.id === "add-note" && state.workerId) {
+        const data = formData(form);
+        await api(`/api/admin/employees/${state.workerId}/notes`, {
+          method: "POST",
+          body: { body: data.body },
+        });
+        await loadProfile(state.workerId);
+        setStatus("Added a note.");
+      }
+    });
+  });
+
+  dash.addEventListener("click", (event) => {
+    const open = event.target.closest("[data-open-worker]");
+    if (!open) return;
+    const panel = open.closest("[role='tabpanel']");
+    let origin = state.tab;
+    if (panel?.id === "panel-out") origin = "out";
+    else if (panel?.id === "panel-activity") origin = "activity";
+    else if (panel?.id === "panel-roster") origin = state.workerId ? state.returnTab : "roster";
+    guard(async () => {
+      setStatus("");
+      await openWorker(open.dataset.openWorker, origin);
+    });
+  });
+
+  panels.roster.addEventListener("click", (event) => {
+    const docButton = event.target.closest("[data-view-document], [data-download-document]");
+    if (docButton && state.workerId) {
+      const opening = Boolean(docButton.dataset.viewDocument);
+      const popup = opening ? window.open("about:blank", "_blank") : null;
+      const documentId = docButton.dataset.viewDocument || docButton.dataset.downloadDocument;
+      guard(async () => {
+        try {
+          const file = await fetchWorkerDocument(state.workerId, documentId, docButton.dataset.filename);
+          if (opening && popup && !popup.closed) {
+            const url = URL.createObjectURL(file.blob);
+            popup.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+            setStatus(`Opened ${file.filename}.`);
+            return;
+          }
+          if (popup && !popup.closed) popup.close();
+          saveBlob(file);
+          setStatus(`Downloaded ${file.filename}.`);
+        } catch (error) {
+          if (popup && !popup.closed) popup.close();
+          throw error;
+        }
+      });
+      return;
+    }
+    if (event.target.closest("[data-open-worker]")) return;
+    const button = event.target.closest("button");
+    if (button?.dataset.deactivateWorker) {
+      armConfirm(
+        button,
+        t("Deactivate {name}? They can no longer clock in.", { name: button.dataset.workerName }),
+        "confirmDeactivate",
+        button.dataset.deactivateWorker,
+      );
+      return;
+    }
+    if (button?.dataset.reactivateWorker) {
+      armConfirm(
+        button,
+        t("Reactivate {name}? They can clock in again.", { name: button.dataset.workerName }),
+        "confirmReactivate",
+        button.dataset.reactivateWorker,
+      );
+      return;
+    }
+    if (button?.dataset.confirmDeactivate || button?.dataset.confirmReactivate) {
+      const id = button.dataset.confirmDeactivate || button.dataset.confirmReactivate;
+      const name = button.dataset.workerName;
+      const reactivate = Boolean(button.dataset.confirmReactivate);
+      guard(async () => {
+        await api(`/api/admin/employees/${id}/${reactivate ? "reactivate" : "deactivate"}`, {
+          method: "POST",
+          body: {},
+        });
+        await loadRoster();
+        setStatus(reactivate ? t("Reactivated {name}.", { name }) : t("Deactivated {name}.", { name }));
+      });
+      return;
+    }
+    if (!event.target.closest("#roster-back") || state.returnTab === "week") return;
+    const tab = state.returnTab || "roster";
+    guard(async () => {
+      state.workerId = null;
+      state.returnTab = null;
+      setStatus("");
+      if (tab === "roster") await loadRoster();
+      else await showTab(tab);
+    });
+  });
+
   panels.activity.addEventListener("click", (event) => {
     const button = event.target.closest(".audit-toggle");
     if (!button) return;
@@ -1118,6 +2230,67 @@ function bind() {
   panels.companies.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.deactivateSite) {
+      armConfirm(
+        button,
+        t("Deactivate {name}? It will no longer appear for crews or new assignments. Hours and timesheets stay.", {
+          name: button.dataset.deactivateName,
+        }),
+        "confirmDeactivateSite",
+        button.dataset.deactivateSite,
+      );
+      return;
+    }
+    if (button.dataset.confirmDeactivateSite) {
+      const id = button.dataset.confirmDeactivateSite;
+      const name = button.dataset.deactivateName;
+      guard(async () => {
+        await api(`/api/admin/projects/${id}/deactivate`, { method: "POST", body: {} });
+        await loadCompanies();
+        setStatus(t("Deactivated job site {name}.", { name }));
+      });
+      return;
+    }
+    if (button.dataset.addRate) {
+      button.closest("form")?.querySelector(".bill-rates")?.append(billRateRow());
+      return;
+    }
+    if (button.dataset.removeRate) {
+      button.closest(".proposal-rate")?.remove();
+      return;
+    }
+    if (button.dataset.downloadProposal) {
+      guard(async () => {
+        await downloadProposal(button);
+      });
+      return;
+    }
+    if (button.dataset.openAttachment || button.dataset.downloadAttachment) {
+      if (state.busy) return;
+      const companyId = button.dataset.companyId;
+      const attachmentId = button.dataset.openAttachment || button.dataset.downloadAttachment;
+      const opening = Boolean(button.dataset.openAttachment);
+      const popup = opening ? window.open("about:blank", "_blank") : null;
+      guard(async () => {
+        try {
+          const file = await fetchAttachment(companyId, attachmentId, button.dataset.filename);
+          if (opening && popup && !popup.closed) {
+            const url = URL.createObjectURL(file.blob);
+            popup.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+            setStatus(`Opened ${file.filename}.`);
+            return;
+          }
+          if (popup && !popup.closed) popup.close();
+          saveBlob(file);
+          setStatus(`Downloaded ${file.filename}.`);
+        } catch (error) {
+          if (popup && !popup.closed) popup.close();
+          throw error;
+        }
+      });
+      return;
+    }
     const card = button.closest("[data-company-id], [data-company-name]");
     if (button.dataset.edit && card) {
       card.querySelector(".company-view").hidden = true;
@@ -1232,6 +2405,66 @@ function bind() {
     }
   });
 
+  panels.mailbox.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const card = button.closest("[data-mailbox-id]");
+    const error = card?.querySelector(".form-error");
+    if (button.dataset.openWeek) {
+      guard(async () => {
+        const result = await api(`/api/admin/mailbox/${button.dataset.openWeek}/open`, { method: "POST", body: {} });
+        location.assign(`/?weekEnding=${encodeURIComponent(result.weekEnding)}`);
+      });
+      return;
+    }
+    if (button.dataset.handle) {
+      guard(async () => {
+        await api(`/api/admin/mailbox/${button.dataset.handle}/handled`, { method: "POST", body: {} });
+        await loadMailbox();
+        setStatus(t("Marked handled."));
+      });
+      return;
+    }
+    const punch = button.closest(".punch");
+    if (button.dataset.correctPunch) {
+      const reason = punch.querySelector(".correct-reason").value.trim();
+      if (!reason) {
+        if (error) {
+          error.hidden = false;
+          error.textContent = t("Enter a reason before fixing the hours.");
+        }
+        return;
+      }
+      if (error) error.hidden = true;
+      button.dataset.confirmPunch = button.dataset.correctPunch;
+      delete button.dataset.correctPunch;
+      button.textContent = t("Confirm");
+      return;
+    }
+    if (button.dataset.confirmPunch) {
+      const reason = punch.querySelector(".correct-reason").value.trim();
+      if (!reason) {
+        if (error) {
+          error.hidden = false;
+          error.textContent = t("Enter a reason before fixing the hours.");
+        }
+        return;
+      }
+      guard(async () => {
+        await api(`/api/admin/punches/${button.dataset.confirmPunch}/correct`, {
+          method: "POST",
+          body: {
+            clockInAt: chicagoWallToIso(punch.querySelector(".correct-in").value),
+            clockOutAt: chicagoWallToIso(punch.querySelector(".correct-out").value),
+            reason,
+          },
+        });
+        await loadMailbox();
+        setStatus(t("The office changed these hours. A new signature is needed."));
+      });
+    }
+  });
+
   document.querySelector("#create-invoice").addEventListener("click", () => {
     guard(async () => {
       try {
@@ -1311,6 +2544,38 @@ async function loadInvoice() {
   paintInvoice(await api(`/api/admin/invoice?${params}`));
 }
 
+async function downloadProposal(button) {
+  const response = await fetch(`/api/admin/companies/${button.dataset.downloadProposal}/proposal`, {
+    headers: { Authorization: `Bearer ${state.token}` },
+  });
+  if (response.status === 401) {
+    showAdminLogin();
+    const error = new Error("Login required.");
+    error.redirect = true;
+    throw error;
+  }
+  if (response.status === 403) {
+    goCrew();
+    const error = new Error("Not allowed.");
+    error.redirect = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || t("That company has no proposal."));
+  }
+  const blob = await response.blob();
+  const filename = button.dataset.proposalName || "proposal";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 async function downloadCsv() {
   const button = document.querySelector("#download-csv");
   const params = new URLSearchParams();
@@ -1371,11 +2636,22 @@ async function enterDashboard(me) {
       });
     });
   }
+  const fromHash = workerFromHash();
   try {
     await refreshDashPasskey();
-    await showTab(state.tab || "out");
+    if (fromHash) await openWorker(fromHash, "week");
+    else await showTab(state.tab || "out");
   } catch (error) {
-    if (!error?.redirect) setError(error.message || "Could not load the dashboard.");
+    if (!error?.redirect) {
+      if (fromHash) {
+        try {
+          await showTab("out");
+        } catch {
+          /* the error below is enough */
+        }
+      }
+      setError(error.message || "Could not load the dashboard.");
+    }
   }
 }
 
@@ -1471,6 +2747,16 @@ async function boot() {
     return;
   }
   await enterDashboard(me);
+}
+
+function workerFromHash() {
+  const match = /^#worker=([^&]+)$/.exec(location.hash);
+  if (!match) return "";
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return "";
+  }
 }
 
 boot();

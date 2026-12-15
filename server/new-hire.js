@@ -13,11 +13,10 @@ import { isValidISODate } from "./time.js";
 
 /**
  * New-hire packet saved with a public application.
- * Retention is not implemented. How long to keep a packet is Kevin's decision.
- * Proposed period (not enforced): keep the packet until the later of
- * (1) four years after the related federal employment tax is due or paid, and
- * (2) the I-9 clock of three years after the hire date or one year after
- * employment ends, whichever of those two I-9 dates is later.
+ * The admin Records screen keeps personal records for the saved period.
+ * That period starts at 4 years and can be changed. Form I-9 is not removed
+ * before the later of 3 years after the hire date or 1 year after employment
+ * ends. Patrick or a lawyer should confirm the period.
  *
  * Company clauses (direct deposit, at-will, handbook, and truthful information)
  * are placeholders. The sentences live in public/hire-content.js.

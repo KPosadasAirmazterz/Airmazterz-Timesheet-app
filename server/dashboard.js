@@ -1,5 +1,6 @@
-import { setWorkerAssignment } from "./accounts.js";
+import { deleteProject, setWorkerAssignment } from "./accounts.js";
 import { setPayRate } from "./agent.js";
+import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
   assignProject,
@@ -10,7 +11,9 @@ import {
 } from "./companies.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
+import { readMultipart } from "./multipart.js";
 import { activeForemenByCompany, addCompanyForeman, removeCompanyForeman, setCompanyPortal } from "./portal.js";
+import { inspectProposal, previewProposal, PROPOSAL_MAX_BYTES, safeFilename } from "./proposal.js";
 import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
@@ -236,7 +239,7 @@ export function companiesPage(db, { scope, viewerId }) {
   const companyRows = db
     .prepare(
       `SELECT c.id, c.name, c.contact_name, c.phone, c.city, c.address, c.active, c.owner_id,
-              c.portal_username, c.portal_active,
+              c.overtime_terms, c.portal_username, c.portal_active,
               e.display_name AS owner_name, e.username AS owner_username
        FROM companies c
        JOIN employees e ON e.id = c.owner_id
@@ -253,7 +256,24 @@ export function companiesPage(db, { scope, viewerId }) {
     )
     .all();
 
+  const files = attachmentsByCompany(db);
   const foremenByCompany = activeForemenByCompany(db);
+  const rateRows = db
+    .prepare("SELECT company_id, trade, hourly_rate FROM company_bill_rates ORDER BY position")
+    .all();
+  const ratesByCompany = new Map();
+  for (const row of rateRows) {
+    const list = ratesByCompany.get(row.company_id) || [];
+    list.push({ trade: row.trade, rate: row.hourly_rate });
+    ratesByCompany.set(row.company_id, list);
+  }
+  const proposalByCompany = new Map(
+    db
+      .prepare("SELECT company_id, filename, size_bytes FROM company_proposals")
+      .all()
+      .map((row) => [row.company_id, { filename: row.filename, sizeBytes: row.size_bytes }]),
+  );
+
   const mine = scope === "mine";
   const companies = [];
   for (const company of companyRows) {
@@ -275,7 +295,11 @@ export function companiesPage(db, { scope, viewerId }) {
       portalUsername: company.portal_username || "",
       portalActive: company.portal_active === 1,
       foremen: foremenByCompany.get(company.id) || [],
+      overtimeTerms: company.overtime_terms || "",
+      billRates: ratesByCompany.get(company.id) || [],
+      proposal: proposalByCompany.get(company.id) || null,
       sites,
+      attachments: files.get(company.id) || [],
     });
   }
 
@@ -320,12 +344,91 @@ export function activityFeed(db, limit) {
 }
 
 export function createCompanyFromBody(db, employee, body) {
-  const input = pick(body, ["name", "contactName", "phone", "city", "address", "active", "ownerId"]);
+  const input = pick(body, [
+    "name",
+    "contactName",
+    "phone",
+    "city",
+    "address",
+    "active",
+    "ownerId",
+    "overtimeTerms",
+    "billRates",
+  ]);
   return createCompany(db, input, adminActor(employee));
 }
 
+export async function previewProposalFromUpload(db, employee, req) {
+  const parsed = await readMultipart(req, { maxFileBytes: PROPOSAL_MAX_BYTES + 1 });
+  const file = parsed.files.find((item) => item.field === "proposal") || parsed.files[0];
+  if (!file) fail(400, "Choose a PDF or Word file (.docx).");
+  const tooBig = file.truncated || file.buffer.length > PROPOSAL_MAX_BYTES;
+  return previewProposal(db, employee, {
+    filename: file.filename,
+    buffer: tooBig ? Buffer.alloc(0) : file.buffer,
+    tooBig,
+  });
+}
+
+export async function createCompanyFromUpload(db, employee, req) {
+  const parsed = await readMultipart(req, { maxFileBytes: PROPOSAL_MAX_BYTES + 1 });
+  const file = parsed.files.find((item) => item.field === "proposal");
+  let proposal = null;
+  if (file) {
+    const tooBig = file.truncated || file.buffer.length > PROPOSAL_MAX_BYTES;
+    if (tooBig) {
+      await previewProposal(db, employee, { filename: file.filename, buffer: Buffer.alloc(0), tooBig: true });
+    }
+    const inspected = inspectProposal(file.filename, file.buffer);
+    if (!inspected.ok) {
+      await previewProposal(db, employee, { filename: file.filename, buffer: file.buffer });
+    }
+    proposal = {
+      filename: safeFilename(file.filename, inspected.kind === "pdf" ? "proposal.pdf" : "proposal.docx"),
+      contentType: inspected.contentType,
+      buffer: file.buffer,
+    };
+  }
+  const fields = parsed.fields;
+  let billRates = [];
+  if (fields.billRates != null && fields.billRates !== "") {
+    try {
+      billRates = JSON.parse(fields.billRates);
+    } catch {
+      fail(400, "Invalid request.");
+    }
+  }
+  const active =
+    fields.active == null || fields.active === "" ? true : fields.active === "yes" || fields.active === "true";
+  return createCompany(
+    db,
+    {
+      name: fields.name,
+      contactName: fields.contactName ?? "",
+      phone: fields.phone ?? "",
+      city: fields.city ?? "",
+      address: fields.address ?? "",
+      ownerId: fields.ownerId,
+      active,
+      overtimeTerms: fields.overtimeTerms ?? "",
+      billRates,
+      proposal,
+    },
+    adminActor(employee),
+  );
+}
+
 export function updateCompanyFromBody(db, employee, id, body) {
-  const patch = pick(body, ["name", "contactName", "phone", "city", "address", "active"]);
+  const patch = pick(body, [
+    "name",
+    "contactName",
+    "phone",
+    "city",
+    "address",
+    "active",
+    "overtimeTerms",
+    "billRates",
+  ]);
   if (Object.keys(patch).length === 0) fail(400, "Nothing to change.");
   return updateCompany(db, id, patch, adminActor(employee));
 }
@@ -362,6 +465,74 @@ export function removeCompanyForemanFromBody(db, employee, companyId, foremanId)
 export function setProjectOwnerFromBody(db, employee, projectId, body) {
   const input = pick(body, ["ownerId"]);
   return setProjectOwner(db, projectId, input.ownerId, adminActor(employee));
+}
+
+/** Same writes as CLI delete-project. Punches and signed timesheets stay. */
+export function deactivateJobSite(db, employee, projectId, body) {
+  if (body != null) pick(body, []);
+  const project = db.prepare("SELECT id, name FROM projects WHERE id = ?").get(projectId);
+  if (!project) fail(404, "Job site not found.");
+  try {
+    deleteProject(db, project.name, adminActor(employee));
+  } catch (error) {
+    if (error.status) throw error;
+    fail(400, error.message);
+  }
+  return { id: project.id, name: project.name, active: false };
+}
+
+function cleanNote(value) {
+  if (typeof value !== "string") fail(400, "Notes must be text.");
+  const note = value.replace(/\r\n/g, "\n").trim();
+  if (note.length > 2000) fail(400, "Notes must be 2000 characters or fewer.");
+  return note;
+}
+
+function workerNote(row, note = row.note || "") {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.display_name,
+    active: row.active === 1,
+    note,
+  };
+}
+
+export function workerNotes(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, username, display_name, active, note
+       FROM employees
+       WHERE role = 'employee'
+       ORDER BY display_name COLLATE NOCASE, username COLLATE NOCASE`,
+    )
+    .all();
+  return { workers: rows.map((row) => workerNote(row)) };
+}
+
+export function setWorkerNoteFromBody(db, employee, id, body) {
+  const input = pick(body, ["note"]);
+  if (!Object.hasOwn(input, "note")) fail(400, "Notes must be text.");
+  const note = cleanNote(input.note);
+  const row = db
+    .prepare("SELECT id, username, display_name, role, active, note FROM employees WHERE id = ?")
+    .get(id);
+  if (!row || row.role !== "employee") fail(400, "Worker not found.");
+  const beforeNote = row.note || "";
+  if (beforeNote !== note) {
+    db.transaction(() => {
+      db.prepare("UPDATE employees SET note = ? WHERE id = ?").run(note, row.id);
+      recordAdminAudit(db, {
+        actor: adminActor(employee),
+        action: "employee.note",
+        targetType: "employee",
+        targetId: row.id,
+        before: { name: row.display_name, username: row.username, note: beforeNote },
+        after: { name: row.display_name, username: row.username, note },
+      });
+    })();
+  }
+  return workerNote(row, note);
 }
 
 function currentHourlyRate(db, employeeId, day) {

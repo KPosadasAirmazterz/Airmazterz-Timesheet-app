@@ -82,7 +82,7 @@ test("a foreman can approve only his own company's weeks, and the stamp comes fr
     assignProject(db, otherProject.id, otherCompany.id, "test");
     db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(
       project.id,
-      "ZZ Foreman",
+      "Luis Mora",
       worker.id,
     );
     db.prepare("UPDATE employees SET assigned_project_id = ?, assigned_foreman = ? WHERE id = ?").run(
@@ -161,7 +161,7 @@ test("a foreman can approve only his own company's weeks, and the stamp comes fr
     const submitted = await request(base, "/api/timesheets", {
       method: "POST",
       token: workerLogin.data.token,
-      body: { notes: "Gate was locked." },
+      body: {},
     });
     assert.equal(submitted.response.status, 201);
     const otherLogin = await request(base, "/api/login", {
@@ -301,7 +301,6 @@ test("a worker cannot set the signature date or a typed foreman name", async () 
       body: {
         signature: "Typed Name",
         signatureDate: "2020-01-05",
-        notes: "Left early Friday.",
       },
     });
     assert.equal(submitted.response.status, 201);
@@ -317,7 +316,7 @@ test("a worker cannot set the signature date or a typed foreman name", async () 
     assert.equal(row.signature_date, today);
     assert.equal(row.date_submitted, today);
     assert.equal(row.foreman, "Luis Mora");
-    assert.equal(row.notes, "Left early Friday.");
+    assert.equal(row.notes, "");
 
     const page = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
     assert.equal(page.includes('id="signature"'), false);
