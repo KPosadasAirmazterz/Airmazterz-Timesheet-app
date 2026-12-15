@@ -1392,6 +1392,15 @@ function renderProfile(worker) {
   card.append(detailLine("Status", statusLabel(worker.active)));
   card.append(detailLine("Jobs", String(worker.jobCount)));
   card.append(detailLine("Username", worker.username));
+  if (worker.phone) card.append(detailLine(t("Phone"), worker.phone));
+  if (worker.hasLast4) {
+    const showLast4 = el("button", "ghost", t("Show last 4"));
+    showLast4.type = "button";
+    showLast4.dataset.showLast4 = worker.id;
+    const last4 = el("p", "pin-reveal last4-reveal");
+    last4.hidden = true;
+    card.append(detailLine(t("Last 4 of SSN"), "••••"), showLast4, last4);
+  }
   if (worker.active) {
     const show = el("button", "ghost", t("Show PIN"));
     show.type = "button";
@@ -1543,6 +1552,41 @@ function renderPinNotice(item) {
   return card;
 }
 
+function renderSignupNotice(item) {
+  const card = el("article", "card");
+  card.dataset.mailboxId = item.id;
+  card.append(el("h2", null, item.name));
+  card.append(el("p", null, t("Existing employee packet")));
+  const line = item.phone
+    ? t("{name} ({phone}) chose username {username} and is waiting for approval.", {
+        name: item.name,
+        phone: item.phone,
+        username: item.username,
+      })
+    : t("{name} chose username {username} and is waiting for approval.", {
+        name: item.name,
+        username: item.username,
+      });
+  card.append(el("p", null, line));
+  const link = el("a", "text-button", t("Open the applicant"));
+  link.href = `/admin/applicants?id=${encodeURIComponent(item.applicationId)}`;
+  card.append(link);
+  card.append(el("p", null, item.status === "handled" ? t("Status: handled") : t("Status: open")));
+  card.append(el("p", "hint", t("When: {when}", { when: formatWhen(item.createdAt) })));
+  if (item.status !== "handled") {
+    const actions = el("div", "button-row");
+    const handle = el("button", "primary-dark", t("Mark handled"));
+    handle.type = "button";
+    handle.dataset.handle = item.id;
+    actions.append(handle);
+    card.append(actions);
+  }
+  const error = el("p", "form-error");
+  error.hidden = true;
+  card.append(error);
+  return card;
+}
+
 function renderMailbox(payload) {
   panels.mailbox.replaceChildren();
   const stack = el("div", "stack");
@@ -1551,6 +1595,10 @@ function renderMailbox(payload) {
   for (const item of items) {
     if (item.kind === "pin") {
       stack.append(renderPinNotice(item));
+      continue;
+    }
+    if (item.kind === "signup") {
+      stack.append(renderSignupNotice(item));
       continue;
     }
     const card = el("article", "card");
@@ -2516,6 +2564,19 @@ function bind() {
             ? t("Reactivated {name}. The new PIN is {pin}.", { name, pin: result.pin })
             : t("Deactivated {name}.", { name }),
         );
+      });
+      return;
+    }
+    if (button?.dataset.showLast4) {
+      const slot = button.parentElement.querySelector(".last4-reveal");
+      guard(async () => {
+        const result = await api(`/api/admin/employees/${button.dataset.showLast4}/ssn-last4/reveal`, {
+          method: "POST",
+          body: {},
+        });
+        if (!slot) return;
+        slot.hidden = false;
+        slot.textContent = result.viewable ? result.last4 : t(result.message || "No last 4 is on file.");
       });
       return;
     }

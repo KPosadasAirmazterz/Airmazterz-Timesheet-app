@@ -400,6 +400,49 @@ const es = {
   "This packet was already sent.": "Estos documentos ya se enviaron.",
   "This person already sent the new-hire packet.": "Esta persona ya envió los documentos de nuevo ingreso.",
   "Street address": "Calle",
+  "Who is this for?": "¿Para quién es esto?",
+  "New applicant": "Nuevo solicitante",
+  "Existing employee": "Empleado actual",
+  "Set up your login": "Crea tu acceso",
+  "Create the username and PIN you will use on the timesheet. The new-hire packet asks for your legal name. Phone is optional. The office checks the last 4 of your Social Security number before your login is turned on.":
+    "Crea el usuario y el PIN que usarás en la hoja de horas. Los documentos piden tu nombre legal. El teléfono es opcional. La oficina revisa los últimos 4 de tu número de seguro social antes de activar tu acceso.",
+  "Enter your PIN and the last 4 again. Those are not saved on this phone.":
+    "Escribe otra vez tu PIN y los últimos 4. Esos datos no se guardan en este teléfono.",
+  "You already work with Airmazterz. Create the username and PIN you will use on the timesheet. Then fill out the new-hire packet. The office checks the last 4 of your Social Security number before your login is turned on.":
+    "Ya trabajas con Airmazterz. Crea el usuario y el PIN que usarás en la hoja de horas. Después llena los documentos de nuevo ingreso. La oficina revisa los últimos 4 del número de seguro social antes de activar tu acceso.",
+  "Last 4 of SSN": "Últimos 4 del seguro social",
+  "Confirm PIN": "Confirmar PIN",
+  "Last 4 must be 4 numbers.": "Los últimos 4 deben ser 4 números.",
+  "PIN and confirmation do not match.": "El PIN y la confirmación no coinciden.",
+  "PIN must be 6 to 8 digits.": "El PIN debe tener de 6 a 8 dígitos.",
+  "Choose a PIN that is not too easy to guess.": "Elige un PIN que no sea demasiado fácil.",
+  "Username is taken, try another.": "Ese usuario ya está en uso, prueba con otro.",
+  "Could not set up the login.": "No se pudo crear el acceso.",
+  "Choose a state.": "Elige un estado.",
+  "The office has your packet. Your login stays off until someone approves it. You can close this page.":
+    "La oficina tiene tus documentos. Tu acceso sigue apagado hasta que alguien lo apruebe. Puedes cerrar esta página.",
+  "Waiting for office approval.": "Esperando la aprobación de la oficina.",
+  "They keep the username and PIN they chose. Open the roster and use Show PIN to see it.":
+    "Conservan el usuario y el PIN que eligieron. Abre la lista y usa Ver PIN para verlo.",
+  "Phone (optional)": "Teléfono (opcional)",
+  "Try again": "Intentar otra vez",
+  "We could not reach the office. Check your connection and try again.":
+    "No pudimos hablar con la oficina. Revisa tu conexión e inténtalo otra vez.",
+  "Waiting for office approval": "Esperando la aprobación de la oficina",
+  "The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.":
+    "La oficina revisa los últimos 4 de tu número de seguro social y después activa este acceso. Hasta entonces no puedes marcar entrada.",
+  "Check status": "Revisar estado",
+  "Back to sign-in": "Volver a entrar",
+  "Still waiting. The office has not approved the login yet.":
+    "Sigue en espera. La oficina todavía no aprueba el acceso.",
+  "Your login is on. Sign in with your username and PIN.":
+    "Tu acceso ya está activo. Entra con tu usuario y tu PIN.",
+  "Enter a username.": "Escribe un usuario.",
+  "Usernames must be 3 to 40 characters: letters, numbers, dots, underscores, or hyphens, and must start and end with a letter or number.":
+    "El usuario debe tener de 3 a 40 caracteres: letras, números, puntos, guiones bajos o guiones, y debe empezar y terminar con una letra o un número.",
+  "Refresh the page and try again.": "Actualiza la página e inténtalo otra vez.",
+  "No last 4 is on file.": "No hay últimos 4 guardados.",
+  "Show last 4": "Ver últimos 4",
 
 };
 

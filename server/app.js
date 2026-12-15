@@ -73,6 +73,7 @@ import {
 } from "./pin-access.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
+import { existingEmployeeStatus, registerExistingEmployee, revealEmployeeLast4 } from "./existing-employee.js";
 import {
   approveApplicant,
   attachPacket,
@@ -743,6 +744,14 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post("/api/admin/employees/:id/ssn-last4/reveal", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(revealEmployeeLast4(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/api/admin/employees/:id/pin/reveal", requireAdminButton, (req, res, next) => {
     try {
       res.json(revealWorkerPin(db, req.employee, req.params.id));
@@ -928,6 +937,24 @@ export function createApp(db, options = {}) {
       res.json(await flagTimesheet(db, req.company, req.params.id, req.body || {}, undefined, req));
     }),
   );
+
+  app.post(
+    "/api/existing-employee",
+    asyncRoute(async (req, res) => {
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await registerExistingEmployee(db, req, req.body, origin);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/existing-employee/status", (req, res, next) => {
+    try {
+      res.json(existingEmployeeStatus(db, req.query.token));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.post("/api/apply", (req, res, next) => {
     try {

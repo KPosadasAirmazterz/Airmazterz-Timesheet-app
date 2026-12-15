@@ -89,10 +89,9 @@ function renderList(applicants) {
   for (const person of applicants) {
     const button = el("button", "applicant-row");
     button.type = "button";
-    button.append(
-      el("strong", null, person.fullName),
-      el("span", null, `${person.position} · ${yearsText(person.yearsExperience)}`),
-    );
+    button.append(el("strong", null, person.fullName));
+    if (person.source === "existing") button.append(el("span", null, t("Existing employee")));
+    else button.append(el("span", null, `${person.position} · ${yearsText(person.yearsExperience)}`));
     const meta = el("p", "hint", `${person.phone} · ${person.submittedCentral}`);
     button.append(meta);
     if (person.hired) button.append(el("p", "hint", t("Hired")));
@@ -123,6 +122,7 @@ function renderDetail(person) {
 
   const card = el("article", "card");
   card.append(el("h2", null, person.fullName));
+  if (person.source === "existing") card.append(el("p", "badge", t("Existing employee")));
   if (person.hired) {
     card.append(
       el(
@@ -132,8 +132,25 @@ function renderDetail(person) {
       ),
     );
   }
+  if (person.source === "existing" && person.hasLast4 && person.employeeId) {
+    const show = el("button", "ghost", t("Show last 4"));
+    show.type = "button";
+    show.id = "show-last4";
+    show.addEventListener("click", async () => {
+      try {
+        const result = await api(`/api/admin/employees/${encodeURIComponent(person.employeeId)}/ssn-last4/reveal`, {
+          method: "POST",
+          body: {},
+        });
+        show.replaceWith(el("p", "detail", `${t("Last 4 of SSN")}: ${result.viewable ? result.last4 : t(result.message || "No last 4 is on file.")}`));
+      } catch (error) {
+        if (!error?.redirect) setError(error.message || "Could not show that number.");
+      }
+    });
+    card.append(el("p", "detail", `${t("Username")}: ${person.username || "—"}`), show);
+  }
   const facts = el("dl", "detail-list");
-  facts.append(
+  if (person.source !== "existing") facts.append(
     term("Position", person.positionLabel),
     term("Years of experience", yearsText(person.yearsExperience)),
     term("Own tools", person.ownToolsLabel),
@@ -151,10 +168,10 @@ function renderDetail(person) {
     term("Submitted", person.submittedCentral),
     term("Accurate information", person.consent ? t("Yes") : t("No")),
   );
-  card.append(facts);
+  if (person.source !== "existing") card.append(facts);
 
-  card.append(el("h3", null, t("Recent work")));
-  if (!person.workHistory.length) {
+  if (person.source !== "existing") card.append(el("h3", null, t("Recent work")));
+  if (person.source !== "existing" && !person.workHistory.length) {
     card.append(el("p", "hint", t("No recent employers listed.")));
   }
   for (const job of person.workHistory) {
@@ -165,8 +182,8 @@ function renderDetail(person) {
     card.append(block);
   }
 
-  card.append(el("h3", null, t("References")));
-  if (!person.references.length) {
+  if (person.source !== "existing") card.append(el("h3", null, t("References")));
+  if (person.source !== "existing" && !person.references.length) {
     card.append(el("p", "hint", t("No references listed.")));
   }
   for (const personRef of person.references) {
@@ -268,7 +285,7 @@ function hireConfirmation(worker) {
   const facts = el("dl", "detail-list");
   facts.append(
     term("Username", worker.username),
-    term("PIN", worker.pin),
+    ...(worker.keptLogin ? [] : [term("PIN", worker.pin)]),
     term("Company", worker.companyName || t("No company")),
     term("Job site", worker.siteLabel || t("No job site")),
     term("Trade", worker.trade),
@@ -281,9 +298,11 @@ function hireConfirmation(worker) {
     el(
       "p",
       null,
-      t("The PIN is {pin}. It is saved on this worker. Open the roster and use Show PIN if you need it again.", {
-        pin: worker.pin,
-      }),
+      worker.keptLogin
+        ? t("They keep the username and PIN they chose. Open the roster and use Show PIN to see it.")
+        : t("The PIN is {pin}. It is saved on this worker. Open the roster and use Show PIN if you need it again.", {
+            pin: worker.pin,
+          }),
     ),
   );
   box.append(rosterLink(worker.id));
@@ -393,7 +412,7 @@ async function openPacket(id, packetCard) {
   const host = el("div");
   const pieces = [];
   if (packet.hired) pieces.push(hiredSummary(packet));
-  else if (!packet.employeeId) pieces.push(approveStep(id, packetCard));
+  else if (!packet.employeeId || packet.pendingApproval) pieces.push(approveStep(id, packetCard));
   pieces.push(host);
   if (!packet.hired) pieces.push(attachControls(id, packet, packetCard));
   packetCard.replaceChildren(...pieces);

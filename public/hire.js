@@ -1,3 +1,4 @@
+import { readDraft, writeDraft } from "./existing-draft.js";
 import { applyCopy } from "./hire-content.js";
 import { applyStatic, onLanguageChange, t, translateError } from "./packet-i18n.js";
 
@@ -60,6 +61,7 @@ function showStep(index) {
   setError("");
   paintStep(index, { scroll: true });
   if (STEPS[index] === "sign") ensurePad();
+  if (prefill?.needsContact) savePacketDraft();
 }
 
 function ssnOk(value) {
@@ -90,7 +92,27 @@ function exemptChecked() {
   return document.querySelector("#w4-exempt").checked;
 }
 
+function contactNeeded() {
+  return Boolean(prefill?.needsContact);
+}
+
+function validateContact() {
+  if (!contactNeeded()) return "";
+  if (!valueOf("#contact-address1")) return "Street address is required.";
+  if (!valueOf("#contact-city")) return "City is required.";
+  if (!document.querySelector("#contact-state").value) return "Choose a state.";
+  if (!/^\d{5}(-\d{4})?$/.test(valueOf("#contact-zip"))) return "ZIP code must be a 5-digit ZIP code.";
+  if (!valueOf("#contact-emergency-name")) return "Emergency contact name is required.";
+  if (!valueOf("#contact-emergency-relationship")) return "Emergency contact relationship is required.";
+  const digits = valueOf("#contact-emergency-phone").replace(/\D/g, "");
+  const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(national)) return "Emergency contact phone must be a 10-digit US phone number.";
+  return "";
+}
+
 function validateW4() {
+  const contactError = validateContact();
+  if (contactError) return contactError;
   if (!valueOf("#first-name")) return "First name is required.";
   if (valueOf("#middle-initial") && !/^[A-Za-z]$/.test(valueOf("#middle-initial"))) return "Middle initial is invalid.";
   if (!valueOf("#last-name")) return "Last name is required.";
@@ -260,7 +282,7 @@ function payload() {
     i9.preparerZip = valueOf("#preparer-zip");
     i9.preparerSignature = valueOf("#preparer-signature");
   }
-  return {
+  const body = {
     firstName: valueOf("#first-name"),
     middleInitial: valueOf("#middle-initial"),
     lastName: valueOf("#last-name"),
@@ -286,6 +308,19 @@ function payload() {
     },
     signaturePng: signaturePng(),
   };
+  if (contactNeeded()) {
+    body.address1 = valueOf("#contact-address1");
+    body.address2 = valueOf("#contact-address2");
+    body.city = valueOf("#contact-city");
+    body.state = document.querySelector("#contact-state").value;
+    body.zip = valueOf("#contact-zip");
+    body.emergency = {
+      name: valueOf("#contact-emergency-name"),
+      relationship: valueOf("#contact-emergency-relationship"),
+      phone: valueOf("#contact-emergency-phone"),
+    };
+  }
+  return body;
 }
 
 function advance() {
@@ -299,6 +334,11 @@ function advance() {
 
 function paintIntro() {
   if (!prefill) return;
+  const contact = document.querySelector("#contact-fields");
+  contact.hidden = !prefill.needsContact;
+  document.querySelector("#w4-address").hidden = Boolean(prefill.needsContact);
+  if (prefill.firstName && !valueOf("#first-name")) document.querySelector("#first-name").value = prefill.firstName;
+  if (prefill.lastName && !valueOf("#last-name")) document.querySelector("#last-name").value = prefill.lastName;
   document.querySelector("#intro-name").textContent = t("For {name}.", { name: prefill.fullName });
   document.querySelector("#intro-expires").textContent = t("This link expires {when} and works once.", { when: prefill.expiresCentral });
   const line2 = prefill.address2 ? `, ${prefill.address2}` : "";
@@ -310,10 +350,65 @@ function paintIntro() {
 
 function renderThanks() {
   if (!thanksData) return;
+  if (thanksData.existingEmployee) {
+    document.querySelector("#thanks-copy").textContent = t(
+      "The office has your packet. Your login stays off until someone approves it. You can close this page.",
+    );
+    return;
+  }
   document.querySelector("#thanks-copy").textContent = t(
     "Thanks. The office recorded your signature at {when}. You can close this page.",
     { when: thanksData.signedCentral || "" },
   );
+}
+
+function savePacketDraft() {
+  if (!prefill?.needsContact) return;
+  const packet = {};
+  for (const input of form.querySelectorAll("input, select, textarea")) {
+    const key = input.name || input.id;
+    if (!key || /ssn|pin|routing|account|password/i.test(key)) continue;
+    if (input.type === "radio") {
+      if (input.checked) packet[key] = input.value;
+      continue;
+    }
+    if (input.type === "checkbox") {
+      packet[key] = input.checked;
+      continue;
+    }
+    if (input.type === "password") continue;
+    packet[key] = input.value;
+  }
+  writeDraft({ packet, step: STEPS[stepIndex] });
+}
+
+function restorePacketDraft() {
+  const packet = readDraft().packet || {};
+  for (const [key, value] of Object.entries(packet)) {
+    if (/ssn|pin|routing|account|password/i.test(key)) continue;
+    const named = [...form.querySelectorAll(`[name="${CSS.escape(key)}"]`)];
+    if (named.length && named[0].type === "radio") {
+      const match = named.find((el) => el.value === value);
+      if (match) match.checked = true;
+      continue;
+    }
+    const field = named[0] || document.getElementById(key);
+    if (!field) continue;
+    if (field.type === "checkbox") field.checked = Boolean(value);
+    else if ("value" in field) field.value = value ?? "";
+  }
+  syncExempt();
+  syncStep3();
+  syncI9();
+  syncPayMethod();
+}
+
+function showWaiting() {
+  form.hidden = true;
+  stepLabel.hidden = true;
+  thanks.hidden = true;
+  document.querySelector("#waiting-panel").hidden = false;
+  window.scrollTo(0, 0);
 }
 
 async function submitPacket() {
@@ -321,12 +416,14 @@ async function submitPacket() {
   const message = validateSignature();
   if (message) {
     setError(message);
+    document.querySelector("#packet-retry").hidden = true;
     return;
   }
   sending = true;
   submitButton.disabled = true;
   submitButton.textContent = t("Sending…");
   setError("");
+  document.querySelector("#packet-retry").hidden = true;
   try {
     const response = await fetch(`/api/hire/${encodeURIComponent(token)}`, {
       method: "POST",
@@ -336,13 +433,20 @@ async function submitPacket() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not send the new-hire packet.");
     thanksData = data;
+    if (data.existingEmployee) {
+      writeDraft({ submitted: true, packet: {}, step: "" });
+      showWaiting();
+      return;
+    }
     renderThanks();
     form.hidden = true;
     stepLabel.hidden = true;
     thanks.hidden = false;
     window.scrollTo(0, 0);
   } catch (error) {
-    setError(error.message || "Could not send the new-hire packet.");
+    const network = error instanceof TypeError;
+    setError(network ? "We could not reach the office. Check your connection and try again." : error.message || "Could not send the new-hire packet.");
+    document.querySelector("#packet-retry").hidden = false;
     sending = false;
     submitButton.textContent = t("Submit new-hire packet");
     syncSubmit();
@@ -529,20 +633,62 @@ async function boot() {
   syncSubmit();
   syncStep3();
   syncI9();
+  document.querySelector("#link-retry").hidden = true;
   try {
     const response = await fetch(`/api/hire/${encodeURIComponent(token)}`);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "This link is not valid.");
     prefill = data;
     paintIntro();
+    if (prefill.needsContact) restorePacketDraft();
     form.hidden = false;
-    showStep(0);
+    linkError.hidden = true;
+    const savedStep = prefill.needsContact ? STEPS.indexOf(readDraft().step) : 0;
+    const start = savedStep > 0 ? savedStep : prefill.needsContact ? 1 : 0;
+    showStep(start === STEPS.length - 1 ? STEPS.length - 2 : start);
   } catch (error) {
+    const network = error instanceof TypeError;
     linkError.hidden = false;
-    linkError.dataset.key = error.message || "This link is not valid.";
+    linkError.dataset.key = network
+      ? "We could not reach the office. Check your connection and try again."
+      : error.message || "This link is not valid.";
     linkError.textContent = translateError(linkError.dataset.key);
+    document.querySelector("#link-retry").hidden = !network;
     stepLabel.hidden = true;
   }
 }
+
+form.addEventListener("input", () => {
+  if (prefill?.needsContact) savePacketDraft();
+});
+form.addEventListener("change", () => {
+  if (prefill?.needsContact) savePacketDraft();
+});
+document.querySelector("#packet-retry").addEventListener("click", () => submitPacket());
+document.querySelector("#link-retry").addEventListener("click", () => boot());
+document.querySelector("#waiting-check").addEventListener("click", async () => {
+  const status = document.querySelector("#waiting-status");
+  const error = document.querySelector("#waiting-error");
+  error.hidden = true;
+  const statusToken = readDraft().statusToken;
+  if (!statusToken) {
+    error.hidden = false;
+    error.textContent = t("Back to sign-in");
+    return;
+  }
+  try {
+    const response = await fetch(`/api/existing-employee/status?token=${encodeURIComponent(statusToken)}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not set up the login.");
+    status.textContent = data.state === "approved"
+      ? t("Your login is on. Sign in with your username and PIN.")
+      : t("Still waiting. The office has not approved the login yet.");
+  } catch (failure) {
+    error.hidden = false;
+    error.textContent = failure instanceof TypeError
+      ? t("We could not reach the office. Check your connection and try again.")
+      : translateError(failure.message || "Could not set up the login.");
+  }
+});
 
 boot();

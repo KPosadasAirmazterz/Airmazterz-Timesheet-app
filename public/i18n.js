@@ -54,6 +54,31 @@ const spanish = {
   "Dashboard": "Panel",
   "Applicants": "Solicitudes",
   "New to Airmazterz? Apply here": "¿Nuevo en Airmazterz? Solicita aquí",
+  "Existing employee? Set up your login": "¿Ya trabajas aquí? Crea tu acceso",
+  "Your account is waiting for office approval.": "Tu cuenta está esperando la aprobación de la oficina.",
+  "Waiting for office approval": "Esperando la aprobación de la oficina",
+  "The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.":
+    "La oficina revisa los últimos 4 de tu número de seguro social y después activa este acceso. Hasta entonces no puedes marcar entrada.",
+  "Check status": "Revisar estado",
+  "Back to sign-in": "Volver a entrar",
+  "Still waiting. The office has not approved the login yet.":
+    "Sigue en espera. La oficina todavía no aprueba el acceso.",
+  "Your login is on. Sign in with your username and PIN.":
+    "Tu acceso ya está activo. Entra con tu usuario y tu PIN.",
+  "We could not reach the office. Check your connection and try again.":
+    "No pudimos hablar con la oficina. Revisa tu conexión e inténtalo otra vez.",
+  "Try again": "Intentar otra vez",
+  "Show last 4": "Ver últimos 4",
+  "Last 4 of SSN": "Últimos 4 del seguro social",
+  "Existing employee packet": "Documentos de empleado actual",
+  "{name} chose username {username} and is waiting for approval.":
+    "{name} eligió el usuario {username} y espera aprobación.",
+  "{name} ({phone}) chose username {username} and is waiting for approval.":
+    "{name} ({phone}) eligió el usuario {username} y espera aprobación.",
+  "Open the applicant": "Abrir al solicitante",
+  "Showed last 4 of SSN": "Mostró los últimos 4 del seguro social",
+  "Existing employee sign-up": "Alta de empleado actual",
+  "No last 4 is on file.": "No hay últimos 4 guardados.",
   "Week ending": "Semana que termina",
   "Monday through Sunday, Central Time. The date snaps to Sunday.":
     "De lunes a domingo, hora del centro. La fecha se ajusta al domingo.",

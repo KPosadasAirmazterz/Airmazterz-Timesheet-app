@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { commitNewEmployee, nextEmployeeUsername, prepareNewEmployee, setWorkerAssignment } from "./accounts.js";
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
-import { mailboxJobLabel } from "./mailbox.js";
+import { addSignupNotice, mailboxJobLabel } from "./mailbox.js";
 import { randomPin } from "./pin-store.js";
 import {
   decryptString,
@@ -121,7 +121,8 @@ const REVEAL_FIELDS = {
 const PACKET_SQL = `
   SELECT p.*, a.full_name, a.phone AS application_phone, a.email AS application_email,
          a.hired_at, a.position AS application_position, a.position_other AS application_position_other,
-         e.display_name AS employee_name
+         a.source AS application_source,
+         e.display_name AS employee_name, e.pending_approval AS employee_pending
   FROM new_hire_packets p
   JOIN applications a ON a.id = p.application_id
   LEFT JOIN employees e ON e.id = p.employee_id
@@ -781,6 +782,8 @@ function maskedPacket(row) {
     },
     section2Collected: false,
     texasStateWithholding: false,
+    pendingApproval: row.employee_pending === 1,
+    source: row.application_source || "applicant",
   };
 }
 
@@ -936,12 +939,149 @@ function alreadyHired(row) {
   return Boolean(row?.hired_at || row?.employee_id);
 }
 
+function approvalBlocked(db, application, packet) {
+  if (application?.hired_at) return true;
+  if (!packet?.employee_id) return false;
+  const worker = db.prepare("SELECT pending_approval FROM employees WHERE id = ?").get(packet.employee_id);
+  return Number(worker?.pending_approval) !== 1;
+}
+
+function squash(value) {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+
+function stageExistingContact(db, application, body) {
+  const emergency = body?.emergency && typeof body.emergency === "object" ? body.emergency : {};
+  db.prepare(
+    `UPDATE applications SET
+       address1 = ?, address2 = ?, city = ?, state = ?, postal_zip = ?,
+       emergency_name = ?, emergency_relationship = ?, emergency_phone = ?
+     WHERE id = ?`,
+  ).run(
+    squash(body?.address1),
+    squash(body?.address2),
+    squash(body?.city),
+    squash(body?.state).toUpperCase(),
+    squash(body?.zip),
+    squash(emergency.name),
+    squash(emergency.relationship),
+    squash(emergency.phone),
+    application.id,
+  );
+  return db.prepare("SELECT * FROM applications WHERE id = ?").get(application.id);
+}
+
 /**
  * Creates one active worker from a completed packet and links that packet.
  * The Social Security number stays on the packet. Trade, phone, email, and
  * pay method stay on the application and packet, which this link keeps.
  * Company and job site use the worker's company and assigned project.
  */
+async function approvePendingEmployee(db, application, packet, pending, viewer, company, project, now) {
+  const legalName = [packet.first_name, packet.middle_initial, packet.last_name].filter(Boolean).join(" ");
+  const name = legalName || pending.display_name;
+  const hiredAt = now.toISOString();
+  const trade = application.source === "existing"
+    ? "Existing employee"
+    : positionLabel(application.position, application.position_other);
+  const payMethod = packet.pay_method || "direct_deposit";
+  const phone = application.phone || "";
+  const write = db.transaction(() => {
+    const freshApplication = db.prepare("SELECT hired_at FROM applications WHERE id = ?").get(application.id);
+    const freshPacket = db.prepare("SELECT employee_id FROM new_hire_packets WHERE application_id = ?").get(application.id);
+    const freshWorker = db
+      .prepare("SELECT id, pending_approval, active FROM employees WHERE id = ?")
+      .get(pending.id);
+    if (!freshPacket || !freshWorker || Number(freshWorker.pending_approval) !== 1 || freshApplication?.hired_at) {
+      fail(409, "This applicant is already on the roster.");
+    }
+    const freshCompany = placementCompany(db, company?.id || null);
+    const freshProject = placementSite(db, project?.id || null, freshCompany);
+    const activated = db
+      .prepare(
+        `UPDATE employees SET
+           active = 1,
+           pending_approval = 0,
+           company_id = ?,
+           display_name = ?,
+           first_name = ?,
+           last_name = ?,
+           hired_at = ?
+         WHERE id = ? AND pending_approval = 1 AND role = 'employee'`,
+      )
+      .run(
+        freshCompany?.id || null,
+        name,
+        packet.first_name,
+        packet.last_name,
+        hiredAt,
+        pending.id,
+      );
+    if (activated.changes !== 1) fail(409, "This applicant is already on the roster.");
+    db.prepare("UPDATE new_hire_packets SET employee_id = ? WHERE application_id = ?").run(pending.id, application.id);
+    const marked = db
+      .prepare("UPDATE applications SET hired_at = ?, hired_employee_id = ?, full_name = ? WHERE id = ? AND hired_at IS NULL")
+      .run(hiredAt, pending.id, name, application.id);
+    if (marked.changes !== 1) fail(409, "This applicant is already on the roster.");
+    if (freshProject) {
+      setWorkerAssignment(
+        db,
+        pending.id,
+        { projectId: freshProject.id, foreman: "", inHouseForeman: false },
+        adminActor(viewer),
+      );
+    }
+    const label = siteLabelFor(freshProject, freshCompany);
+    recordAdminAudit(db, {
+      actor: adminActor(viewer),
+      action: "applicant.hire",
+      targetType: "application",
+      targetId: application.id,
+      before: { name: application.full_name, hired: false },
+      after: {
+        name,
+        username: pending.username,
+        workerId: pending.id,
+        keptLogin: true,
+        trade,
+        phone,
+        email: application.email,
+        payMethod,
+        companyName: freshCompany?.name || null,
+        projectName: label,
+      },
+      now,
+    });
+    return {
+      hired: true,
+      worker: {
+        id: pending.id,
+        name,
+        username: pending.username,
+        keptLogin: true,
+        companyId: freshCompany?.id || null,
+        companyName: freshCompany?.name || null,
+        projectId: freshProject?.id || null,
+        siteLabel: label,
+        trade,
+        phone,
+        email: application.email,
+        payMethod,
+        payMethodLabel: PAY_LABELS[payMethod] || payMethod,
+      },
+    };
+  });
+  try {
+    return write.immediate();
+  } catch (error) {
+    if (error?.status) throw error;
+    if (String(error?.code || "").startsWith("SQLITE_CONSTRAINT")) {
+      fail(409, "This applicant is already on the roster.");
+    }
+    throw error;
+  }
+}
+
 export async function approveApplicant(db, applicationId, viewer, body, now = new Date()) {
   if (!uuidOk(applicationId)) fail(404, "Applicant not found.");
   const choice = hireBody(body);
@@ -949,8 +1089,16 @@ export async function approveApplicant(db, applicationId, viewer, body, now = ne
   if (!application) fail(404, "Applicant not found.");
   const packet = db.prepare("SELECT * FROM new_hire_packets WHERE application_id = ?").get(application.id);
   if (!packet) fail(404, "No new-hire packet was submitted.");
-  if (alreadyHired({ hired_at: application.hired_at, employee_id: packet.employee_id })) {
+  if (approvalBlocked(db, application, packet)) {
     fail(409, "This applicant is already on the roster.");
+  }
+  const pending = application.pending_employee_id
+    ? db.prepare("SELECT * FROM employees WHERE id = ?").get(application.pending_employee_id)
+    : null;
+  if (pending && Number(pending.pending_approval) === 1 && pending.role === "employee") {
+    const company = placementCompany(db, choice.companyId);
+    const project = placementSite(db, choice.projectId, company);
+    return approvePendingEmployee(db, application, packet, pending, viewer, company, project, now);
   }
   const company = placementCompany(db, choice.companyId);
   const project = placementSite(db, choice.projectId, company);
@@ -982,7 +1130,7 @@ export async function approveApplicant(db, applicationId, viewer, body, now = ne
       .prepare("SELECT employee_id, ssn_ciphertext FROM new_hire_packets WHERE application_id = ?")
       .get(application.id);
     if (!freshPacket) fail(404, "No new-hire packet was submitted.");
-    if (alreadyHired({ hired_at: freshApplication?.hired_at, employee_id: freshPacket.employee_id })) {
+    if (approvalBlocked(db, { hired_at: freshApplication?.hired_at }, freshPacket)) {
       fail(409, "This applicant is already on the roster.");
     }
     const freshCompany = placementCompany(db, company?.id || null);
@@ -1173,7 +1321,15 @@ export function openHireLink(db, token, now = new Date()) {
   const link = findLink(db, token, now);
   const application = loadApplication(db, link.application_id);
   if (!application || applicationHasPacket(db, application.id)) fail(410, "This packet was already sent.");
-  return hirePrefill(application, link);
+  const pending = application.pending_employee_id
+    ? db.prepare("SELECT first_name, last_name FROM employees WHERE id = ?").get(application.pending_employee_id)
+    : null;
+  return {
+    ...hirePrefill(application, link),
+    needsContact: application.source === "existing",
+    firstName: pending?.first_name || "",
+    lastName: pending?.last_name || "",
+  };
 }
 
 export function submitHireLink(db, token, body, now = new Date()) {
@@ -1181,19 +1337,7 @@ export function submitHireLink(db, token, body, now = new Date()) {
   const application = loadApplication(db, link.application_id);
   if (!application) fail(404, "This link is not valid.");
   if (applicationHasPacket(db, application.id)) fail(410, "This packet was already sent.");
-  const packetInput = {
-    ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}),
-    address1: application.address1,
-    address2: application.address2 || "",
-    city: application.city,
-    state: application.state,
-    zip: application.postal_zip,
-    emergency: {
-      name: application.emergency_name,
-      relationship: application.emergency_relationship,
-      phone: application.emergency_phone,
-    },
-  };
+  const incoming = body && typeof body === "object" && !Array.isArray(body) ? body : {};
   let saved;
   const persist = db.transaction(() => {
     const current = db.prepare("SELECT used_at, superseded_at, expires_at FROM new_hire_links WHERE id = ?").get(link.id);
@@ -1201,14 +1345,69 @@ export function submitHireLink(db, token, body, now = new Date()) {
       fail(410, "This packet was already sent.");
     }
     if (applicationHasPacket(db, application.id)) fail(410, "This packet was already sent.");
+    const working = application.source === "existing" ? stageExistingContact(db, application, incoming) : application;
+    const packetInput = {
+      ...incoming,
+      address1: working.address1,
+      address2: working.address2 || "",
+      city: working.city,
+      state: working.state,
+      zip: working.postal_zip,
+      emergency: {
+        name: working.emergency_name,
+        relationship: working.emergency_relationship,
+        phone: working.emergency_phone,
+      },
+    };
     const packet = readPacket(
       packetInput,
-      { fullName: application.full_name, city: application.city, state: application.state },
+      { fullName: working.full_name, city: working.city, state: working.state },
       now,
     );
-    insertPacket(db, application.id, packet);
+    insertPacket(db, working.id, packet);
+    const legalName = [packet.firstName, packet.middleInitial, packet.lastName].filter(Boolean).join(" ");
+    db.prepare(
+      `UPDATE applications SET
+         full_name = ?, address1 = ?, address2 = ?, city = ?, state = ?, postal_zip = ?,
+         emergency_name = ?, emergency_relationship = ?, emergency_phone = ?
+       WHERE id = ?`,
+    ).run(
+      legalName || working.full_name,
+      packet.address1,
+      packet.address2,
+      packet.city,
+      packet.state,
+      packet.zip,
+      packet.emergencyName,
+      packet.emergencyRelationship,
+      packet.emergencyPhone,
+      working.id,
+    );
+    if (working.pending_employee_id) {
+      db.prepare(
+        `UPDATE employees SET first_name = ?, last_name = ?, display_name = ?
+         WHERE id = ? AND pending_approval = 1`,
+      ).run(packet.firstName, packet.lastName, legalName || packet.firstName, working.pending_employee_id);
+      db.prepare("UPDATE new_hire_packets SET employee_id = ? WHERE application_id = ? AND employee_id IS NULL").run(
+        working.pending_employee_id,
+        working.id,
+      );
+      const worker = db
+        .prepare("SELECT display_name, username FROM employees WHERE id = ?")
+        .get(working.pending_employee_id);
+      if (worker) {
+        addSignupNotice(db, {
+          name: worker.display_name,
+          phone: working.phone || "",
+          username: worker.username,
+          employeeId: working.pending_employee_id,
+          applicationId: working.id,
+          createdAt: now.toISOString(),
+        });
+      }
+    }
     db.prepare("UPDATE new_hire_links SET used_at = ? WHERE id = ?").run(now.toISOString(), link.id);
-    return packet;
+    return { ...packet, existingEmployee: working.source === "existing" };
   });
   try {
     saved = persist();
@@ -1224,6 +1423,9 @@ export function submitHireLink(db, token, body, now = new Date()) {
     ok: true,
     signedAt: saved.signedAt,
     signedCentral: centralStamp(now),
-    message: "Thanks. We received your new-hire packet. You can close this page.",
+    existingEmployee: Boolean(saved.existingEmployee),
+    message: saved.existingEmployee
+      ? "Waiting for office approval."
+      : "Thanks. We received your new-hire packet. You can close this page.",
   };
 }

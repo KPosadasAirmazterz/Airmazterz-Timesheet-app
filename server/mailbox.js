@@ -114,6 +114,24 @@ export function addMailboxItem(
   return id;
 }
 
+export function addSignupNotice(db, { name, phone, username, employeeId, applicationId, createdAt }) {
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO signup_notices (
+       id, status, employee_id, application_id, subject_name, phone, username, created_at
+     ) VALUES (?, 'open', ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    employeeId,
+    applicationId,
+    String(name || "").slice(0, 200),
+    String(phone || "").slice(0, 40),
+    String(username || "").slice(0, 40),
+    createdAt,
+  );
+  return id;
+}
+
 export function addPinNotice(db, { name, role, companyName, pinCiphertext, createdAt }) {
   const id = crypto.randomUUID();
   db.prepare(
@@ -129,6 +147,27 @@ export function addPinNotice(db, { name, role, companyName, pinCiphertext, creat
     createdAt,
   );
   return id;
+}
+
+function listSignupNotices(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, status, subject_name, phone, username, application_id, created_at
+       FROM signup_notices
+       ORDER BY created_at DESC, id DESC`,
+    )
+    .all();
+  return rows.map((row) => ({
+    id: row.id,
+    kind: "signup",
+    status: row.status,
+    name: row.subject_name,
+    phone: row.phone,
+    username: row.username,
+    applicationId: row.application_id,
+    createdAt: row.created_at,
+    actorName: row.subject_name,
+  }));
 }
 
 function listPinNotices(db) {
@@ -213,7 +252,7 @@ export function listMailbox(db) {
         punches: weekPunches(db, row.employee_id, row.project_id, row.week_ending),
       };
     });
-  items.push(...listPinNotices(db));
+  items.push(...listPinNotices(db), ...listSignupNotices(db));
   items.sort((left, right) => {
     if (left.createdAt === right.createdAt) return String(right.id).localeCompare(String(left.id));
     return left.createdAt < right.createdAt ? 1 : -1;
@@ -234,6 +273,33 @@ export function openMailboxItem(db, admin, id, now = new Date()) {
     now,
   });
   return { id: item.id, weekEnding: item.week_ending };
+}
+
+function handleSignupNotice(db, admin, notice, now) {
+  if (notice.status === "handled") throw httpError(409, "This item is already handled.");
+  const handledAt = now.toISOString();
+  const handledBy = admin?.name || admin?.username || "cli";
+  const actor = adminActor(admin);
+  db.transaction(() => {
+    const changed = db
+      .prepare(
+        `UPDATE signup_notices
+         SET status = 'handled', handled_at = ?, handled_by = ?
+         WHERE id = ? AND status = 'open'`,
+      )
+      .run(handledAt, handledBy, notice.id);
+    if (changed.changes !== 1) throw httpError(409, "This item is already handled.");
+    recordAdminAudit(db, {
+      actor,
+      action: "mailbox.handle",
+      targetType: "mailbox",
+      targetId: notice.id,
+      before: { name: notice.subject_name, status: "open" },
+      after: { name: notice.subject_name, status: "handled" },
+      now,
+    });
+  })();
+  return { id: notice.id, status: "handled", handledAt };
 }
 
 function handlePinNotice(db, admin, notice, now) {
@@ -267,8 +333,10 @@ export function handleMailboxItem(db, admin, id, now = new Date()) {
   const item = loadItem(db, id);
   if (!item) {
     const notice = db.prepare("SELECT id, status, subject_name FROM pin_notices WHERE id = ?").get(id);
-    if (!notice) throw httpError(404, "Mailbox item not found.");
-    return handlePinNotice(db, admin, notice, now);
+    if (notice) return handlePinNotice(db, admin, notice, now);
+    const signup = db.prepare("SELECT id, status, subject_name FROM signup_notices WHERE id = ?").get(id);
+    if (!signup) throw httpError(404, "Mailbox item not found.");
+    return handleSignupNotice(db, admin, signup, now);
   }
   if (item.status === "handled") throw httpError(409, "This item is already handled.");
   const handledAt = now.toISOString();

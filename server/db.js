@@ -571,6 +571,34 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS pin_notices_created ON pin_notices (created_at);
   `);
+  ensureColumn(db, "employees", "pending_approval", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "employees", "ssn_last4_ciphertext", "TEXT");
+  ensureColumn(db, "employees", "first_name", "TEXT");
+  ensureColumn(db, "employees", "last_name", "TEXT");
+  ensureColumn(db, "employees", "draft_id", "TEXT");
+  ensureColumn(db, "employees", "status_token_hash", "TEXT");
+  ensureColumn(db, "applications", "source", "TEXT NOT NULL DEFAULT 'applicant'");
+  ensureColumn(db, "applications", "pending_employee_id", "TEXT");
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS employees_draft_id
+      ON employees (draft_id)
+      WHERE draft_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS signup_notices (
+      id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'handled')),
+      employee_id TEXT NOT NULL,
+      application_id TEXT NOT NULL,
+      subject_name TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      username TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      handled_at TEXT,
+      handled_by TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS signup_notices_created ON signup_notices (created_at);
+  `);
 }
 
 function relaxPacketPayMethod(db) {

@@ -40,6 +40,8 @@ const ACTION_LABELS = {
   "new_hire.view": "Viewed new-hire packet",
   "new_hire.reveal": "Showed a hidden number",
   "pin.reveal": "Showed a PIN",
+  "ssn.reveal": "Showed last 4 of SSN",
+  "employee.signup": "Existing employee sign-up",
   "pin.change": "Changed PIN",
   "employee.pin": "Set a PIN",
   "company.foreman_pin": "Set a PIN",
