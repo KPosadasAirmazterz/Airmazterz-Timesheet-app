@@ -167,6 +167,17 @@ test("activity text shows only changed fields and resolves owner and company nam
   ]);
 });
 
+test("a company email change is shown in the activity text", () => {
+  const lines = activityChanges(
+    {
+      before: { name: "TEST Co", email: "" },
+      after: { name: "TEST Co", email: "pat.lee@example.com" },
+    },
+    names,
+  );
+  assert.deepEqual(lines, ["Email: — → pat.lee@example.com"]);
+});
+
 test("secrets are omitted from the readable lines and the raw details", () => {
   assert.equal(isSecretKey("password_hash"), true);
   assert.equal(isSecretKey("pin"), true);

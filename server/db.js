@@ -521,6 +521,7 @@ function migrate(db) {
       );
   `);
   ensureColumn(db, "companies", "overtime_terms", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "companies", "email", "TEXT NOT NULL DEFAULT ''");
   db.exec(`
     CREATE TABLE IF NOT EXISTS company_bill_rates (
       company_id TEXT NOT NULL REFERENCES companies(id),
