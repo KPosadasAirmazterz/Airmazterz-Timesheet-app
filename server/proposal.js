@@ -7,8 +7,19 @@ export const PROPOSAL_MAX_BYTES = 15 * 1024 * 1024;
 const DOCX_XML_MAX_BYTES = 20 * 1024 * 1024;
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-const COMPANY_LABELS = ["company name", "client company", "customer", "client", "company"];
+const COMPANY_LABELS = ["company name", "client company", "prepared for", "customer", "client", "company", "to"];
+const COMPANY_RANK = new Map([
+  ["company name", 0],
+  ["client company", 0],
+  ["company", 0],
+  ["customer", 1],
+  ["client", 1],
+  ["prepared for", 2],
+  ["to", 2],
+]);
 const CONTACT_LABELS = ["contact name", "primary contact", "attention", "attn", "contact"];
+// Airmazterz is the sender. These labels belong to that signature block, not the client.
+const SENDER_LABELS = new Set(["prepared by", "from", "signed by", "submitted by"]);
 const PHONE_LABELS = ["phone number", "telephone", "cell phone", "contact phone", "mobile", "phone", "tel", "cell"];
 const OVERTIME_LABELS = ["overtime terms", "ot terms", "overtime", "ot"];
 const RATE_HEADINGS = new Set([
@@ -144,27 +155,47 @@ function linesFromItems(items) {
   const rows = [];
   for (const item of items) {
     if (!item.str || !item.str.trim()) continue;
-    const y = item.transform[5];
-    const x = item.transform[4];
+    const transform = item.transform || [];
+    const x = transform[4] || 0;
+    const y = transform[5] || 0;
+    const fontSize = Math.abs(transform[0]) || Math.abs(transform[3]) || item.height || 12;
     let row = rows.find((candidate) => Math.abs(candidate.y - y) < 2);
     if (!row) {
       row = { y, parts: [] };
       rows.push(row);
     }
-    row.parts.push({ x, str: item.str });
+    const text = item.str.trim();
+    const width = item.width > 0 ? item.width : text.length * fontSize * 0.5;
+    row.parts.push({ x, str: text, width, fontSize });
   }
   rows.sort((a, b) => b.y - a.y);
   return rows
-    .map((row) => {
-      row.parts.sort((a, b) => a.x - b.x);
-      return row.parts
-        .map((part) => part.str)
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim();
-    })
+    .map((row) => joinRow(row.parts))
     .filter(Boolean)
     .join("\n");
+}
+
+// Pieces on one baseline are one line, but a wide gap is the next column.
+// The signature block often sits on the same baseline as the client name.
+function joinRow(parts) {
+  parts.sort((a, b) => a.x - b.x);
+  let text = "";
+  let endX = null;
+  let size = 12;
+  for (const part of parts) {
+    if (endX == null) {
+      text = part.str;
+    } else {
+      const gap = part.x - endX;
+      const limit = Math.max(Math.max(size, part.fontSize || size) * 2, 18);
+      if (gap >= limit) text += `\t${part.str}`;
+      else if (gap > 0.15 && !text.endsWith(" ") && !part.str.startsWith(" ")) text += ` ${part.str}`;
+      else text += part.str;
+    }
+    endX = part.x + part.width;
+    size = part.fontSize || size;
+  }
+  return text.replace(/[ ]+/g, " ").replace(/ *\t */g, "\t").trim();
 }
 
 async function pdfText(buffer) {
@@ -212,7 +243,7 @@ async function docxText(buffer) {
   if (xml.length > DOCX_XML_MAX_BYTES) throw new Error("DOCX text is too large.");
   return decodeXml(
     xml
-      .replace(/<w:tab\/>/g, "\t")
+      .replace(/<w:tab\s*\/>/g, "\t")
       .replace(/<w:br\/>/g, "\n")
       .replace(/<\/w:p>/g, "\n")
       .replace(/<[^>]+>/g, ""),
@@ -245,14 +276,88 @@ function labeledLine(line) {
 }
 
 function bareHeading(line) {
-  return line.replace(/[:\-–—]\s*$/, "").trim().toLowerCase().replace(/\s+/g, " ");
+  return String(line).replace(/[:\-–—]\s*$/, "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function isSenderParty(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (/\bairmazterz\b/i.test(text)) return true;
+  if (/\bkevin(?:\s+[a-z]\.?)?\s+posadas\b/i.test(text)) return true;
+  if (/^owner$/i.test(text)) return true;
+  return false;
+}
+
+// Stop a value at a glued signature. Column gaps are removed before this runs.
+function clipClientValue(value) {
+  let text = String(value || "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  const cuts = [
+    /\s+kevin(?:\s+[a-z]\.?)?\s+posadas\b/i,
+    /\s+airmazterz\b/i,
+    /\s+prepared\s+by\b/i,
+    /\s+from\s*:/i,
+    /,\s*owner\b/i,
+    /\s+owner\s*$/i,
+  ];
+  let end = text.length;
+  for (const pattern of cuts) {
+    const match = pattern.exec(text);
+    if (match && match.index > 0 && match.index < end) end = match.index;
+  }
+  return text.slice(0, end).replace(/[\s,;:\-–—]+$/, "").trim();
+}
+
+function isBareLabel(text) {
+  const label = bareHeading(text);
+  const exact = String(text).trim().toLowerCase().replace(/\s+/g, " ");
+  return label === exact && (KNOWN_LABELS.has(label) || SENDER_LABELS.has(label));
+}
+
+function columnsOf(line) {
+  const raw = String(line);
+  const clean = (part) => part.replace(/[ ]+/g, " ").trim();
+  if (raw.includes("\t")) return raw.split(/\t+/).map(clean).filter(Boolean);
+  const spaced = raw.split(/ {2,}/).map(clean).filter(Boolean);
+  if (spaced.length > 1 && isBareLabel(spaced[0])) return spaced;
+  const one = clean(raw);
+  return one ? [one] : [];
+}
+
+function firstColumn(line) {
+  return columnsOf(line)[0] || "";
+}
+
+function isSignatureText(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (isSenderParty(text)) return true;
+  if (/^(?:prepared\s+by|signed\s+by|submitted\s+by|from)\b/i.test(text)) return true;
+  return false;
+}
+
+function flatLine(line) {
+  const kept = [];
+  for (const col of columnsOf(line)) {
+    if (kept.length && isSignatureText(col)) break;
+    kept.push(col);
+  }
+  return clipClientValue(kept.join(" "));
 }
 
 function isSectionBreak(line) {
-  const heading = bareHeading(line);
-  if (STOP_HEADINGS.has(heading) && heading === line.replace(/[:\-–—]\s*$/, "").trim().toLowerCase()) return true;
-  const labeled = labeledLine(line);
-  return Boolean(labeled && KNOWN_LABELS.has(labeled.label));
+  const column = firstColumn(line);
+  if (!column) return false;
+  const heading = bareHeading(column);
+  if (STOP_HEADINGS.has(heading) || KNOWN_LABELS.has(heading) || SENDER_LABELS.has(heading)) return true;
+  const labeled = labeledLine(column);
+  return Boolean(labeled && (KNOWN_LABELS.has(labeled.label) || SENDER_LABELS.has(labeled.label)));
+}
+
+function labelText(source) {
+  const trimmed = String(source || "").trim();
+  const match = /^([A-Za-z][A-Za-z .'/]{0,40}?)(?:\s*[:\-–—]|$)/.exec(trimmed);
+  return (match ? match[1] : trimmed).replace(/\s+/g, " ").trim();
 }
 
 function usablePhone(value) {
@@ -298,9 +403,45 @@ function emptyFields() {
   };
 }
 
+function fieldOnLine(line) {
+  const cols = columnsOf(line);
+  if (!cols.length) return null;
+  const head = cols[0];
+  const extras = cols.slice(1);
+  const beside = extras.map((col) => clipClientValue(col)).find((col) => col && !isSenderParty(col)) || "";
+  const labeled = labeledLine(head);
+  if (labeled && (KNOWN_LABELS.has(labeled.label) || SENDER_LABELS.has(labeled.label))) {
+    const inline = clipClientValue(labeled.value);
+    return {
+      label: labeled.label,
+      value: inline || beside,
+      hasExtras: extras.length > 0,
+      source: head,
+    };
+  }
+  if (isBareLabel(head)) {
+    return { label: bareHeading(head), value: beside, hasExtras: extras.length > 0, source: head };
+  }
+  return null;
+}
+
+function valueAfter(lines, index) {
+  let cursor = index + 1;
+  if (cursor < lines.length && !lines[cursor]) cursor += 1;
+  if (cursor >= lines.length || !lines[cursor]) return "";
+  const next = lines[cursor];
+  if (isSectionBreak(next)) return "";
+  const flat = flatLine(next);
+  if (!flat || RATE_LINE.test(flat) || EXPLICIT_RATE.test(flat) || EXPLICIT_SUFFIX.test(flat)) return "";
+  const value = clipClientValue(firstColumn(next));
+  if (!value || isSenderParty(value)) return "";
+  return value;
+}
+
 /**
  * Fill only labeled values. A missing label stays blank. The same trade with
  * two different dollar amounts is left out, because the text does not say which rate.
+ * A value stops at a column gap or tab, and at the sender's signature.
  */
 export function parseProposalText(text) {
   const fields = emptyFields();
@@ -308,9 +449,11 @@ export function parseProposalText(text) {
   const lines = text
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
+    .replace(/\u00a0/g, " ")
     .split("\n")
-    .map((line) => line.replace(/[ \t]+/g, " ").trim());
+    .map((line) => line.trim());
   const found = { name: null, contact: null, phone: null, overtime: null };
+  let nameRank = Infinity;
   const rates = new Map();
 
   const pushRate = (rawTrade, rawMoney, snippet) => {
@@ -347,14 +490,23 @@ export function parseProposalText(text) {
     const parts = [];
     if (firstValue) parts.push(firstValue);
     for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
-      const line = lines[cursor];
-      if (!line || isSectionBreak(line)) break;
-      parts.push(line);
+      const raw = lines[cursor];
+      if (!raw || isSectionBreak(raw)) break;
+      const line = flatLine(raw);
+      if (line) parts.push(line);
     }
-    const value = capText(parts.join(" "), 500);
-    if (!value || !/[A-Za-z]/.test(value)) return { value: "", snippet: "" };
+    const value = capText(clipClientValue(parts.join(" ")), 500);
+    if (!value || !/[A-Za-z]/.test(value) || isSenderParty(value)) return { value: "", snippet: "" };
     return { value, snippet: value };
   };
+
+  const picked = (field, index) => {
+    if (field.value) return isSenderParty(field.value) ? "" : field.value;
+    if (field.hasExtras) return "";
+    return valueAfter(lines, index);
+  };
+
+  const snippetFor = (source, value) => `${labelText(source)}: ${value}`;
 
   let index = 0;
   while (index < lines.length) {
@@ -363,8 +515,9 @@ export function parseProposalText(text) {
       index += 1;
       continue;
     }
-    const heading = bareHeading(line);
-    if (OVERTIME_LABELS.includes(heading) && !labeledLine(line) && !found.overtime) {
+    const column = firstColumn(line);
+    const heading = bareHeading(column);
+    if (OVERTIME_LABELS.includes(heading) && !labeledLine(column)?.value && !found.overtime) {
       const paragraph = readOvertime(index, "");
       if (paragraph.value) found.overtime = paragraph;
       index += 1;
@@ -386,26 +539,31 @@ export function parseProposalText(text) {
         }
         blanks = 0;
         if (isSectionBreak(next)) break;
-        addSectionRate(next);
+        addSectionRate(flatLine(next));
         index += 1;
       }
       continue;
     }
-    const labeled = labeledLine(line);
-    if (labeled && COMPANY_LABELS.includes(labeled.label) && !found.name) {
-      const value = usableName(labeled.value, 80);
-      if (value) found.name = { value, snippet: line };
-    } else if (labeled && CONTACT_LABELS.includes(labeled.label) && !found.contact) {
-      const value = usableName(labeled.value, 80);
-      if (value) found.contact = { value, snippet: line };
-    } else if (labeled && PHONE_LABELS.includes(labeled.label) && !found.phone) {
-      const value = usablePhone(labeled.value);
-      if (value) found.phone = { value, snippet: line };
-    } else if (labeled && OVERTIME_LABELS.includes(labeled.label) && !found.overtime) {
-      const paragraph = readOvertime(index, labeled.value);
-      if (paragraph.value) found.overtime = paragraph;
+    const field = fieldOnLine(line);
+    if (field && !SENDER_LABELS.has(field.label)) {
+      if (COMPANY_RANK.has(field.label) && COMPANY_RANK.get(field.label) < nameRank) {
+        const value = usableName(picked(field, index), 80);
+        if (value && !isSenderParty(value)) {
+          found.name = { value, snippet: snippetFor(field.source, value) };
+          nameRank = COMPANY_RANK.get(field.label);
+        }
+      } else if (CONTACT_LABELS.includes(field.label) && !found.contact) {
+        const value = usableName(picked(field, index), 80);
+        if (value && !isSenderParty(value)) found.contact = { value, snippet: snippetFor(field.source, value) };
+      } else if (PHONE_LABELS.includes(field.label) && !found.phone) {
+        const value = usablePhone(picked(field, index));
+        if (value) found.phone = { value, snippet: snippetFor(field.source, value) };
+      } else if (OVERTIME_LABELS.includes(field.label) && !found.overtime) {
+        const paragraph = readOvertime(index, clipClientValue(field.value));
+        if (paragraph.value) found.overtime = paragraph;
+      }
     }
-    if (!RATE_HEADINGS.has(heading)) addExplicit(line);
+    if (!RATE_HEADINGS.has(heading)) addExplicit(flatLine(line));
     index += 1;
   }
 

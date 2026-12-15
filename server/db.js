@@ -523,6 +523,7 @@ function migrate(db) {
       );
   `);
   ensureColumn(db, "companies", "overtime_terms", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "companies", "email", "TEXT NOT NULL DEFAULT ''");
   db.exec(`
     CREATE TABLE IF NOT EXISTS company_bill_rates (
       company_id TEXT NOT NULL REFERENCES companies(id),
@@ -541,6 +542,10 @@ function migrate(db) {
       created_at TEXT NOT NULL
     );
   `);
+  ensureColumn(db, "new_hire_packets", "signature_png_ciphertext", "TEXT");
+  ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "new_hire_packets", "ack_truthful", "INTEGER NOT NULL DEFAULT 0");
 }
 
 function relaxPacketPayMethod(db) {
@@ -557,7 +562,8 @@ function relaxPacketPayMethod(db) {
     return;
   }
   const master = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'new_hire_packets'").get();
-  const nextSql = String(master?.sql || "")
+  const original = String(master?.sql || "");
+  let nextSql = original
     .replace(/CREATE TABLE(?: IF NOT EXISTS)? new_hire_packets\b/, "CREATE TABLE new_hire_packets_next")
     .replace("bank_name TEXT NOT NULL,", "bank_name TEXT NOT NULL DEFAULT '',")
     .replace("routing_ciphertext TEXT NOT NULL", "routing_ciphertext TEXT")
@@ -570,6 +576,19 @@ function relaxPacketPayMethod(db) {
       "deposit_ack INTEGER NOT NULL CHECK (deposit_ack = 1),",
       "deposit_ack INTEGER NOT NULL DEFAULT 0 CHECK (deposit_ack IN (0, 1)),\n      pay_method TEXT NOT NULL DEFAULT 'direct_deposit' CHECK (pay_method IN ('direct_deposit', 'check_mail', 'check_pickup')),",
     );
+  const extras = columns.filter((column) => !new RegExp(`\\b${column.name}\\b`).test(original));
+  if (extras.length) {
+    const trimmed = nextSql.trimEnd().replace(/;+\s*$/, "");
+    if (!trimmed.endsWith(")")) throw new Error("Could not update the new-hire packet pay method columns.");
+    const added = extras.map((column) => {
+      let definition = `${column.name} ${column.type || "TEXT"}`;
+      if (column.notnull) definition += " NOT NULL";
+      if (column.dflt_value != null) definition += ` DEFAULT ${column.dflt_value}`;
+      if (column.pk) definition += " PRIMARY KEY";
+      return definition;
+    }).join(",\n      ");
+    nextSql = `${trimmed.slice(0, -1)},\n      ${added}\n    )`;
+  }
   if (!nextSql.includes("pay_method TEXT NOT NULL") || !nextSql.includes("new_hire_packets_next")) {
     throw new Error("Could not update the new-hire packet pay method columns.");
   }

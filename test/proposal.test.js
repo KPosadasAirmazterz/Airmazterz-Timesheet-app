@@ -24,13 +24,11 @@ const SAMPLE = [
   "Overtime: Time and a half after 40 hours in a week.",
 ];
 
-function simplePdf(lines) {
+function placedPdf(placements) {
   const escape = (value) => value.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-  let y = 740;
   const commands = ["BT", "/F1 12 Tf"];
-  for (const line of lines) {
-    commands.push(`1 0 0 1 72 ${y} Tm (${escape(line)}) Tj`);
-    y -= 18;
+  for (const item of placements) {
+    commands.push(`1 0 0 1 ${item.x} ${item.y} Tm (${escape(item.text)}) Tj`);
   }
   commands.push("ET");
   const stream = commands.join("\n");
@@ -57,15 +55,35 @@ function simplePdf(lines) {
   return Buffer.from(body);
 }
 
+function simplePdf(lines) {
+  let y = 740;
+  const placements = [];
+  for (const line of lines) {
+    placements.push({ x: 72, y, text: line });
+    y -= 18;
+  }
+  return placedPdf(placements);
+}
+
 function escapeXml(value) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function paragraphXml(line) {
+  const pieces = Array.isArray(line) ? line : [line];
+  const runs = pieces
+    .map((piece) =>
+      piece === "\t"
+        ? "<w:r><w:tab/></w:r>"
+        : `<w:r><w:t xml:space="preserve">${escapeXml(piece)}</w:t></w:r>`,
+    )
+    .join("");
+  return `<w:p>${runs}</w:p>`;
+}
+
 async function simpleDocx(lines) {
   const zip = new JSZip();
-  const paragraphs = lines
-    .map((line) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`)
-    .join("");
+  const paragraphs = lines.map((line) => paragraphXml(line)).join("");
   zip.file(
     "[Content_Types].xml",
     `<?xml version="1.0" encoding="UTF-8"?>
@@ -150,6 +168,179 @@ test("PDF and DOCX text are read locally, and a scan with no text stays blank", 
 
   await assert.rejects(readProposal("notes.txt", Buffer.from("Company: ZZ TEST Mechanical")), /PDF or Word/);
   await assert.rejects(readProposal("notes.pdf", Buffer.from("%PDF-1.4\ngarbage")), /could not be read/);
+});
+
+function assertNoSender(fields) {
+  const packed = JSON.stringify(fields);
+  assert.equal(packed.includes("Kevin"), false);
+  assert.equal(packed.includes("Posadas"), false);
+  assert.equal(packed.includes("Airmazterz"), false);
+  assert.equal(packed.includes("North Yard"), false);
+  assert.equal(packed.includes("Scheduling"), false);
+}
+
+const WELL_FORMED = [
+  ...SAMPLE,
+  "Prepared by: Kevin Posadas, Owner",
+  "From: Airmazterz LLC",
+];
+
+test("a normal proposal still fills labeled fields when the signature is below", async () => {
+  assertSample(parseProposalText(WELL_FORMED.join("\n")));
+  assertNoSender(parseProposalText(WELL_FORMED.join("\n")));
+
+  const pdf = await readProposal("well-formed.pdf", simplePdf(WELL_FORMED));
+  assert.equal(pdf.textFound, true);
+  assertSample(pdf.fields);
+  assertNoSender(pdf.fields);
+
+  const docx = await readProposal("well-formed.docx", await simpleDocx(WELL_FORMED));
+  assert.equal(docx.textFound, true);
+  assertSample(docx.fields);
+  assertNoSender(docx.fields);
+});
+
+test("a column gap or a tab stops the client value before the next column", async () => {
+  const pdf = await readProposal(
+    "two-column.pdf",
+    placedPdf([
+      { x: 72, y: 740, text: "Company: ZZ TEST Mechanical" },
+      { x: 400, y: 740, text: "Kevin Posadas" },
+      { x: 72, y: 722, text: "Contact: Pat Example" },
+      { x: 400, y: 722, text: "Owner" },
+      { x: 72, y: 704, text: "Phone: 214-555-0148" },
+      { x: 400, y: 704, text: "North Yard" },
+      { x: 72, y: 668, text: "Bill rates" },
+      { x: 72, y: 650, text: "Journeyman Mechanic $85.00/hr" },
+      { x: 72, y: 632, text: "Apprentice $42.50/hr" },
+      { x: 72, y: 614, text: "Overtime: Time and a half after 40 hours in a week." },
+      { x: 72, y: 560, text: "Prepared by: Kevin Posadas, Owner" },
+      { x: 72, y: 542, text: "From: Airmazterz LLC" },
+    ]),
+  );
+  assertSample(pdf.fields);
+  assertNoSender(pdf.fields);
+
+  const docx = await readProposal(
+    "two-column.docx",
+    await simpleDocx([
+      ["Company: ZZ TEST Mechanical", "\t", "Kevin Posadas, Owner"],
+      ["Contact: Pat Example", "\t", "Owner"],
+      ["Phone: 214-555-0148", "\t", "North Yard"],
+      "Bill rates",
+      "Journeyman Mechanic $85.00/hr",
+      "Apprentice $42.50/hr",
+      "Overtime: Time and a half after 40 hours in a week.",
+      "Prepared by: Kevin Posadas, Owner",
+      "From: Airmazterz LLC",
+    ]),
+  );
+  assertSample(docx.fields);
+  assertNoSender(docx.fields);
+
+  const otherColumn = parseProposalText("Company: ZZ TEST Mechanical\tNorth Yard\nContact: Pat Example\tScheduling");
+  assert.equal(otherColumn.name.value, "ZZ TEST Mechanical");
+  assert.equal(otherColumn.contactName.value, "Pat Example");
+  assertNoSender(otherColumn);
+
+  const glued = parseProposalText(
+    "Company: ZZ TEST Mechanical Kevin Posadas, Owner\nContact: Pat Example, Owner\nPhone: 214-555-0148 Kevin Posadas",
+  );
+  assert.equal(glued.name.value, "ZZ TEST Mechanical");
+  assert.equal(glued.contactName.value, "Pat Example");
+  assert.equal(glued.phone.value, "214-555-0148");
+  assertNoSender(glued);
+
+  const title = parseProposalText("Company: ZZ TEST Mechanical Owner\nContact: Pat Example");
+  assert.equal(title.name.value, "ZZ TEST Mechanical");
+  assert.equal(title.contactName.value, "Pat Example");
+});
+
+test("table labels, a value on the next line, Prepared for, and To fill the client", async () => {
+  const pdf = await readProposal(
+    "table.pdf",
+    placedPdf([
+      { x: 72, y: 740, text: "Prepared for:" },
+      { x: 72, y: 722, text: "ZZ TEST Mechanical" },
+      { x: 400, y: 722, text: "Kevin Posadas, Owner" },
+      { x: 72, y: 690, text: "Contact" },
+      { x: 220, y: 690, text: "Pat Example" },
+      { x: 400, y: 690, text: "Scheduling" },
+      { x: 72, y: 660, text: "Phone" },
+      { x: 72, y: 642, text: "214-555-0148" },
+    ]),
+  );
+  assert.equal(pdf.fields.name.value, "ZZ TEST Mechanical");
+  assert.match(pdf.fields.name.snippet, /Prepared for: ZZ TEST Mechanical/);
+  assert.equal(pdf.fields.contactName.value, "Pat Example");
+  assert.equal(pdf.fields.phone.value, "214-555-0148");
+  assertNoSender(pdf.fields);
+
+  const docx = await readProposal(
+    "table.docx",
+    await simpleDocx([
+      "Prepared for:",
+      "ZZ TEST Mechanical",
+      ["Contact", "\t", "Pat Example"],
+      "Phone",
+      "214-555-0148",
+      "From: Airmazterz LLC",
+      "Prepared by: Kevin Posadas, Owner",
+    ]),
+  );
+  assert.equal(docx.fields.name.value, "ZZ TEST Mechanical");
+  assert.equal(docx.fields.contactName.value, "Pat Example");
+  assert.equal(docx.fields.phone.value, "214-555-0148");
+  assertNoSender(docx.fields);
+
+  const spaced = parseProposalText("Company    ZZ TEST Mechanical    Kevin Posadas, Owner\nPhone    214-555-0148");
+  assert.equal(spaced.name.value, "ZZ TEST Mechanical");
+  assert.equal(spaced.phone.value, "214-555-0148");
+  assertNoSender(spaced);
+
+  const toClient = parseProposalText("To: ZZ TEST Mechanical\nAttn: Pat Example\nPhone: 214-555-0148");
+  assert.equal(toClient.name.value, "ZZ TEST Mechanical");
+  assert.match(toClient.name.snippet, /To: ZZ TEST Mechanical/);
+  assert.equal(toClient.contactName.value, "Pat Example");
+
+  const specific = parseProposalText("To: Someone Else\nPrepared for: Other Co\nCompany: ZZ TEST Mechanical\nContact: Pat Example");
+  assert.equal(specific.name.value, "ZZ TEST Mechanical");
+  assert.equal(specific.contactName.value, "Pat Example");
+  assert.equal(JSON.stringify(specific).includes("Someone Else"), false);
+  assert.equal(JSON.stringify(specific).includes("Other Co"), false);
+
+  const prose = parseProposalText("Company will provide the lift.\nTo complete the work, call the office.\nFrom the yard, bring the tools.");
+  assert.equal(prose.name.value, "");
+  assert.equal(prose.contactName.value, "");
+  assert.equal(prose.phone.value, "");
+
+  const skipped = parseProposalText("Company:\nPhone: 214-555-0148\nContact:\nPat Example");
+  assert.equal(skipped.name.value, "");
+  assert.equal(skipped.phone.value, "214-555-0148");
+  assert.equal(skipped.contactName.value, "Pat Example");
+});
+
+test("Airmazterz and Kevin Posadas are never the client", () => {
+  const fields = parseProposalText(
+    [
+      "From: Airmazterz LLC",
+      "Prepared by: Kevin Posadas, Owner",
+      "Company: Airmazterz LLC",
+      "Contact: Kevin Posadas",
+      "To: ZZ TEST Mechanical",
+      "Attention: Pat Example",
+      "Phone: 214-555-0148",
+    ].join("\n"),
+  );
+  assert.equal(fields.name.value, "ZZ TEST Mechanical");
+  assert.equal(fields.contactName.value, "Pat Example");
+  assert.equal(fields.phone.value, "214-555-0148");
+  assertNoSender(fields);
+
+  const onlySender = parseProposalText("Company: Airmazterz LLC\nContact: Kevin Posadas, Owner\nFrom: Airmazterz LLC");
+  assert.equal(onlySender.name.value, "");
+  assert.equal(onlySender.contactName.value, "");
+  assertNoSender(onlySender);
 });
 
 async function start() {

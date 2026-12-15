@@ -17,6 +17,15 @@ function cleanOptional(value, label, max) {
   return cleaned;
 }
 
+function cleanEmail(value) {
+  const cleaned = cleanOptional(value, "Email", 120);
+  if (!cleaned) return "";
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(cleaned)) {
+    fail(400, "Enter a valid email address.");
+  }
+  return cleaned;
+}
+
 function asBool(value, label) {
   if (typeof value !== "boolean") fail(400, `${label} must be true or false.`);
   return value;
@@ -73,6 +82,7 @@ function companySnapshot(db, row) {
     name: row.name,
     contactName: row.contact_name,
     phone: row.phone,
+    email: row.email || "",
     city: row.city,
     address: row.address,
     active: row.active === 1,
@@ -175,6 +185,7 @@ export function createCompany(db, input, actor) {
   reservedName(name);
   const contactName = cleanOptional(input?.contactName, "Contact name", 80);
   const phone = cleanOptional(input?.phone, "Phone", 40);
+  const email = cleanEmail(input?.email);
   const city = cleanOptional(input?.city, "City", 80);
   const address = cleanOptional(input?.address, "Address", 200);
   const active = input?.active == null ? true : asBool(input.active, "Active");
@@ -191,6 +202,7 @@ export function createCompany(db, input, actor) {
     name,
     contactName,
     phone,
+    email,
     city,
     address,
     active,
@@ -202,9 +214,9 @@ export function createCompany(db, input, actor) {
   db.transaction(() => {
     db.prepare(
       `INSERT INTO companies (
-         id, name, contact_name, phone, city, address, active, owner_id, overtime_terms, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, name, contactName, phone, city, address, active ? 1 : 0, owner.id, overtimeTerms, now, now);
+         id, name, contact_name, phone, email, city, address, active, owner_id, overtime_terms, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, name, contactName, phone, email, city, address, active ? 1 : 0, owner.id, overtimeTerms, now, now);
     replaceBillRates(db, id, billRates);
     if (proposal) {
       db.prepare(
@@ -231,6 +243,7 @@ export function updateCompany(db, id, patch, actor) {
     name: patch?.name == null ? current.name : cleanName(patch.name, "Company name"),
     contactName: patch?.contactName == null ? current.contact_name : cleanOptional(patch.contactName, "Contact name", 80),
     phone: patch?.phone == null ? current.phone : cleanOptional(patch.phone, "Phone", 40),
+    email: patch?.email == null ? current.email || "" : cleanEmail(patch.email),
     city: patch?.city == null ? current.city : cleanOptional(patch.city, "City", 80),
     address: patch?.address == null ? current.address : cleanOptional(patch.address, "Address", 200),
     active: patch?.active == null ? current.active === 1 : asBool(patch.active, "Active"),
@@ -256,12 +269,13 @@ export function updateCompany(db, id, patch, actor) {
   db.transaction(() => {
     db.prepare(
       `UPDATE companies
-       SET name = ?, contact_name = ?, phone = ?, city = ?, address = ?, active = ?, overtime_terms = ?, updated_at = ?
+       SET name = ?, contact_name = ?, phone = ?, email = ?, city = ?, address = ?, active = ?, overtime_terms = ?, updated_at = ?
        WHERE id = ?`,
     ).run(
       next.name,
       next.contactName,
       next.phone,
+      next.email,
       next.city,
       next.address,
       next.active ? 1 : 0,
