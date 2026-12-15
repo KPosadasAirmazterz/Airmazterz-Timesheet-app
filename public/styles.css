@@ -546,6 +546,19 @@ button:disabled {
   font-weight: 750;
 }
 
+.week-totals {
+  margin: 10px 0 0;
+  font-weight: 700;
+}
+
+.prior-flag {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
 @media (max-width: 359px) {
   .days { grid-template-columns: 1fr; }
   .day {

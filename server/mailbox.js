@@ -92,14 +92,25 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
 
 export function addMailboxItem(
   db,
-  { kind, employeeId, projectId, weekEnding, actorName, note, createdAt },
+  { kind, employeeId, projectId, weekEnding, actorName, note, createdAt, foremanName },
 ) {
   const id = crypto.randomUUID();
+  const foreman = typeof foremanName === "string" ? foremanName.replace(/\s+/g, " ").trim().slice(0, 80) : "";
   db.prepare(
     `INSERT INTO mailbox_items (
-       id, kind, status, employee_id, project_id, week_ending, actor_name, note, created_at
-     ) VALUES (?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
-  ).run(id, kind, employeeId, projectId, weekEnding, String(actorName || "").slice(0, 200), note, createdAt);
+       id, kind, status, employee_id, project_id, week_ending, actor_name, note, created_at, foreman_name
+     ) VALUES (?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    kind,
+    employeeId,
+    projectId,
+    weekEnding,
+    String(actorName || "").slice(0, 200),
+    note,
+    createdAt,
+    foreman || null,
+  );
   return id;
 }
 

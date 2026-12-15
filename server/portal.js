@@ -616,6 +616,27 @@ function hourEditReasons(db, employeeId, projectId, weekEnding) {
   return reasons.map((reason) => ({ reason }));
 }
 
+function priorFlags(db, companyId, employeeId, projectId, weekEnding) {
+  return db
+    .prepare(
+      `SELECT m.note, m.created_at, m.foreman_name, m.actor_name
+       FROM mailbox_items m
+       JOIN projects pr ON pr.id = m.project_id
+       WHERE m.kind = 'flag'
+         AND m.employee_id = ?
+         AND m.project_id = ?
+         AND m.week_ending = ?
+         AND pr.company_id = ?
+       ORDER BY m.created_at DESC, m.rowid DESC`,
+    )
+    .all(employeeId, projectId, weekEnding, companyId)
+    .map((flag) => ({
+      note: flag.note,
+      flaggedAt: flag.created_at,
+      foremanName: String(flag.foreman_name || flag.actor_name || "").trim(),
+    }));
+}
+
 export function portalQueue(db, company) {
   const rows = db
     .prepare(
@@ -657,6 +678,7 @@ export function portalQueue(db, company) {
       total: row.total_hours,
       submittedAt: row.submitted_at,
       hourEdits: hourEditReasons(db, row.employee_id, row.project_id, row.week_ending),
+      priorFlags: priorFlags(db, company.id, row.employee_id, row.project_id, row.week_ending),
     })),
   };
 }
@@ -716,6 +738,7 @@ export async function flagTimesheet(db, company, timesheetId, { pin, note }, now
       projectId: sheet.project_id,
       weekEnding: sheet.week_ending,
       actorName: company.name,
+      foremanName: company.foreman.name,
       note: cleaned,
       createdAt: flaggedAt,
     });
