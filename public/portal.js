@@ -103,6 +103,39 @@ function showLogin(message) {
   loginSubmit.textContent = t("Log in");
 }
 
+function formatFlagDate(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "America/Chicago",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function weekTotals(sheet) {
+  const line = document.createElement("p");
+  line.className = "week-totals";
+  line.textContent = t("Total {total} h · Regular {regular} · Overtime {overtime}", {
+    total: formatHours(sheet.total),
+    regular: formatHours(sheet.regular),
+    overtime: formatHours(sheet.overtime),
+  });
+  return line;
+}
+
+function priorFlagLine(flag) {
+  const line = document.createElement("p");
+  line.className = "prior-flag";
+  line.textContent = t('Flagged before on {date} by {foreman}: "{note}"', {
+    date: formatFlagDate(flag.flaggedAt),
+    foreman: flag.foremanName,
+    note: flag.note,
+  });
+  return line;
+}
+
 function weekLine(sheet) {
   return t("Monday {start} through Sunday {end}, Central Time.", {
     start: formatCalendar(sheet.weekStart),
@@ -141,7 +174,8 @@ function renderSheet(sheet) {
   const week = document.createElement("p");
   week.className = "hint";
   week.textContent = weekLine(sheet);
-  card.append(title, project, foreman, week, dayList(sheet.days));
+  card.append(title, project, foreman, week, dayList(sheet.days), weekTotals(sheet));
+  for (const flag of sheet.priorFlags || []) card.append(priorFlagLine(flag));
   for (const edit of sheet.hourEdits || []) {
     const line = document.createElement("p");
     line.textContent = t("Hours were changed: {reason}", { reason: edit.reason });

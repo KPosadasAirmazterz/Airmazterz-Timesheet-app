@@ -328,6 +328,7 @@ function migrate(db) {
     END;
   `);
   ensureColumn(db, "timesheet_flags", "kind", "TEXT NOT NULL DEFAULT 'flag'");
+  ensureColumn(db, "mailbox_items", "foreman_name", "TEXT");
   ensureColumn(db, "agent_tokens", "created_by", "TEXT REFERENCES employees(id)");
   ensureColumn(db, "agent_tokens", "revoked_by", "TEXT REFERENCES employees(id)");
   db.exec(`

@@ -125,6 +125,8 @@ const spanish = {
   "Approval: waiting": "Aprobación: en espera",
   "Approval: not submitted": "Aprobación: no enviada",
   "Regular {regular} · Overtime {overtime} · Total {total}": "Regular {regular} · Tiempo extra {overtime} · Total {total}",
+  "Total {total} h · Regular {regular} · Overtime {overtime}":
+    "Total {total} h · Regular {regular} · Tiempo extra {overtime}",
   "Your password": "Tu contraseña",
   "Approve": "Aprobar",
   "Fix hours": "Corregir horas",
@@ -163,6 +165,8 @@ const spanish = {
   "Mailbox item not found.": "No se encontró ese aviso.",
   "This item is already handled.": "Ese aviso ya está atendido.",
   "Flagged for {worker}. The office will review it.": "Se marcó el problema de {worker}. La oficina lo va a revisar.",
+  'Flagged before on {date} by {foreman}: "{note}"':
+    'Marcado antes el {date} por {foreman}: "{note}"',
   "Could not save that.": "No se pudo guardar.",
   "Note": "Nota",
   "Approved by {company} on {when}.": "Aprobado por {company} el {when}.",
