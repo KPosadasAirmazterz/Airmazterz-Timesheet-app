@@ -14,6 +14,7 @@ import {
 } from "./passkey.js";
 import { isValidISODate, snapToSunday } from "./shared/dates.js";
 import { randomPin } from "./shared/pin.js";
+import { fillBlankCompanyFields } from "./shared/proposal-fill.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -153,24 +154,79 @@ function fillProposalField(input, source) {
   label.append(el("span", "proposal-snippet", t("From the proposal: {snippet}", { snippet: source.snippet || value })));
 }
 
-function applyProposal(form, result, options = {}) {
-  const onlyFilled = options.onlyFilled === true;
-  const fields = result.fields || {};
-  const set = (input, source) => {
-    if (onlyFilled && !source?.value) return;
-    fillProposalField(input, source || {});
-  };
-  set(form.elements.name, fields.name);
-  set(form.elements.contactName, fields.contactName);
-  set(form.elements.phone, fields.phone);
-  set(form.elements.overtimeTerms, fields.overtimeTerms);
-  if (!onlyFilled || fields.billRates?.length) {
-    const list = form.querySelector(".bill-rates");
-    list.replaceChildren();
-    for (const rate of fields.billRates || []) {
-      list.append(billRateRow({ trade: rate.trade, rate: rate.rate, snippet: rate.snippet }));
-    }
+const PROPOSAL_INPUTS = ["name", "contactName", "phone", "email", "city", "address", "overtimeTerms"];
+
+function skippedProposalText(skipped) {
+  if (!skipped?.length) return "";
+  const names = skipped.map((item) =>
+    item.field === "billRate" ? `${item.label} ${t("Bill rate")}` : t(item.label),
+  );
+  return t("Left as entered: {fields}.", { fields: names.join(", ") });
+}
+
+function setProposalSkip(form, skipped) {
+  let note = form.querySelector(".proposal-skip");
+  if (!note) {
+    note = el("p", "hint span-2 proposal-skip");
+    const uploadRow = form.querySelector(".proposal-actions");
+    if (uploadRow) uploadRow.insertAdjacentElement("afterend", note);
+    else form.prepend(note);
   }
+  const message = skippedProposalText(skipped);
+  note.hidden = !message;
+  note.textContent = message;
+}
+
+function applyBillRates(form, rates) {
+  const list = form.querySelector(".bill-rates");
+  if (!list || !rates?.length) return 0;
+  const rows = [...list.querySelectorAll(".proposal-rate")];
+  let wrote = 0;
+  for (const rate of rates) {
+    const trade = rate.trade.trim().toLowerCase();
+    const match = rows.find((row) => row.querySelector("[name=trade]").value.trim().toLowerCase() === trade);
+    if (match) {
+      const rateInput = match.querySelector("[name=rate]");
+      if (String(rateInput.value).trim()) continue;
+      rateInput.value = String(rate.rate);
+      match.classList.add("proposal-filled");
+      if (!match.querySelector(".proposal-snippet")) {
+        match.append(el("p", "proposal-snippet", t("From the proposal: {snippet}", { snippet: rate.snippet || rate.trade })));
+      }
+      wrote += 1;
+      continue;
+    }
+    const empty = rows.find(
+      (row) => !row.dataset.filledRate && !row.querySelector("[name=trade]").value.trim() && !row.querySelector("[name=rate]").value.trim(),
+    );
+    if (empty) {
+      empty.dataset.filledRate = "1";
+      empty.querySelector("[name=trade]").value = rate.trade;
+      empty.querySelector("[name=rate]").value = String(rate.rate);
+      empty.classList.add("proposal-filled");
+      empty.append(el("p", "proposal-snippet", t("From the proposal: {snippet}", { snippet: rate.snippet || rate.trade })));
+      wrote += 1;
+      continue;
+    }
+    list.append(billRateRow({ trade: rate.trade, rate: rate.rate, snippet: rate.snippet }));
+    wrote += 1;
+  }
+  return wrote;
+}
+
+function applyProposal(form, result) {
+  const decision = fillBlankCompanyFields(captureCompanyFields(form), result.fields || {});
+  let wrote = 0;
+  for (const name of PROPOSAL_INPUTS) {
+    const source = decision.fill[name];
+    const input = form.elements[name];
+    if (!source?.value || !input) continue;
+    fillProposalField(input, source);
+    wrote += 1;
+  }
+  wrote += applyBillRates(form, decision.billRates);
+  setProposalSkip(form, decision.skipped);
+  return { wrote, skipped: decision.skipped };
 }
 
 function captureCompanyFields(form) {
@@ -178,13 +234,16 @@ function captureCompanyFields(form) {
     name: form.elements.name.value,
     contactName: form.elements.contactName.value,
     phone: form.elements.phone.value,
+    email: form.elements.email?.value || "",
+    city: form.elements.city?.value || "",
+    address: form.elements.address?.value || "",
     overtimeTerms: form.elements.overtimeTerms.value,
     billRates: readBillRates(form).map((rate) => ({ trade: rate.trade, rate: rate.rate })),
   };
 }
 
 function clearProposalMarks(form) {
-  for (const name of ["name", "contactName", "phone", "overtimeTerms"]) {
+  for (const name of PROPOSAL_INPUTS) {
     const label = form.elements[name]?.closest("label");
     if (!label) continue;
     label.classList.remove("proposal-filled");
@@ -196,8 +255,12 @@ function restoreCompanyFields(form, saved) {
   form.elements.name.value = saved.name;
   form.elements.contactName.value = saved.contactName;
   form.elements.phone.value = saved.phone;
+  if (form.elements.email) form.elements.email.value = saved.email || "";
+  if (form.elements.city) form.elements.city.value = saved.city || "";
+  if (form.elements.address) form.elements.address.value = saved.address || "";
   form.elements.overtimeTerms.value = saved.overtimeTerms;
   clearProposalMarks(form);
+  setProposalSkip(form, []);
   const list = form.querySelector(".bill-rates");
   list.replaceChildren();
   for (const rate of saved.billRates) list.append(billRateRow(rate));
@@ -595,17 +658,7 @@ function renderAttachments(company) {
   return block;
 }
 
-function proposalFilled(result) {
-  return Boolean(
-    result.fields?.name?.value ||
-      result.fields?.contactName?.value ||
-      result.fields?.phone?.value ||
-      result.fields?.overtimeTerms?.value ||
-      result.fields?.billRates?.length,
-  );
-}
-
-function proposalUploadControls(form, { onlyFilled = false, clearOnRemove = false, uploadId, fileId } = {}) {
+function proposalUploadControls(form, { onlyFilled = false, uploadId, fileId } = {}) {
   const uploadRow = el("div", "proposal-actions span-2");
   const upload = el("button", "primary-dark", t("Upload proposal"));
   upload.type = "button";
@@ -634,22 +687,26 @@ function proposalUploadControls(form, { onlyFilled = false, clearOnRemove = fals
         const body = new FormData();
         body.append("proposal", chosen, chosen.name);
         const result = await api("/api/admin/proposals/extract", { method: "POST", form: body });
-        if (!clearOnRemove && !proposalSnapshots.has(form)) proposalSnapshots.set(form, captureCompanyFields(form));
-        applyProposal(form, result, { onlyFilled });
+        if (!proposalSnapshots.has(form)) proposalSnapshots.set(form, captureCompanyFields(form));
+        const applied = applyProposal(form, result);
         proposalFiles.set(form, chosen);
         removeProposal.hidden = false;
-        if (proposalFilled(result)) {
+        const filled = t("Filled in from {filename}. Review the highlighted fields, then press Save.", {
+          filename: result.filename,
+        });
+        const skipped = skippedProposalText(applied.skipped);
+        if (!result.textFound) {
           setStatus(
-            t("Filled in from {filename}. Review the highlighted fields, then press Save.", { filename: result.filename }),
+            onlyFilled
+              ? t("No text found in this proposal. Nothing was changed.")
+              : t("No text found in this proposal. The fields were left blank."),
           );
+        } else if (applied.wrote > 0) {
+          setStatus(skipped ? `${filled} ${skipped}` : filled);
+        } else if (skipped) {
+          setStatus(skipped);
         } else if (onlyFilled) {
-          setStatus(
-            result.textFound
-              ? t("No company fields were found in this proposal. Nothing was changed.")
-              : t("No text found in this proposal. Nothing was changed."),
-          );
-        } else if (!result.textFound) {
-          setStatus(t("No text found in this proposal. The fields were left blank."));
+          setStatus(t("No company fields were found in this proposal. Nothing was changed."));
         } else {
           setStatus(t("No company fields were found in this proposal. The fields were left blank."));
         }
@@ -662,12 +719,8 @@ function proposalUploadControls(form, { onlyFilled = false, clearOnRemove = fals
   removeProposal.addEventListener("click", () => {
     proposalFiles.delete(form);
     removeProposal.hidden = true;
-    if (clearOnRemove) {
-      applyProposal(form, { fields: { name: {}, contactName: {}, phone: {}, overtimeTerms: {}, billRates: [] } });
-    } else {
-      const saved = proposalSnapshots.get(form);
-      if (saved) restoreCompanyFields(form, saved);
-    }
+    const saved = proposalSnapshots.get(form);
+    if (saved) restoreCompanyFields(form, saved);
     proposalSnapshots.delete(form);
     setStatus(t("Proposal removed. Nothing was saved."));
   });
@@ -1071,7 +1124,6 @@ function renderCompanies(payload, assignments) {
   const form = el("form", "dash-form");
   form.id = "create-company";
   const uploadRow = proposalUploadControls(form, {
-    clearOnRemove: true,
     uploadId: "upload-proposal",
     fileId: "proposal-file",
   });
