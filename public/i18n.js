@@ -331,6 +331,7 @@ const spanish = {
     "PDF o Word, hasta 15 MB. No se guarda nada hasta que pulses Guardar.",
   "Filled in from {filename}. Review the highlighted fields, then press Save.":
     "Se llenó con {filename}. Revisa los campos resaltados y luego pulsa Guardar.",
+  "Left as entered: {fields}.": "Se dejó como estaba: {fields}.",
   "No text found in this proposal. The fields were left blank.":
     "No hay texto en esta propuesta. Los campos quedaron en blanco.",
   "No company fields were found in this proposal. The fields were left blank.":

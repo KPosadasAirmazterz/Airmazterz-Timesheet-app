@@ -10,6 +10,7 @@ import { createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
 import { projectLabel } from "../server/labels.js";
 import { parseProposalText, PROPOSAL_MAX_BYTES, readProposal } from "../server/proposal.js";
+import { fillBlankCompanyFields } from "../public/shared/proposal-fill.js";
 import { activitySummary } from "../public/activity-text.js";
 
 const SAMPLE = [
@@ -115,6 +116,9 @@ function assertSample(fields) {
   assert.equal(fields.contactName.value, "Pat Example");
   assert.equal(fields.phone.value, "214-555-0148");
   assert.equal(fields.overtimeTerms.value, "Time and a half after 40 hours in a week.");
+  assert.equal(fields.email.value, "");
+  assert.equal(fields.address.value, "");
+  assert.equal(fields.city.value, "");
   assert.deepEqual(
     fields.billRates.map((rate) => [rate.trade, rate.rate]),
     [
@@ -133,6 +137,9 @@ test("proposal text fills labeled fields and leaves everything else blank", () =
   assert.equal(blank.name.value, "");
   assert.equal(blank.contactName.value, "");
   assert.equal(blank.phone.value, "");
+  assert.equal(blank.email.value, "");
+  assert.equal(blank.address.value, "");
+  assert.equal(blank.city.value, "");
   assert.equal(blank.overtimeTerms.value, "");
   assert.deepEqual(blank.billRates, []);
   assert.deepEqual(parseProposalText("   ").billRates, []);
@@ -342,6 +349,285 @@ test("Airmazterz and Kevin Posadas are never the client", () => {
   assert.equal(onlySender.name.value, "");
   assert.equal(onlySender.contactName.value, "");
   assertNoSender(onlySender);
+});
+
+const LETTER = [
+  "Airmazterz LLC",
+  "500 Workshop Lane",
+  "Arlington, TX 76010",
+  "(682) 555-0166",
+  "kevin.posadas@airmazterz.com",
+  "",
+  "Hourly Bill Rate Proposal",
+  "",
+  "Prepared for:",
+  "ZZ TEST Mechanical",
+  "Pat Example",
+  "4100 Commerce Street",
+  "Suite 200",
+  "Dallas, TX 75201",
+  "(972) 555-0100",
+  "pat.example@zztest.example",
+  "",
+  "Bill rates",
+  "Journeyman Mechanic $85.00/hr",
+  "Apprentice $42.50/hr",
+  "",
+  "Overtime: Time and a half after 40 hours in a week.",
+  "",
+  "Prepared by: Kevin Posadas, Owner",
+  "From: Airmazterz LLC",
+  "Phone: (214) 555-0199",
+  "Email: office@airmazterz.com",
+  "Address: 1400 Sender Road, Fort Worth, TX 76102",
+];
+
+const ATTN = [
+  "To: ZZ TEST Mechanical",
+  "Attn: Maria Lopez",
+  "900 Industrial Blvd",
+  "Houston, TX 77002",
+  "972.555.0188",
+  "maria.lopez@zztest.example",
+  "",
+  "From: Kevin Posadas, Airmazterz LLC",
+  "office@airmazterz.com",
+  "(214) 555-0142",
+  "1400 Sender Road",
+  "Fort Worth, TX 76102",
+  "",
+  "Labor rates",
+  "Welder - $78.00 per hour",
+  "Helper - $36.00/hr",
+  "",
+  "Accepted by: Maria Lopez",
+  "Contractor signature: Kevin Posadas, Owner",
+];
+
+const LABELED = [
+  "Company name: ZZ TEST Mechanical",
+  "Company contact: Dana Ruiz",
+  "Company number: (817) 555-0133",
+  "Contact email: dana.ruiz@zztest.example",
+  "Street address: 12 Rail Yard Rd",
+  "City: Fort Worth, TX 76102",
+  "",
+  "Prepared by: Kevin Posadas",
+  "Phone: (214) 555-0101",
+  "E-mail: kevin@airmazterz.com",
+  "Address: 500 Workshop Lane, Arlington, TX 76010",
+];
+
+const SIGNATURES = [
+  "Company: ZZ TEST Mechanical",
+  "Address: 4100 Commerce Street, Dallas, TX 75201",
+  "",
+  "Bill rate for Journeyman: $85/hr",
+  "",
+  "Client signature:",
+  "Pat Example",
+  "pat.example@zztest.example",
+  "(972) 555-0100",
+  "",
+  "Signature:",
+  "Kevin Posadas",
+  "Owner",
+  "Airmazterz LLC",
+  "Phone: (682) 555-0166",
+  "Email: kevin.posadas@airmazterz.com",
+  "Address: 500 Workshop Lane, Arlington, TX 76010",
+];
+
+function assertNoAirmazterzContact(fields) {
+  assertNoSender(fields);
+  const packed = JSON.stringify(fields);
+  for (const leaked of ["555-0166", "555-0199", "555-0142", "555-0101", "500 Workshop", "1400 Sender", "Arlington", "kevin.posadas", "office@airmazterz", "kevin@airmazterz"]) {
+    assert.equal(packed.includes(leaked), false, leaked);
+  }
+}
+
+function assertLetter(fields) {
+  assert.equal(fields.name.value, "ZZ TEST Mechanical");
+  assert.equal(fields.contactName.value, "Pat Example");
+  assert.equal(fields.phone.value, "(972) 555-0100");
+  assert.equal(fields.email.value, "pat.example@zztest.example");
+  assert.equal(fields.address.value, "4100 Commerce Street, Suite 200");
+  assert.equal(fields.city.value, "Dallas, TX 75201");
+  assert.equal(fields.overtimeTerms.value, "Time and a half after 40 hours in a week.");
+  assert.deepEqual(
+    fields.billRates.map((rate) => [rate.trade, rate.rate]),
+    [
+      ["Journeyman Mechanic", 85],
+      ["Apprentice", 42.5],
+    ],
+  );
+  assertNoAirmazterzContact(fields);
+}
+
+test("realistic proposals fill the client contact block and skip Airmazterz", async () => {
+  assertLetter(parseProposalText(LETTER.join("\n")));
+  const letterPdf = await readProposal("zz-letter.pdf", simplePdf(LETTER));
+  assert.equal(letterPdf.textFound, true);
+  assertLetter(letterPdf.fields);
+  const letterDocx = await readProposal("zz-letter.docx", await simpleDocx(LETTER));
+  assert.equal(letterDocx.textFound, true);
+  assertLetter(letterDocx.fields);
+
+  const attn = parseProposalText(ATTN.join("\n"));
+  assert.equal(attn.name.value, "ZZ TEST Mechanical");
+  assert.equal(attn.contactName.value, "Maria Lopez");
+  assert.equal(attn.phone.value, "972.555.0188");
+  assert.equal(attn.email.value, "maria.lopez@zztest.example");
+  assert.equal(attn.address.value, "900 Industrial Blvd");
+  assert.equal(attn.city.value, "Houston, TX 77002");
+  assert.deepEqual(
+    attn.billRates.map((rate) => [rate.trade, rate.rate]),
+    [
+      ["Welder", 78],
+      ["Helper", 36],
+    ],
+  );
+  assertNoAirmazterzContact(attn);
+  const attnPdf = await readProposal("zz-attn.pdf", simplePdf(ATTN));
+  assert.equal(attnPdf.fields.contactName.value, "Maria Lopez");
+  assert.equal(attnPdf.fields.phone.value, "972.555.0188");
+  assert.equal(attnPdf.fields.email.value, "maria.lopez@zztest.example");
+  assertNoAirmazterzContact(attnPdf.fields);
+  const attnDocx = await readProposal("zz-attn.docx", await simpleDocx(ATTN));
+  assert.equal(attnDocx.fields.address.value, "900 Industrial Blvd");
+  assert.equal(attnDocx.fields.city.value, "Houston, TX 77002");
+  assertNoAirmazterzContact(attnDocx.fields);
+
+  const labeled = parseProposalText(LABELED.join("\n"));
+  assert.equal(labeled.contactName.value, "Dana Ruiz");
+  assert.equal(labeled.phone.value, "(817) 555-0133");
+  assert.equal(labeled.email.value, "dana.ruiz@zztest.example");
+  assert.equal(labeled.address.value, "12 Rail Yard Rd");
+  assert.equal(labeled.city.value, "Fort Worth, TX 76102");
+  assertNoAirmazterzContact(labeled);
+  const labeledPdf = await readProposal("zz-labeled.pdf", simplePdf(LABELED));
+  assert.equal(labeledPdf.fields.phone.value, "(817) 555-0133");
+  assert.equal(labeledPdf.fields.email.value, "dana.ruiz@zztest.example");
+  assertNoAirmazterzContact(labeledPdf.fields);
+  const labeledDocx = await readProposal(
+    "zz-labeled.docx",
+    await simpleDocx([
+      ["Company name: ZZ TEST Mechanical", "\t", "Kevin Posadas, Owner"],
+      "Company contact: Dana Ruiz",
+      "Company number: (817) 555-0133",
+      "Contact email: dana.ruiz@zztest.example",
+      ["Street address: 12 Rail Yard Rd", "\t", "500 Workshop Lane"],
+      "City: Fort Worth, TX 76102",
+      "Prepared by: Kevin Posadas",
+      "Phone: (214) 555-0101",
+      "Email: kevin@airmazterz.com",
+    ]),
+  );
+  assert.equal(labeledDocx.fields.contactName.value, "Dana Ruiz");
+  assert.equal(labeledDocx.fields.address.value, "12 Rail Yard Rd");
+  assert.equal(labeledDocx.fields.city.value, "Fort Worth, TX 76102");
+  assertNoAirmazterzContact(labeledDocx.fields);
+
+  const signed = parseProposalText(SIGNATURES.join("\n"));
+  assert.equal(signed.name.value, "ZZ TEST Mechanical");
+  assert.equal(signed.contactName.value, "Pat Example");
+  assert.equal(signed.phone.value, "(972) 555-0100");
+  assert.equal(signed.email.value, "pat.example@zztest.example");
+  assert.equal(signed.address.value, "4100 Commerce Street");
+  assert.equal(signed.city.value, "Dallas, TX 75201");
+  assert.deepEqual(
+    signed.billRates.map((rate) => [rate.trade, rate.rate]),
+    [["Journeyman", 85]],
+  );
+  assertNoAirmazterzContact(signed);
+  const signedPdf = await readProposal(
+    "zz-signed.pdf",
+    placedPdf([
+      { x: 72, y: 740, text: "Company: ZZ TEST Mechanical" },
+      { x: 400, y: 740, text: "Kevin Posadas, Owner" },
+      { x: 72, y: 722, text: "Address: 4100 Commerce Street, Dallas, TX 75201" },
+      { x: 400, y: 722, text: "500 Workshop Lane, Arlington, TX 76010" },
+      { x: 72, y: 690, text: "Client signature:" },
+      { x: 72, y: 672, text: "Pat Example" },
+      { x: 72, y: 654, text: "(972) 555-0100" },
+      { x: 72, y: 636, text: "pat.example@zztest.example" },
+      { x: 72, y: 600, text: "Signature:" },
+      { x: 72, y: 582, text: "Kevin Posadas" },
+      { x: 72, y: 564, text: "Airmazterz LLC" },
+      { x: 72, y: 546, text: "Phone: (682) 555-0166" },
+      { x: 72, y: 528, text: "Email: kevin.posadas@airmazterz.com" },
+    ]),
+  );
+  assert.equal(signedPdf.fields.contactName.value, "Pat Example");
+  assert.equal(signedPdf.fields.phone.value, "(972) 555-0100");
+  assert.equal(signedPdf.fields.email.value, "pat.example@zztest.example");
+  assert.equal(signedPdf.fields.address.value, "4100 Commerce Street");
+  assert.equal(signedPdf.fields.city.value, "Dallas, TX 75201");
+  assertNoAirmazterzContact(signedPdf.fields);
+
+  const buried = parseProposalText("Company: ZZ TEST Mechanical\nScope of work\nCall (972) 555-0198 to schedule.\nPO: 99112");
+  assert.equal(buried.phone.value, "");
+  assert.equal(buried.email.value, "");
+  assert.equal(buried.address.value, "");
+});
+
+test("upload fills blank company boxes and leaves values an admin already entered", () => {
+  const parsed = parseProposalText(LETTER.join("\n"));
+  const blank = fillBlankCompanyFields(
+    { name: "ZZ TEST Mechanical", contactName: "", phone: "", email: "", address: "", city: "", overtimeTerms: "", billRates: [] },
+    parsed,
+  );
+  assert.equal(blank.fill.name, null);
+  assert.equal(blank.fill.contactName.value, "Pat Example");
+  assert.equal(blank.fill.phone.value, "(972) 555-0100");
+  assert.equal(blank.fill.email.value, "pat.example@zztest.example");
+  assert.equal(blank.fill.address.value, "4100 Commerce Street, Suite 200");
+  assert.equal(blank.fill.city.value, "Dallas, TX 75201");
+  assert.equal(blank.fill.overtimeTerms.value, "Time and a half after 40 hours in a week.");
+  assert.deepEqual(
+    blank.billRates.map((rate) => [rate.trade, rate.rate]),
+    [
+      ["Journeyman Mechanic", 85],
+      ["Apprentice", 42.5],
+    ],
+  );
+  assert.deepEqual(blank.skipped, []);
+
+  const kept = fillBlankCompanyFields(
+    {
+      name: "ZZ Kept Mechanical",
+      contactName: "Ada Kept",
+      phone: "214-555-0000",
+      email: "ada.kept@zztest.example",
+      address: "",
+      city: "Dallas",
+      overtimeTerms: "Double time on Sunday.",
+      billRates: [{ trade: "Journeyman Mechanic", rate: "90.00" }],
+    },
+    parsed,
+  );
+  assert.equal(kept.fill.name, null);
+  assert.equal(kept.fill.contactName, null);
+  assert.equal(kept.fill.phone, null);
+  assert.equal(kept.fill.email, null);
+  assert.equal(kept.fill.city, null);
+  assert.equal(kept.fill.overtimeTerms, null);
+  assert.equal(kept.fill.address.value, "4100 Commerce Street, Suite 200");
+  assert.deepEqual(
+    kept.billRates.map((rate) => rate.trade),
+    ["Apprentice"],
+  );
+  assert.deepEqual(
+    kept.skipped.map((item) => item.label),
+    ["Company name", "Contact name", "Phone", "Email", "City", "Overtime terms", "Journeyman Mechanic"],
+  );
+
+  const samePhone = fillBlankCompanyFields({ name: "ZZ TEST Mechanical", phone: "214.555.0000", billRates: [] }, {
+    ...parsed,
+    phone: { value: "(214) 555-0000", snippet: "Phone: (214) 555-0000" },
+  });
+  assert.equal(samePhone.fill.phone, null);
+  assert.equal(samePhone.skipped.some((item) => item.field === "phone"), false);
 });
 
 async function start() {
