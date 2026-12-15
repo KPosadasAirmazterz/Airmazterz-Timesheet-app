@@ -3,8 +3,10 @@ import { setPayRate } from "./agent.js";
 import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
+  addCompanyProposal,
   assignProject,
   createCompany,
+  removeCompanyProposal,
   setCompanyOwner,
   setProjectOwner,
   updateCompany,
@@ -276,12 +278,27 @@ export function companiesPage(db, { scope, viewerId }) {
     list.push({ trade: row.trade, rate: row.hourly_rate });
     ratesByCompany.set(row.company_id, list);
   }
-  const proposalByCompany = new Map(
-    db
-      .prepare("SELECT company_id, filename, size_bytes FROM company_proposals")
-      .all()
-      .map((row) => [row.company_id, { filename: row.filename, sizeBytes: row.size_bytes }]),
-  );
+  const proposalsByCompany = new Map();
+  const proposalRows = db
+    .prepare(
+      `SELECT id, company_id, filename, size_bytes, uploaded_by, created_at, central_time
+       FROM company_proposal_files
+       ORDER BY created_at DESC, id DESC`,
+    )
+    .all();
+  for (const row of proposalRows) {
+    const item = {
+      id: row.id,
+      filename: row.filename,
+      sizeBytes: row.size_bytes,
+      uploadedBy: row.uploaded_by,
+      createdAt: row.created_at,
+      centralTime: row.central_time,
+    };
+    const list = proposalsByCompany.get(row.company_id);
+    if (list) list.push(item);
+    else proposalsByCompany.set(row.company_id, [item]);
+  }
 
   const mine = scope === "mine";
   const companies = [];
@@ -308,7 +325,7 @@ export function companiesPage(db, { scope, viewerId }) {
       inactiveForemen: inactiveByCompany.get(company.id) || [],
       overtimeTerms: company.overtime_terms || "",
       billRates: ratesByCompany.get(company.id) || [],
-      proposal: proposalByCompany.get(company.id) || null,
+      proposals: proposalsByCompany.get(company.id) || [],
       sites,
       attachments: files.get(company.id) || [],
     });
@@ -380,6 +397,20 @@ export async function previewProposalFromUpload(db, employee, req) {
     buffer: tooBig ? Buffer.alloc(0) : file.buffer,
     tooBig,
   });
+}
+
+export async function addCompanyProposalFromUpload(db, employee, companyId, req) {
+  const parsed = await readMultipart(req, { maxFileBytes: PROPOSAL_MAX_BYTES + 1 });
+  const file = parsed.files.find((item) => item.field === "proposal") || parsed.files[0];
+  if (!file) fail(400, "Choose a PDF or Word file (.docx).");
+  if (file.truncated || file.buffer.length > PROPOSAL_MAX_BYTES) {
+    fail(400, "The proposal must be 15 MB or smaller.");
+  }
+  return addCompanyProposal(db, companyId, { filename: file.filename, buffer: file.buffer }, adminActor(employee));
+}
+
+export function removeCompanyProposalFromBody(db, employee, companyId, proposalId) {
+  return removeCompanyProposal(db, companyId, proposalId, adminActor(employee));
 }
 
 export async function createCompanyFromUpload(db, employee, req) {

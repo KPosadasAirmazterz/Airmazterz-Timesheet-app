@@ -25,9 +25,11 @@ import {
   createCompanyFromBody,
   createCompanyFromUpload,
   outNow,
+  addCompanyProposalFromUpload,
   previewProposalFromUpload,
   readScope,
   removeCompanyForemanFromBody,
+  removeCompanyProposalFromBody,
   reactivateCompanyForemanFromBody,
   setForemanPinFromBody,
   setCompanyOwnerFromBody,
@@ -58,7 +60,7 @@ import {
   revokeCompanySession,
 } from "./portal.js";
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
-import { getCompanyProposal } from "./companies.js";
+import { getCompanyProposalFile } from "./companies.js";
 import { contentDisposition } from "./proposal.js";
 import { handleMailboxItem, listMailbox, openMailboxItem } from "./mailbox.js";
 import {
@@ -494,13 +496,29 @@ export function createApp(db, options = {}) {
     }),
   );
 
-  app.get("/api/admin/companies/:id/proposal", requireAdmin, (req, res, next) => {
+  app.post(
+    "/api/admin/companies/:id/proposals",
+    requireAdmin,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await addCompanyProposalFromUpload(db, req.employee, req.params.id, req));
+    }),
+  );
+
+  app.get("/api/admin/companies/:id/proposals/:proposalId", requireAdmin, (req, res, next) => {
     try {
-      const file = getCompanyProposal(db, req.params.id);
+      const file = getCompanyProposalFile(db, req.params.id, req.params.proposalId);
       res.setHeader("Content-Type", file.contentType);
       res.setHeader("Content-Disposition", contentDisposition(file.filename));
       res.setHeader("Content-Length", String(file.body.length));
       res.end(file.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/proposals/:proposalId/remove", requireAdmin, (req, res, next) => {
+    try {
+      res.json(removeCompanyProposalFromBody(db, req.employee, req.params.id, req.params.proposalId));
     } catch (error) {
       next(error);
     }

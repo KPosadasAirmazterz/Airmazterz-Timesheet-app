@@ -1,7 +1,9 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
+import { centralStamp } from "./audit.js";
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -543,6 +545,7 @@ function migrate(db) {
       created_at TEXT NOT NULL
     );
   `);
+  migrateLegacyProposals(db);
   ensureColumn(db, "new_hire_packets", "signature_png_ciphertext", "TEXT");
   ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");
@@ -628,6 +631,88 @@ function relaxPacketPayMethod(db) {
   } finally {
     db.pragma("foreign_keys = ON");
   }
+}
+
+function legacyProposalId(companyId) {
+  return crypto.createHash("sha256").update(`company_proposals:${companyId}`).digest("hex").slice(0, 32);
+}
+
+function legacyCentralTime(createdAt) {
+  const parsed = new Date(createdAt);
+  if (Number.isNaN(parsed.getTime())) return String(createdAt || "");
+  return centralStamp(parsed);
+}
+
+function migrateLegacyProposals(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS company_proposal_files (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      filename TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      body BLOB NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      central_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS company_proposal_files_company
+      ON company_proposal_files (company_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS company_proposal_imports (
+      company_id TEXT PRIMARY KEY
+    );
+  `);
+  const legacy = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'company_proposals'").get();
+  if (!legacy) return;
+  const rows = db
+    .prepare(
+      `SELECT company_id, filename, content_type, size_bytes, body, created_at
+       FROM company_proposals
+       WHERE company_id NOT IN (SELECT company_id FROM company_proposal_imports)`,
+    )
+    .all();
+  if (!rows.length) return;
+  const actorFor = db.prepare(
+    `SELECT actor FROM admin_audit
+     WHERE target_id = ? AND action = 'company.create'
+     ORDER BY id ASC
+     LIMIT 1`,
+  );
+  const companyExists = db.prepare("SELECT 1 AS ok FROM companies WHERE id = ?");
+  const existing = db.prepare("SELECT id FROM company_proposal_files WHERE id = ?");
+  const insert = db.prepare(
+    `INSERT INTO company_proposal_files (
+       id, company_id, filename, content_type, size_bytes, body, uploaded_by, created_at, central_time
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const mark = db.prepare("INSERT INTO company_proposal_imports (company_id) VALUES (?)");
+  db.transaction(() => {
+    for (const row of rows) {
+      if (!companyExists.get(row.company_id)) {
+        mark.run(row.company_id);
+        continue;
+      }
+      const id = legacyProposalId(row.company_id);
+      if (!existing.get(id)) {
+        const body = Buffer.isBuffer(row.body) ? row.body : Buffer.from(row.body);
+        const actor = actorFor.get(row.company_id)?.actor || "cli";
+        insert.run(
+          id,
+          row.company_id,
+          row.filename,
+          row.content_type,
+          body.length,
+          body,
+          actor,
+          row.created_at,
+          legacyCentralTime(row.created_at),
+        );
+      }
+      mark.run(row.company_id);
+    }
+  })();
 }
 
 function ensureColumn(db, table, name, definition) {
