@@ -413,6 +413,9 @@ function migrate(db) {
   ensureColumn(db, "applications", "emergency_name", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "applications", "emergency_relationship", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "applications", "emergency_phone", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "applications", "hired_at", "TEXT");
+  ensureColumn(db, "applications", "hired_employee_id", "TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS applications_hired_employee ON applications (hired_employee_id)");
   db.exec(`
     CREATE TABLE IF NOT EXISTS new_hire_packets (
       id TEXT PRIMARY KEY,

@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
+import { commitNewEmployee, nextEmployeeUsername, prepareNewEmployee, setWorkerAssignment } from "./accounts.js";
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
+import { mailboxJobLabel } from "./mailbox.js";
+import { randomPin } from "./pin-store.js";
 import {
   decryptString,
   encryptString,
@@ -117,6 +120,7 @@ const REVEAL_FIELDS = {
 
 const PACKET_SQL = `
   SELECT p.*, a.full_name, a.phone AS application_phone, a.email AS application_email,
+         a.hired_at, a.position AS application_position, a.position_other AS application_position_other,
          e.display_name AS employee_name
   FROM new_hire_packets p
   JOIN applications a ON a.id = p.application_id
@@ -708,6 +712,7 @@ function maskedPacket(row) {
     applicationId: row.application_id,
     employeeId: row.employee_id,
     employeeName: row.employee_name || "",
+    hired: Boolean(row.hired_at),
     signedAt: row.signed_at,
     signedCentral: centralStamp(new Date(row.signed_at)),
     signatureName: row.signature_name,
@@ -836,6 +841,221 @@ export function attachPacket(db, applicationId, viewer, employeeId, now = new Da
     });
   }
   return { employeeId: worker.id, employeeName: worker.display_name };
+}
+
+const PAY_LABELS = {
+  direct_deposit: "Direct deposit",
+  check_mail: "Check by mail",
+  check_pickup: "Check pickup at office",
+};
+
+function positionLabel(position, other) {
+  if (position === "Other" && other) return `Other: ${other}`;
+  return position || "";
+}
+
+function optionalId(value, label) {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || !uuidOk(value)) fail(400, `${label} is invalid.`);
+  return value;
+}
+
+function hireBody(body) {
+  const input = body == null ? {} : body;
+  if (!input || typeof input !== "object" || Array.isArray(input)) fail(400, "Invalid request.");
+  assertFields(input, ["companyId", "projectId"]);
+  return {
+    companyId: optionalId(input.companyId, "Company"),
+    projectId: optionalId(input.projectId, "Job site"),
+  };
+}
+
+function placementCompany(db, companyId) {
+  if (!companyId) return null;
+  const company = db
+    .prepare("SELECT id, name, address, city, active FROM companies WHERE id = ?")
+    .get(companyId);
+  if (!company || company.active !== 1) fail(400, "Choose an active company.");
+  return company;
+}
+
+function placementSite(db, projectId, company) {
+  if (!projectId) return null;
+  if (!company) fail(400, "Choose a company before a job site.");
+  const project = db
+    .prepare("SELECT id, name, active, company_id FROM projects WHERE id = ?")
+    .get(projectId);
+  if (!project || project.active !== 1 || project.company_id !== company.id) {
+    fail(400, "Choose a job site for that company.");
+  }
+  return project;
+}
+
+function siteLabelFor(project, company) {
+  if (!project) return null;
+  return mailboxJobLabel({
+    name: project.name,
+    companyName: company?.name || "",
+    companyAddress: company?.address || "",
+    companyCity: company?.city || "",
+  });
+}
+
+export function hirePlacements(db) {
+  const companies = db
+    .prepare(
+      `SELECT id, name, address, city
+       FROM companies
+       WHERE active = 1
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all();
+  const sites = db
+    .prepare(
+      `SELECT id, name, company_id
+       FROM projects
+       WHERE active = 1 AND company_id IS NOT NULL
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all();
+  return {
+    companies: companies.map((company) => ({
+      id: company.id,
+      name: company.name,
+      sites: sites
+        .filter((site) => site.company_id === company.id)
+        .map((site) => ({
+          id: site.id,
+          label: siteLabelFor(site, company),
+        })),
+    })),
+  };
+}
+
+function alreadyHired(row) {
+  return Boolean(row?.hired_at || row?.employee_id);
+}
+
+/**
+ * Creates one active worker from a completed packet and links that packet.
+ * The Social Security number stays on the packet. Trade, phone, email, and
+ * pay method stay on the application and packet, which this link keeps.
+ * Company and job site use the worker's company and assigned project.
+ */
+export async function approveApplicant(db, applicationId, viewer, body, now = new Date()) {
+  if (!uuidOk(applicationId)) fail(404, "Applicant not found.");
+  const choice = hireBody(body);
+  const application = db.prepare("SELECT * FROM applications WHERE id = ?").get(applicationId);
+  if (!application) fail(404, "Applicant not found.");
+  const packet = db.prepare("SELECT * FROM new_hire_packets WHERE application_id = ?").get(application.id);
+  if (!packet) fail(404, "No new-hire packet was submitted.");
+  if (alreadyHired({ hired_at: application.hired_at, employee_id: packet.employee_id })) {
+    fail(409, "This applicant is already on the roster.");
+  }
+  const company = placementCompany(db, choice.companyId);
+  const project = placementSite(db, choice.projectId, company);
+  const legalName = [packet.first_name, packet.middle_initial, packet.last_name].filter(Boolean).join(" ");
+  const name = legalName || application.full_name;
+  const username = nextEmployeeUsername(db, `${packet.first_name || ""} ${packet.last_name || ""}`.trim() || name);
+  const pin = randomPin();
+  let prepared;
+  try {
+    prepared = await prepareNewEmployee(db, {
+      username,
+      name,
+      pin,
+      role: "employee",
+      actor: adminActor(viewer),
+      companyId: company ? company.id : null,
+      active: true,
+    });
+  } catch (error) {
+    if (error?.status) throw error;
+    fail(400, error.message);
+  }
+  const hiredAt = now.toISOString();
+  const trade = positionLabel(application.position, application.position_other);
+  const payMethod = packet.pay_method || "direct_deposit";
+  const write = db.transaction(() => {
+    const freshApplication = db.prepare("SELECT hired_at FROM applications WHERE id = ?").get(application.id);
+    const freshPacket = db
+      .prepare("SELECT employee_id, ssn_ciphertext FROM new_hire_packets WHERE application_id = ?")
+      .get(application.id);
+    if (!freshPacket) fail(404, "No new-hire packet was submitted.");
+    if (alreadyHired({ hired_at: freshApplication?.hired_at, employee_id: freshPacket.employee_id })) {
+      fail(409, "This applicant is already on the roster.");
+    }
+    const freshCompany = placementCompany(db, company?.id || null);
+    const freshProject = placementSite(db, project?.id || null, freshCompany);
+    commitNewEmployee(db, prepared);
+    const linked = db
+      .prepare(
+        "UPDATE new_hire_packets SET employee_id = ? WHERE application_id = ? AND employee_id IS NULL",
+      )
+      .run(prepared.id, application.id);
+    if (linked.changes !== 1) fail(409, "This applicant is already on the roster.");
+    const marked = db
+      .prepare(
+        "UPDATE applications SET hired_at = ?, hired_employee_id = ? WHERE id = ? AND hired_at IS NULL",
+      )
+      .run(hiredAt, prepared.id, application.id);
+    if (marked.changes !== 1) fail(409, "This applicant is already on the roster.");
+    if (freshProject) {
+      setWorkerAssignment(
+        db,
+        prepared.id,
+        { projectId: freshProject.id, foreman: "", inHouseForeman: false },
+        adminActor(viewer),
+      );
+    }
+    const label = siteLabelFor(freshProject, freshCompany);
+    recordAdminAudit(db, {
+      actor: adminActor(viewer),
+      action: "applicant.hire",
+      targetType: "application",
+      targetId: application.id,
+      before: { name: application.full_name, hired: false },
+      after: {
+        name: prepared.name,
+        username: prepared.username,
+        workerId: prepared.id,
+        trade,
+        phone: application.phone,
+        email: application.email,
+        payMethod,
+        companyName: freshCompany?.name || null,
+        projectName: label,
+      },
+      now,
+    });
+    return {
+      hired: true,
+      worker: {
+        id: prepared.id,
+        name: prepared.name,
+        username: prepared.username,
+        pin,
+        companyId: freshCompany?.id || null,
+        companyName: freshCompany?.name || null,
+        projectId: freshProject?.id || null,
+        siteLabel: label,
+        trade,
+        phone: application.phone,
+        email: application.email,
+        payMethod,
+        payMethodLabel: PAY_LABELS[payMethod] || payMethod,
+      },
+    };
+  });
+  try {
+    return write.immediate();
+  } catch (error) {
+    if (error?.status) throw error;
+    if (String(error?.code || "").startsWith("SQLITE_CONSTRAINT")) {
+      fail(409, "This applicant is already on the roster.");
+    }
+    throw error;
+  }
 }
 
 export function listWorkers(db) {

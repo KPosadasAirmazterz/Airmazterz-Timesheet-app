@@ -555,6 +555,8 @@ const spanish = {
   "Reactivated foreman": "Reactivó al encargado",
   "Attached new-hire packet": "Adjuntó los documentos de nuevo ingreso",
   "Sent new-hire packet": "Envió los documentos de nuevo ingreso",
+  "Approved and added to the roster": "Aprobó y agregó a la lista",
+  "Job site": "Sitio de trabajo",
   "Where": "Dónde",
   "Records": "Registros",
   "Record retention": "Conservación de registros",

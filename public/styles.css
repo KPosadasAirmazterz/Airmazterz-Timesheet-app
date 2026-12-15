@@ -794,6 +794,18 @@ a.ghost.packet-link {
   margin-top: 12px;
 }
 
+.hired-banner {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--good-bg);
+  color: var(--good-ink);
+}
+
+.approve-step {
+  margin-bottom: 16px;
+}
+
 .signature-pad {
   display: block;
   width: 100%;

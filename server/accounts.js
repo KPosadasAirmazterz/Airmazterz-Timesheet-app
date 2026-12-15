@@ -82,7 +82,37 @@ export function assertHourlyRate(value) {
   return cents / 100;
 }
 
-export async function createEmployee(db, options = {}) {
+function usernameBase(name) {
+  const folded = String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const parts = folded.split(/[^a-z0-9]+/).filter(Boolean);
+  let base = parts.length >= 2 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0] || "worker";
+  if (base.length < 3) base = `${base}xx`;
+  if (base.length > 32) base = base.slice(0, 32).replace(/\.+$/g, "");
+  if (!/^[a-z0-9]/.test(base)) base = `a${base}`;
+  if (!/[a-z0-9]$/.test(base)) base = `${base}a`;
+  if (!USERNAME_RE.test(base)) return "new.worker";
+  return base;
+}
+
+/** A sign-in name from the person's name. Adds 2, 3, … when that name is taken. */
+export function nextEmployeeUsername(db, name) {
+  const base = usernameBase(name);
+  const taken = db.prepare("SELECT 1 AS ok FROM employees WHERE username = ?");
+  if (!taken.get(base)) return base;
+  for (let n = 2; n < 1000; n += 1) {
+    const suffix = String(n);
+    let stem = base;
+    if (stem.length + suffix.length > 40) stem = stem.slice(0, 40 - suffix.length).replace(/[._-]+$/g, "");
+    const candidate = `${stem}${suffix}`;
+    if (USERNAME_RE.test(candidate) && !taken.get(candidate)) return candidate;
+  }
+  throw new Error("Could not make a sign-in name for this person.");
+}
+
+export async function prepareNewEmployee(db, options = {}) {
   const { username, name, pin, role = "employee", actor } = options;
   const active = options.active !== false;
   const normalized = normalizeUsername(username);
@@ -114,41 +144,66 @@ export async function createEmployee(db, options = {}) {
     after.hourlyRate = hourlyRate;
     after.effectiveDate = effectiveDate;
   }
-  const rateId = hourlyRate == null ? null : crypto.randomUUID();
-  db.transaction(() => {
+  return {
+    id,
+    username: normalized,
+    name: displayName,
+    role,
+    active,
+    passwordHash,
+    pinCiphertext,
+    createdAt,
+    companyId: company ? company.id : null,
+    hourlyRate,
+    effectiveDate,
+    rateId: hourlyRate == null ? null : crypto.randomUUID(),
+    actor,
+    after,
+  };
+}
+
+export function commitNewEmployee(db, prepared) {
+  const write = () => {
     db.prepare(
       `INSERT INTO employees (
          id, username, display_name, password_hash, role, active, created_at, hired_at, company_id, pin_ciphertext
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      id,
-      normalized,
-      displayName,
-      passwordHash,
-      role,
-      active ? 1 : 0,
-      createdAt,
-      role === "employee" ? createdAt : null,
-      company ? company.id : null,
-      pinCiphertext,
+      prepared.id,
+      prepared.username,
+      prepared.name,
+      prepared.passwordHash,
+      prepared.role,
+      prepared.active ? 1 : 0,
+      prepared.createdAt,
+      prepared.role === "employee" ? prepared.createdAt : null,
+      prepared.companyId,
+      prepared.pinCiphertext,
     );
-    if (hourlyRate != null) {
+    if (prepared.hourlyRate != null) {
       db.prepare(
         "INSERT INTO pay_rates (id, employee_id, hourly_rate, effective_date, created_at) VALUES (?, ?, ?, ?, ?)",
-      ).run(rateId, id, hourlyRate, effectiveDate, createdAt);
+      ).run(prepared.rateId, prepared.id, prepared.hourlyRate, prepared.effectiveDate, prepared.createdAt);
     }
-    if (actor) {
+    if (prepared.actor) {
       recordAdminAudit(db, {
-        actor,
-        action: role === "admin" ? "admin.create" : "employee.create",
+        actor: prepared.actor,
+        action: prepared.role === "admin" ? "admin.create" : "employee.create",
         targetType: "employee",
-        targetId: id,
+        targetId: prepared.id,
         before: null,
-        after,
+        after: prepared.after,
       });
     }
-  })();
-  return { id, username: normalized, name: displayName, role };
+  };
+  if (db.inTransaction) write();
+  else db.transaction(write)();
+  return { id: prepared.id, username: prepared.username, name: prepared.name, role: prepared.role };
+}
+
+export async function createEmployee(db, options = {}) {
+  const prepared = await prepareNewEmployee(db, options);
+  return commitNewEmployee(db, prepared);
 }
 
 function httpError(status, message) {
