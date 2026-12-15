@@ -65,7 +65,7 @@ const es = {
   "Optional. Add up to three recent employers.": "Opcional. Agrega hasta tres empleos recientes.",
   "Add an employer": "Agregar un empleo",
   "References": "Referencias",
-  "Two people who know your work. A third is optional.": "Dos personas que conozcan tu trabajo. Una tercera es opcional.",
+  "Optional. Add up to three people who know your work.": "Opcional. Agrega hasta tres personas que conozcan tu trabajo.",
   "Add a reference": "Agregar una referencia",
   "I confirm this information is accurate.": "Confirmo que esta información es correcta.",
   "Form W-4 (2026), Step 1": "Formulario W-4 (2026), paso 1",
@@ -193,6 +193,7 @@ const es = {
   "Back to list": "Volver a la lista",
   "None listed": "Ninguno",
   "No recent employers listed.": "No hay empleos recientes.",
+  "No references listed.": "No hay referencias.",
   "No new-hire packet was submitted with this application.": "Esta solicitud no incluye documentos de nuevo ingreso.",
   "Open new-hire packet": "Abrir documentos de nuevo ingreso",
   "Choose a worker": "Elige un trabajador",
@@ -266,7 +267,6 @@ const es = {
   "Enter a valid email address.": "Escribe un correo válido.",
   "Choose a state.": "Elige un estado.",
   "Choose the date you can start.": "Elige la fecha en que puedes empezar.",
-  "Add at least two references.": "Agrega al menos dos referencias.",
   "Confirm that the information is accurate.": "Confirma que la información es correcta.",
   "Enter a 9-digit Social Security number.": "Escribe un número de seguro social de 9 dígitos.",
   "Enter a valid Social Security number.": "Escribe un número de seguro social válido.",
@@ -411,9 +411,9 @@ const errorPatterns = [
     },
   },
   {
-    re: /^Finish reference (\d+)\.$/,
+    re: /^Finish reference (\d+), or clear it\.$/,
     toEs(match) {
-      return `Completa la referencia ${match[1]}.`;
+      return `Completa la referencia ${match[1]}, o bórrala.`;
     },
   },
   {

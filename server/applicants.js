@@ -214,10 +214,11 @@ function readEmergency(body) {
 }
 
 function readReferences(body) {
-  if (!Array.isArray(body.references) || body.references.length < 2 || body.references.length > 3) {
-    fail(400, "Provide two or three references.");
+  const references = body.references == null ? [] : body.references;
+  if (!Array.isArray(references) || references.length > 3) {
+    fail(400, "References can include up to three people.");
   }
-  return body.references.map((entry, index) => {
+  return references.map((entry, index) => {
     const row = plainObject(entry, `Reference ${index + 1}`);
     assertFields(row, REFERENCE_FIELDS);
     return {

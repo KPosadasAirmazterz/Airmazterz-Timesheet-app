@@ -238,7 +238,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
   const companyRows = db
     .prepare(
-      `SELECT c.id, c.name, c.contact_name, c.phone, c.city, c.address, c.active, c.owner_id,
+      `SELECT c.id, c.name, c.contact_name, c.phone, c.email, c.city, c.address, c.active, c.owner_id,
               c.overtime_terms, c.portal_username, c.portal_active,
               e.display_name AS owner_name, e.username AS owner_username
        FROM companies c
@@ -288,6 +288,7 @@ export function companiesPage(db, { scope, viewerId }) {
       name: company.name,
       contactName: company.contact_name,
       phone: company.phone,
+      email: company.email || "",
       city: company.city,
       address: company.address,
       active: company.active === 1,
@@ -348,6 +349,7 @@ export function createCompanyFromBody(db, employee, body) {
     "name",
     "contactName",
     "phone",
+    "email",
     "city",
     "address",
     "active",
@@ -406,6 +408,7 @@ export async function createCompanyFromUpload(db, employee, req) {
       name: fields.name,
       contactName: fields.contactName ?? "",
       phone: fields.phone ?? "",
+      email: fields.email ?? "",
       city: fields.city ?? "",
       address: fields.address ?? "",
       ownerId: fields.ownerId,
@@ -423,6 +426,7 @@ export function updateCompanyFromBody(db, employee, id, body) {
     "name",
     "contactName",
     "phone",
+    "email",
     "city",
     "address",
     "active",

@@ -159,7 +159,7 @@ The tests use temporary databases and delete them afterward.
 
 ## Applications
 
-Someone who is not on the crew yet can open **New to Airmazterz? Apply here** on the sign-in page. `/apply` is one short form: welcome, the trade they want, a few experience questions, then name, phone, email, city and state, a start date, up to three recent employers, and two or three references. It does not ask for a Social Security number, date of birth, ID number, or bank information.
+Someone who is not on the crew yet can open **New to Airmazterz? Apply here** on the sign-in page. `/apply` is one short form: welcome, the trade they want, a few experience questions, then name, phone, email, city and state, a start date, up to three recent employers, and up to three references. It does not ask for a Social Security number, date of birth, ID number, or bank information.
 
 Submitting checks the answers, stores one row, and shows a thank-you message. The same address can submit 8 times in 15 minutes. A signed-in admin opens **Applicants** for a newest-first list and a read-only detail page. Crew accounts cannot open those APIs. Public submissions and admin views are not written to the activity log. That log records admin changes only.
 

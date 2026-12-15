@@ -156,6 +156,9 @@ function renderDetail(person) {
   }
 
   card.append(el("h3", null, t("References")));
+  if (!person.references.length) {
+    card.append(el("p", "hint", t("No references listed.")));
+  }
   for (const personRef of person.references) {
     const block = el("div", "repeat-card");
     block.append(el("h3", null, personRef.name));
