@@ -18,12 +18,16 @@ import { isValidISODate } from "./time.js";
  * before the later of 3 years after the hire date or 1 year after employment
  * ends. Patrick or a lawyer should confirm the period.
  *
- * Acknowledgement wording stored here is only the fact that the person checked
- * a placeholder. A lawyer or Patrick supplies the real sentences.
+ * Company clauses (direct deposit, at-will, and truthful information) were
+ * approved by Patrick Mireles, per Kevin, on Dec 15, 2026. The sentences live
+ * in public/hire-content.js. Airmazterz has no employee handbook.
+ * The signature is a PNG drawn by the worker. signed_at is set on the server.
+ * ack_handbook stays in the table so an older packet that stored it still opens.
  */
 
 export const HIRE_LINK_MS = 7 * 24 * 60 * 60 * 1000;
-export const ACK_VERSION = "placeholder-1";
+export const ACK_VERSION = "2026-12-15";
+export const MAX_SIGNATURE_BYTES = 200 * 1024;
 export const W4_REVISION = "2026";
 export const I9_REVISION = "01/20/25";
 export const CHILD_CREDIT_CENTS = 220_000;
@@ -53,8 +57,8 @@ const PACKET_FIELDS = [
   "i9",
   "directDeposit",
   "emergency",
-  "signature",
-  "packetAcknowledged",
+  "acknowledgements",
+  "signaturePng",
 ];
 
 const W4_FIELDS = [
@@ -91,6 +95,8 @@ const I9_FIELDS = [
 ];
 
 const DEPOSIT_FIELDS = ["bankName", "routingNumber", "accountNumber", "accountType", "acknowledged"];
+const ACK_FIELDS = ["atWill", "truthful"];
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const EMERGENCY_FIELDS = ["name", "relationship", "phone"];
 
 const FILING = new Set(["single", "married_joint", "head"]);
@@ -445,6 +451,23 @@ function readI9(body, now) {
   };
 }
 
+function readSignaturePng(value) {
+  if (value == null || value === "") fail(400, "Signature is required.");
+  if (typeof value !== "string" || !value.startsWith("data:image/png;base64,")) {
+    fail(400, "The signature must be a PNG image.");
+  }
+  const encoded = value.slice("data:image/png;base64,".length);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 !== 0) {
+    fail(400, "The signature must be a PNG image.");
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length < PNG_MAGIC.length || !bytes.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) {
+    fail(400, "The signature must be a PNG image.");
+  }
+  if (bytes.length > MAX_SIGNATURE_BYTES) fail(400, "The signature image must be a PNG under 200 KB.");
+  return `data:image/png;base64,${bytes.toString("base64")}`;
+}
+
 export function readPacket(packet, application, now = new Date()) {
   if (packet == null) fail(400, "New-hire paperwork is required.");
   const body = plainObject(packet, "New-hire paperwork");
@@ -475,22 +498,23 @@ export function readPacket(packet, application, now = new Date()) {
   if (deposit.accountType !== "checking" && deposit.accountType !== "savings") {
     fail(400, "Choose checking or savings.");
   }
-  if (deposit.acknowledged !== true) fail(400, "Check the direct-deposit placeholder.");
+  if (deposit.acknowledged !== true) fail(400, "Check the direct-deposit authorization.");
+  const acknowledgements = plainObject(body.acknowledgements, "Acknowledgements");
+  assertFields(acknowledgements, ACK_FIELDS);
+  if (acknowledgements.atWill !== true) fail(400, "Check the at-will acknowledgement.");
+  if (acknowledgements.truthful !== true) fail(400, "Check the acknowledgement that your information is true.");
+  const signaturePng = readSignaturePng(body.signaturePng);
   const emergency = plainObject(body.emergency, "Emergency contact");
   assertFields(emergency, EMERGENCY_FIELDS);
   const emergencyName = personName(emergency.name, "Emergency contact name", 80);
   const emergencyRelationship = cleanText(emergency.relationship, "Emergency contact relationship", 40);
   const emergencyPhone = normalizePhone(emergency.phone, "Emergency contact phone");
-  const signature = cleanText(body.signature, "Signature", 80);
-  if (!/[A-Za-z]/.test(signature)) fail(400, "Type your name as your signature.");
-  if (!signature.toLowerCase().includes(lastName.toLowerCase())) {
-    fail(400, "The signature must include your legal last name.");
-  }
-  if (body.packetAcknowledged !== true) fail(400, "Check the acknowledgement placeholder.");
+  const printedName = [firstName, middleInitial.toUpperCase(), lastName].filter(Boolean).join(" ");
 
   return {
     signedAt: now.toISOString(),
-    signature,
+    signature: printedName,
+    signaturePng,
     firstName,
     middleInitial: middleInitial.toUpperCase(),
     lastName,
@@ -507,6 +531,8 @@ export function readPacket(packet, application, now = new Date()) {
     routingNumber,
     accountNumber,
     accountType: deposit.accountType,
+    atWill: true,
+    truthful: true,
     emergencyName,
     emergencyRelationship,
     emergencyPhone,
@@ -520,7 +546,7 @@ function encryptOrNull(value) {
 export function insertPacket(db, applicationId, packet) {
   db.prepare(
     `INSERT INTO new_hire_packets (
-       id, application_id, employee_id, created_at, signed_at, signature_name,
+       id, application_id, employee_id, created_at, signed_at, signature_name, signature_png_ciphertext,
        first_name, middle_initial, last_name, other_last_names,
        address1, address2, postal_city, postal_state, postal_zip,
        ssn_ciphertext, dob_ciphertext,
@@ -530,10 +556,11 @@ export function insertPacket(db, applicationId, packet) {
        a_number_ciphertext, i94_ciphertext, passport_ciphertext, passport_country,
        preparer_used, preparer_first_name, preparer_last_name, preparer_address1, preparer_address2,
        preparer_city, preparer_state, preparer_zip, preparer_signature,
-       bank_name, routing_ciphertext, account_ciphertext, account_type, deposit_ack, packet_ack, ack_version,
+       bank_name, routing_ciphertext, account_ciphertext, account_type, deposit_ack, packet_ack,
+       ack_at_will, ack_handbook, ack_truthful, ack_version,
        emergency_name, emergency_relationship, emergency_phone, w4_revision, i9_revision
      ) VALUES (
-       ?, ?, NULL, ?, ?, ?,
+       ?, ?, NULL, ?, ?, ?, ?,
        ?, ?, ?, ?,
        ?, ?, ?, ?, ?,
        ?, ?,
@@ -543,7 +570,7 @@ export function insertPacket(db, applicationId, packet) {
        ?, ?, ?, ?,
        ?, ?, ?, ?, ?,
        ?, ?, ?, ?,
-       ?, ?, ?, ?, ?, ?, ?,
+       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
        ?, ?, ?, ?, ?
      )`,
   ).run(
@@ -552,6 +579,7 @@ export function insertPacket(db, applicationId, packet) {
     packet.signedAt,
     packet.signedAt,
     packet.signature,
+    encryptString(packet.signaturePng),
     packet.firstName,
     packet.middleInitial,
     packet.lastName,
@@ -594,6 +622,9 @@ export function insertPacket(db, applicationId, packet) {
     encryptString(packet.accountNumber),
     packet.accountType,
     1,
+    1,
+    1,
+    0,
     1,
     ACK_VERSION,
     packet.emergencyName,
@@ -648,6 +679,7 @@ function maskedPacket(row) {
     signedAt: row.signed_at,
     signedCentral: centralStamp(new Date(row.signed_at)),
     signatureName: row.signature_name,
+    signaturePng: openSecret(row.signature_png_ciphertext),
     legalName,
     otherLastNames: row.other_last_names,
     address: {
@@ -698,15 +730,16 @@ function maskedPacket(row) {
       accountMasked: maskTail(account),
       acknowledged: row.deposit_ack === 1,
     },
+    acknowledgements: {
+      version: row.ack_version,
+      depositAuthorization: row.deposit_ack === 1,
+      atWill: row.ack_at_will === 1,
+      truthful: row.ack_truthful === 1,
+    },
     emergency: {
       name: row.emergency_name,
       relationship: row.emergency_relationship,
       phone: row.emergency_phone,
-    },
-    acknowledgements: {
-      version: row.ack_version,
-      depositPlaceholder: row.deposit_ack === 1,
-      packetPlaceholder: row.packet_ack === 1,
     },
     section2Collected: false,
     texasStateWithholding: false,

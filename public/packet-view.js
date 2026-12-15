@@ -8,23 +8,23 @@ const FILING = {
 
 const STEP2 = {
   none: "Skip Step 2",
-  estimator: "Use the estimator at irs.gov/W4App",
-  worksheet: "Use the Multiple Jobs Worksheet and enter the result as extra withholding",
-  two_jobs: "Only two jobs total. Check Step 2(c) on both forms.",
+  estimator: "(a) Use the estimator at www.irs.gov/W4App",
+  worksheet: "(b) Use the Multiple Jobs Worksheet on page 3 and enter the result in Step 4(c)",
+  two_jobs: "(c) Only two jobs total. Check this box, and do the same on Form W-4 for the other job.",
 };
 
 const CITIZENSHIP = {
-  citizen: "A citizen of the United States",
-  noncitizen_national: "A noncitizen national of the United States",
-  permanent_resident: "A lawful permanent resident",
-  authorized_alien: "A noncitizen authorized to work",
+  citizen: "1. A citizen of the United States",
+  noncitizen_national: "2. A noncitizen national of the United States (See Instructions.)",
+  permanent_resident: "3. A lawful permanent resident (Enter USCIS or A-Number.)",
+  authorized_alien: "4. An alien authorized to work until (expiration date, if any)",
 };
 
 const DOCUMENT = {
   none: "Not on this form",
   a_number: "USCIS A-Number",
-  i94: "Form I-94 admission number",
-  passport: "Foreign passport number and country of issuance",
+  i94: "Form I-94 Admission Number",
+  passport: "Foreign Passport Number and Country of Issuance",
 };
 
 const ACCOUNT = {
@@ -92,25 +92,24 @@ export function renderPacket(parent, packet, { onReveal }) {
   parent.replaceChildren();
   const card = el("article", "card packet-card");
   card.append(el("h2", null, t("New-hire packet")));
-  card.append(el("p", null, t("Signed as {name}", { name: packet.signatureName })));
+  if (packet.signaturePng) {
+    const img = document.createElement("img");
+    img.className = "signature-image";
+    img.alt = t("Employee's signature");
+    img.src = packet.signaturePng;
+    card.append(img);
+  }
   card.append(el("p", "hint", t("Recorded {when}", { when: packet.signedCentral })));
   card.append(el(
     "p",
     "hint",
-    t("This signature covers Form W-4 Step 5, Form I-9 Section 1, direct deposit, and the acknowledgement placeholders."),
+    t("This signature covers Form W-4 Step 5, Form I-9 Section 1, direct deposit, and the acknowledgements."),
   ));
   card.append(el("p", null, t("Texas has no state income-tax withholding form.")));
   card.append(el(
     "p",
     null,
     t("ID documents were not collected. Section 2 happens after a hire."),
-  ));
-  card.append(el(
-    "p",
-    "placeholder-banner",
-    t("The acknowledgement boxes were placeholders ({version}). A lawyer or Patrick still has to supply the real wording.", {
-      version: packet.acknowledgements?.version || "",
-    }),
   ));
 
   const facts = el("dl", "detail-list");
@@ -170,7 +169,9 @@ export function renderPacket(parent, packet, { onReveal }) {
   deposit.append(
     term("Bank name", packet.directDeposit.bankName),
     term("Account type", t(ACCOUNT[packet.directDeposit.accountType] || packet.directDeposit.accountType)),
-    term("Direct-deposit placeholder checked", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
+    term("Direct-deposit authorization accepted", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
+    term("At-will acknowledgement", packet.acknowledgements?.atWill ? t("Yes") : t("No")),
+    term("Information is true acknowledgement", packet.acknowledgements?.truthful ? t("Yes") : t("No")),
   );
   card.append(deposit);
   addSecret(card, "Routing number", packet.directDeposit.routingMasked, "routingNumber", onReveal);
@@ -184,7 +185,6 @@ export function renderPacket(parent, packet, { onReveal }) {
     term("Phone", packet.emergency.phone),
   );
   card.append(emergency);
-  card.append(term("Acknowledgement placeholder checked", packet.acknowledgements?.packetPlaceholder ? t("Yes") : t("No")));
 
   parent.append(card);
 }

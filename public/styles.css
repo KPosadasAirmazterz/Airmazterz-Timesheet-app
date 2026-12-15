@@ -726,19 +726,6 @@ a.ghost.packet-link {
   font-weight: 650;
 }
 
-.placeholder-ack {
-  margin-top: 12px;
-}
-
-.placeholder-banner {
-  margin: 12px 0;
-  padding: 10px 12px;
-  border: 2px dashed #8a5a00;
-  border-radius: 12px;
-  background: #fff6e8;
-  font-weight: 700;
-}
-
 .mask-line {
   display: flex;
   flex-wrap: wrap;
@@ -765,4 +752,27 @@ a.ghost.packet-link {
   display: grid;
   gap: 8px;
   margin-top: 12px;
+}
+
+.signature-pad {
+  display: block;
+  width: 100%;
+  height: 180px;
+  margin-top: 8px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.signature-image {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  margin-top: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
