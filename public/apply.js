@@ -100,10 +100,12 @@ function refreshEmployers() {
   addEmployer.hidden = employers.children.length >= 3;
 }
 
+function referenceEmpty(row) {
+  return !row.name && !row.phone && !row.relationship && !row.company;
+}
+
 function refreshReferences() {
-  const cards = references.querySelectorAll(".repeat-card");
-  for (const card of cards) card.querySelector("[data-remove]").hidden = cards.length <= 2;
-  addReference.hidden = cards.length >= 3;
+  addReference.hidden = references.children.length >= 3;
 }
 
 function legalName() {
@@ -144,10 +146,11 @@ function validateApplication() {
       return `Finish every field for employer ${index + 1}, or remove that employer.`;
     }
   }
-  const people = readCards(references);
-  if (people.length < 2) return "Add at least two references.";
-  for (const [index, row] of people.entries()) {
-    if (!row.name || !row.relationship || !row.company) return `Finish reference ${index + 1}.`;
+  for (const [index, row] of readCards(references).entries()) {
+    if (referenceEmpty(row)) continue;
+    if (!row.name || !row.phone || !row.relationship || !row.company) {
+      return `Finish reference ${index + 1}, or clear it.`;
+    }
     if (!phoneOk(row.phone)) return `Enter a 10-digit phone number for reference ${index + 1}.`;
   }
   if (!document.querySelector("#consent").checked) return "Confirm that the information is accurate.";
@@ -189,7 +192,7 @@ function payload() {
     zip: valueOf("#zip"),
     availabilityStart: document.querySelector("#availability").value,
     workHistory: readCards(employers),
-    references: readCards(references),
+    references: readCards(references).filter((row) => !referenceEmpty(row)),
     emergency: {
       name: valueOf("#emergency-name"),
       relationship: valueOf("#emergency-relationship"),
