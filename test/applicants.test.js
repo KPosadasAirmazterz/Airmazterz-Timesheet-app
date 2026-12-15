@@ -175,7 +175,8 @@ test("a valid application is stored and a bad one is rejected", async () => {
     await assert.rejects(async () => saveApplication(db, sample({ yearsExperience: "8" })), /whole number/);
     await assert.rejects(async () => saveApplication(db, sample({ ownTools: "maybe" })), /own tools/i);
     await assert.rejects(async () => saveApplication(db, sample({ consent: false })), /accurate/);
-    await assert.rejects(async () => saveApplication(db, sample({ references: sample().references.slice(0, 1) })), /two or three/);
+    const oneReference = saveApplication(db, sample({ references: sample().references.slice(0, 1) }));
+    assert.equal(getApplicant(db, oneReference.id).references.length, 1);
     await assert.rejects(
       async () => saveApplication(db, sample({ workHistory: [{}, {}, {}, {}] })),
       /up to three/,
@@ -193,6 +194,38 @@ test("a valid application is stored and a bad one is rejected", async () => {
     await assert.rejects(async () => saveApplication(db, nested), /not part of this application/);
     assert.equal(JSON.stringify(db.prepare("SELECT * FROM applications").all()).includes("000-00-0000"), false);
     await assert.rejects(async () => getApplicant(db, crypto.randomUUID()), /not found/i);
+  } finally {
+    harness.close();
+  }
+});
+
+test("zero references are stored, a partial reference is rejected, and more than three are rejected", async () => {
+  const harness = openTempDb();
+  const { db } = harness;
+  try {
+    const none = saveApplication(db, sample({ references: [] }));
+    const detail = getApplicant(db, none.id);
+    assert.deepEqual(detail.references, []);
+    assert.equal(detail.fullName, "Mock Applicant");
+
+    await assert.rejects(
+      async () => saveApplication(db, sample({
+        references: [{ name: "Pat Example", phone: "214-555-0101", relationship: "Foreman", company: "" }],
+      })),
+      /Reference 1 company is required/,
+    );
+    await assert.rejects(
+      async () => saveApplication(db, sample({
+        references: [
+          { name: "Pat Example", phone: "214-555-0101", relationship: "Foreman", company: "Fake Metal Co" },
+          { name: "Sam Example", phone: "214-555-0102", relationship: "Coworker", company: "Fake Metal Co" },
+          { name: "Alex Example", phone: "214-555-0103", relationship: "Supervisor", company: "Fake Metal Co" },
+          { name: "Jordan Example", phone: "214-555-0104", relationship: "Lead", company: "Fake Metal Co" },
+        ],
+      })),
+      /up to three/,
+    );
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM applications").get().n, 1);
   } finally {
     harness.close();
   }
