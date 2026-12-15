@@ -32,6 +32,12 @@ const ACCOUNT = {
   savings: "Savings",
 };
 
+function payMethodLine(method) {
+  if (method === "check_mail") return t("Pay method: Check by mail");
+  if (method === "check_pickup") return t("Pay method: Check pickup at office");
+  return t("Pay method: Direct deposit");
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -165,17 +171,27 @@ export function renderPacket(parent, packet, { onReveal }) {
   addSecret(card, "Foreign passport number", packet.i9.passportMasked, "passportNumber", onReveal);
 
   card.append(el("h3", null, t("Direct deposit")));
-  const deposit = el("dl", "detail-list");
-  deposit.append(
-    term("Bank name", packet.directDeposit.bankName),
-    term("Account type", t(ACCOUNT[packet.directDeposit.accountType] || packet.directDeposit.accountType)),
-    term("Direct-deposit authorization accepted", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
+  const payMethod = packet.directDeposit?.payMethod || "direct_deposit";
+  card.append(el("p", null, payMethodLine(payMethod)));
+  if (payMethod !== "direct_deposit") {
+    card.append(el("p", null, t("Direct deposit: not set up")));
+  } else {
+    const deposit = el("dl", "detail-list");
+    deposit.append(
+      term("Bank name", packet.directDeposit.bankName),
+      term("Account type", t(ACCOUNT[packet.directDeposit.accountType] || packet.directDeposit.accountType)),
+      term("Direct-deposit authorization accepted", packet.directDeposit.acknowledged ? t("Yes") : t("No")),
+    );
+    card.append(deposit);
+    addSecret(card, "Routing number", packet.directDeposit.routingMasked, "routingNumber", onReveal);
+    addSecret(card, "Account number", packet.directDeposit.accountMasked, "accountNumber", onReveal);
+  }
+  const acks = el("dl", "detail-list");
+  acks.append(
     term("At-will acknowledgement", packet.acknowledgements?.atWill ? t("Yes") : t("No")),
     term("Information is true acknowledgement", packet.acknowledgements?.truthful ? t("Yes") : t("No")),
   );
-  card.append(deposit);
-  addSecret(card, "Routing number", packet.directDeposit.routingMasked, "routingNumber", onReveal);
-  addSecret(card, "Account number", packet.directDeposit.accountMasked, "accountNumber", onReveal);
+  card.append(acks);
 
   card.append(el("h3", null, t("Emergency contact")));
   const emergency = el("dl", "detail-list");

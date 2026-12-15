@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import Database from "better-sqlite3";
 import { createEmployee } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { openDatabase } from "../server/db.js";
@@ -80,6 +81,7 @@ function packet(overrides = {}) {
       preparerUsed: false,
     },
     directDeposit: {
+      payMethod: "direct_deposit",
       bankName: "Fake Bank",
       routingNumber: "111000025",
       accountNumber: "9876543210",
@@ -547,6 +549,244 @@ test("new-hire form wording renders from the content file", async () => {
   }
 });
 
+test("a new hire chooses direct deposit, a mailed check, or office pickup", async () => {
+  const hirePage = fs.readFileSync(new URL("../public/hire.html", import.meta.url), "utf8");
+  assert.match(hirePage, /name="payMethod" value="direct_deposit"/);
+  assert.match(hirePage, /name="payMethod" value="check_mail"/);
+  assert.match(hirePage, /name="payMethod" value="check_pickup"/);
+  assert.doesNotMatch(hirePage, /Placeholder\.|PLACEHOLDER:|employee handbook/i);
+  const view = fs.readFileSync(new URL("../public/packet-view.js", import.meta.url), "utf8");
+  assert.match(view, /Pay method: Check by mail/);
+  assert.match(view, /Pay method: Check pickup at office/);
+  assert.match(view, /Direct deposit: not set up/);
+
+  const harness = await start();
+  try {
+    await createEmployee(harness.db, { username: "pay.admin", name: "Pay Admin", pin: "correct-horse", role: "admin" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.70",
+      body: { username: "pay.admin", pin: "correct-horse" },
+    });
+    assert.equal(login.response.status, 200, login.data?.error || login.text);
+
+    async function offered(ip, email) {
+      const submitted = await request(harness.base, "/api/apply", {
+        method: "POST",
+        ip,
+        body: application({ email }),
+      });
+      assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+      const sent = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
+        method: "POST",
+        token: login.data.token,
+        body: {},
+      });
+      assert.equal(sent.response.status, 201, sent.data?.error || sent.text);
+      return { id: submitted.data.id, link: hireToken(sent.data.url) };
+    }
+
+    const depositOffer = await offered("203.0.113.71", "deposit.fake@example.com");
+    const missingMethod = packet();
+    delete missingMethod.directDeposit.payMethod;
+    const missing = await request(harness.base, `/api/hire/${depositOffer.link}`, { method: "POST", body: missingMethod });
+    assert.equal(missing.response.status, 400);
+    assert.match(missing.data.error, /how you want to be paid/i);
+
+    const noAck = packet();
+    noAck.directDeposit.acknowledged = false;
+    const unchecked = await request(harness.base, `/api/hire/${depositOffer.link}`, { method: "POST", body: noAck });
+    assert.equal(unchecked.response.status, 400);
+    assert.match(unchecked.data.error, /direct-deposit authorization/i);
+    assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM new_hire_packets").get().n, 0);
+
+    const deposited = await request(harness.base, `/api/hire/${depositOffer.link}`, { method: "POST", body: packet() });
+    assert.equal(deposited.response.status, 201, deposited.data?.error || deposited.text);
+    const depositRow = harness.db.prepare("SELECT pay_method, deposit_ack, bank_name, routing_ciphertext FROM new_hire_packets WHERE application_id = ?").get(depositOffer.id);
+    assert.equal(depositRow.pay_method, "direct_deposit");
+    assert.equal(depositRow.deposit_ack, 1);
+    assert.equal(depositRow.bank_name, "Fake Bank");
+    assert.equal(decryptString(depositRow.routing_ciphertext), "111000025");
+    const depositView = await request(harness.base, `/api/admin/applicants/${depositOffer.id}/packet`, { token: login.data.token });
+    assert.equal(depositView.response.status, 200);
+    assert.equal(depositView.data.directDeposit.payMethod, "direct_deposit");
+    assert.equal(depositView.data.directDeposit.acknowledged, true);
+    assert.equal(depositView.data.directDeposit.accountMasked.endsWith("3210"), true);
+    assert.equal(depositView.data.acknowledgements.depositAuthorization, true);
+    assert.equal(depositView.data.acknowledgements.atWill, true);
+    assert.equal(depositView.data.acknowledgements.truthful, true);
+
+    const mailOffer = await offered("203.0.113.72", "mail.fake@example.com");
+    const mailed = await request(harness.base, `/api/hire/${mailOffer.link}`, {
+      method: "POST",
+      body: packet({ directDeposit: { payMethod: "check_mail" } }),
+    });
+    assert.equal(mailed.response.status, 201, mailed.data?.error || mailed.text);
+    const mailRow = harness.db.prepare("SELECT pay_method, deposit_ack, bank_name, account_type, routing_ciphertext, account_ciphertext FROM new_hire_packets WHERE application_id = ?").get(mailOffer.id);
+    assert.equal(mailRow.pay_method, "check_mail");
+    assert.equal(mailRow.deposit_ack, 0);
+    assert.equal(mailRow.bank_name, "");
+    assert.equal(mailRow.account_type, "");
+    assert.equal(mailRow.routing_ciphertext, null);
+    assert.equal(mailRow.account_ciphertext, null);
+    const mailView = await request(harness.base, `/api/admin/applicants/${mailOffer.id}/packet`, { token: login.data.token });
+    assert.equal(mailView.data.directDeposit.payMethod, "check_mail");
+    assert.equal(mailView.data.directDeposit.acknowledged, false);
+    assert.equal(mailView.data.directDeposit.routingMasked, "");
+    assert.equal(mailView.data.directDeposit.bankName, "");
+    assert.equal(mailView.data.acknowledgements.atWill, true);
+    assert.equal(mailView.data.acknowledgements.truthful, true);
+    assert.equal(mailView.data.acknowledgements.depositAuthorization, false);
+    assert.equal(mailView.data.acknowledgements.handbook, undefined);
+
+    const pickupOffer = await offered("203.0.113.73", "pickup.fake@example.com");
+    const sneakyAccount = "444455556666";
+    const pickedUp = await request(harness.base, `/api/hire/${pickupOffer.link}`, {
+      method: "POST",
+      body: packet({
+        directDeposit: {
+          payMethod: "check_pickup",
+          bankName: "Do Not Store Bank",
+          routingNumber: "111000025",
+          accountNumber: sneakyAccount,
+          accountType: "savings",
+          acknowledged: false,
+        },
+      }),
+    });
+    assert.equal(pickedUp.response.status, 201, pickedUp.data?.error || pickedUp.text);
+    const pickupRow = harness.db.prepare("SELECT pay_method, deposit_ack, bank_name, routing_ciphertext, account_ciphertext FROM new_hire_packets WHERE application_id = ?").get(pickupOffer.id);
+    assert.equal(pickupRow.pay_method, "check_pickup");
+    assert.equal(pickupRow.deposit_ack, 0);
+    assert.equal(pickupRow.bank_name, "");
+    assert.equal(pickupRow.routing_ciphertext, null);
+    assert.equal(pickupRow.account_ciphertext, null);
+    const raw = fs.readFileSync(harness.dbPath);
+    assert.equal(raw.includes(Buffer.from(sneakyAccount)), false);
+    assert.equal(raw.includes(Buffer.from("Do Not Store Bank")), false);
+    const pickupView = await request(harness.base, `/api/admin/applicants/${pickupOffer.id}/packet`, { token: login.data.token });
+    assert.equal(pickupView.data.directDeposit.payMethod, "check_pickup");
+    assert.equal(pickupView.data.directDeposit.accountMasked, "");
+    assert.equal(JSON.stringify(pickupView.data).includes(sneakyAccount), false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an older packet table accepts a pay method without bank details", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-hire-old-"));
+  const dbPath = path.join(dir, "app.sqlite");
+  const raw = new Database(dbPath);
+  raw.exec(`
+    CREATE TABLE new_hire_packets (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL UNIQUE,
+      employee_id TEXT,
+      created_at TEXT NOT NULL,
+      signed_at TEXT NOT NULL,
+      signature_name TEXT NOT NULL,
+      first_name TEXT NOT NULL,
+      middle_initial TEXT NOT NULL DEFAULT '',
+      last_name TEXT NOT NULL,
+      other_last_names TEXT NOT NULL DEFAULT '',
+      address1 TEXT NOT NULL,
+      address2 TEXT NOT NULL DEFAULT '',
+      postal_city TEXT NOT NULL,
+      postal_state TEXT NOT NULL,
+      postal_zip TEXT NOT NULL,
+      ssn_ciphertext TEXT NOT NULL,
+      dob_ciphertext TEXT NOT NULL,
+      filing_status TEXT NOT NULL DEFAULT '' CHECK (filing_status IN ('', 'single', 'married_joint', 'head')),
+      w4_exempt INTEGER NOT NULL CHECK (w4_exempt IN (0, 1)),
+      step2 TEXT NOT NULL CHECK (step2 IN ('none', 'estimator', 'worksheet', 'two_jobs')),
+      step3_children INTEGER NOT NULL CHECK (step3_children >= 0 AND step3_children <= 15),
+      step3_other_dependents INTEGER NOT NULL CHECK (step3_other_dependents >= 0 AND step3_other_dependents <= 15),
+      step3_other_credits_cents INTEGER NOT NULL CHECK (step3_other_credits_cents >= 0),
+      step3_total_cents INTEGER NOT NULL CHECK (step3_total_cents >= 0),
+      step4a_cents INTEGER NOT NULL CHECK (step4a_cents >= 0),
+      step4b_cents INTEGER NOT NULL CHECK (step4b_cents >= 0),
+      step4c_cents INTEGER NOT NULL CHECK (step4c_cents >= 0),
+      citizenship TEXT NOT NULL CHECK (citizenship IN (
+        'citizen', 'noncitizen_national', 'permanent_resident', 'authorized_alien'
+      )),
+      work_auth_until TEXT NOT NULL DEFAULT '',
+      i9_document TEXT NOT NULL CHECK (i9_document IN ('none', 'a_number', 'i94', 'passport')),
+      a_number_ciphertext TEXT,
+      i94_ciphertext TEXT,
+      passport_ciphertext TEXT,
+      passport_country TEXT NOT NULL DEFAULT '',
+      preparer_used INTEGER NOT NULL CHECK (preparer_used IN (0, 1)),
+      preparer_first_name TEXT NOT NULL DEFAULT '',
+      preparer_last_name TEXT NOT NULL DEFAULT '',
+      preparer_address1 TEXT NOT NULL DEFAULT '',
+      preparer_address2 TEXT NOT NULL DEFAULT '',
+      preparer_city TEXT NOT NULL DEFAULT '',
+      preparer_state TEXT NOT NULL DEFAULT '',
+      preparer_zip TEXT NOT NULL DEFAULT '',
+      preparer_signature TEXT NOT NULL DEFAULT '',
+      bank_name TEXT NOT NULL,
+      routing_ciphertext TEXT NOT NULL,
+      account_ciphertext TEXT NOT NULL,
+      account_type TEXT NOT NULL CHECK (account_type IN ('checking', 'savings')),
+      deposit_ack INTEGER NOT NULL CHECK (deposit_ack = 1),
+      packet_ack INTEGER NOT NULL CHECK (packet_ack = 1),
+      ack_version TEXT NOT NULL,
+      emergency_name TEXT NOT NULL,
+      emergency_relationship TEXT NOT NULL,
+      emergency_phone TEXT NOT NULL,
+      w4_revision TEXT NOT NULL,
+      i9_revision TEXT NOT NULL
+    );
+  `);
+  raw.close();
+  const db = openDatabase(dbPath);
+  try {
+    const columns = db.prepare("PRAGMA table_info(new_hire_packets)").all();
+    assert.equal(columns.find((column) => column.name === "routing_ciphertext").notnull, 0);
+    assert.equal(columns.find((column) => column.name === "account_ciphertext").notnull, 0);
+    assert.ok(columns.some((column) => column.name === "pay_method"));
+    const app = createApp(db, { trustProxy: true });
+    const server = await new Promise((resolve) => {
+      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+    });
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const submitted = await request(base, "/api/apply", {
+        method: "POST",
+        ip: "203.0.113.80",
+        body: application({ email: "oldschema.fake@example.com" }),
+      });
+      assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+      await createEmployee(db, { username: "old.admin", name: "Old Admin", pin: "correct-horse", role: "admin" });
+      const login = await request(base, "/api/login", {
+        method: "POST",
+        ip: "203.0.113.81",
+        body: { username: "old.admin", pin: "correct-horse" },
+      });
+      const sent = await request(base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
+        method: "POST",
+        token: login.data.token,
+        body: {},
+      });
+      const hired = await request(base, `/api/hire/${hireToken(sent.data.url)}`, {
+        method: "POST",
+        body: packet({ directDeposit: { payMethod: "check_mail" } }),
+      });
+      assert.equal(hired.response.status, 201, hired.data?.error || hired.text);
+      const row = db.prepare("SELECT pay_method, routing_ciphertext, deposit_ack FROM new_hire_packets").get();
+      assert.equal(row.pay_method, "check_mail");
+      assert.equal(row.routing_ciphertext, null);
+      assert.equal(row.deposit_ack, 0);
+    } finally {
+      await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    }
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a missing, non-PNG, or oversized signature is rejected", async () => {
   const harness = await start();
   try {
@@ -685,6 +925,7 @@ test("an older packet that stored a handbook acknowledgement still opens", async
     const viewed = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet`, { token: login.data.token });
     assert.equal(viewed.response.status, 200, viewed.data?.error || viewed.text);
     assert.equal(viewed.data.acknowledgements.handbook, undefined);
+    assert.equal(viewed.data.directDeposit.payMethod, "direct_deposit");
     assert.equal(viewed.data.acknowledgements.atWill, true);
     assert.equal(viewed.data.acknowledgements.truthful, true);
     assert.equal(viewed.data.signaturePng, SIGNATURE_PNG);
@@ -692,6 +933,166 @@ test("an older packet that stored a handbook acknowledgement still opens", async
     assert.equal(harness.db.prepare("SELECT ack_handbook FROM new_hire_packets").get().ack_handbook, 1);
   } finally {
     await harness.close();
+  }
+});
+
+test("an older packet with no pay method and a stored handbook value still opens", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-hire-legacy-"));
+  const dbPath = path.join(dir, "app.sqlite");
+  const applicationId = crypto.randomUUID();
+  const raw = new Database(dbPath);
+  raw.exec(`
+    CREATE TABLE new_hire_packets (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL UNIQUE,
+      employee_id TEXT,
+      created_at TEXT NOT NULL,
+      signed_at TEXT NOT NULL,
+      signature_name TEXT NOT NULL,
+      first_name TEXT NOT NULL,
+      middle_initial TEXT NOT NULL DEFAULT '',
+      last_name TEXT NOT NULL,
+      other_last_names TEXT NOT NULL DEFAULT '',
+      address1 TEXT NOT NULL,
+      address2 TEXT NOT NULL DEFAULT '',
+      postal_city TEXT NOT NULL,
+      postal_state TEXT NOT NULL,
+      postal_zip TEXT NOT NULL,
+      ssn_ciphertext TEXT NOT NULL,
+      dob_ciphertext TEXT NOT NULL,
+      filing_status TEXT NOT NULL DEFAULT '' CHECK (filing_status IN ('', 'single', 'married_joint', 'head')),
+      w4_exempt INTEGER NOT NULL CHECK (w4_exempt IN (0, 1)),
+      step2 TEXT NOT NULL CHECK (step2 IN ('none', 'estimator', 'worksheet', 'two_jobs')),
+      step3_children INTEGER NOT NULL CHECK (step3_children >= 0 AND step3_children <= 15),
+      step3_other_dependents INTEGER NOT NULL CHECK (step3_other_dependents >= 0 AND step3_other_dependents <= 15),
+      step3_other_credits_cents INTEGER NOT NULL CHECK (step3_other_credits_cents >= 0),
+      step3_total_cents INTEGER NOT NULL CHECK (step3_total_cents >= 0),
+      step4a_cents INTEGER NOT NULL CHECK (step4a_cents >= 0),
+      step4b_cents INTEGER NOT NULL CHECK (step4b_cents >= 0),
+      step4c_cents INTEGER NOT NULL CHECK (step4c_cents >= 0),
+      citizenship TEXT NOT NULL CHECK (citizenship IN (
+        'citizen', 'noncitizen_national', 'permanent_resident', 'authorized_alien'
+      )),
+      work_auth_until TEXT NOT NULL DEFAULT '',
+      i9_document TEXT NOT NULL CHECK (i9_document IN ('none', 'a_number', 'i94', 'passport')),
+      a_number_ciphertext TEXT,
+      i94_ciphertext TEXT,
+      passport_ciphertext TEXT,
+      passport_country TEXT NOT NULL DEFAULT '',
+      preparer_used INTEGER NOT NULL CHECK (preparer_used IN (0, 1)),
+      preparer_first_name TEXT NOT NULL DEFAULT '',
+      preparer_last_name TEXT NOT NULL DEFAULT '',
+      preparer_address1 TEXT NOT NULL DEFAULT '',
+      preparer_address2 TEXT NOT NULL DEFAULT '',
+      preparer_city TEXT NOT NULL DEFAULT '',
+      preparer_state TEXT NOT NULL DEFAULT '',
+      preparer_zip TEXT NOT NULL DEFAULT '',
+      preparer_signature TEXT NOT NULL DEFAULT '',
+      bank_name TEXT NOT NULL,
+      routing_ciphertext TEXT NOT NULL,
+      account_ciphertext TEXT NOT NULL,
+      account_type TEXT NOT NULL CHECK (account_type IN ('checking', 'savings')),
+      deposit_ack INTEGER NOT NULL CHECK (deposit_ack = 1),
+      packet_ack INTEGER NOT NULL CHECK (packet_ack = 1),
+      ack_version TEXT NOT NULL,
+      emergency_name TEXT NOT NULL,
+      emergency_relationship TEXT NOT NULL,
+      emergency_phone TEXT NOT NULL,
+      w4_revision TEXT NOT NULL,
+      i9_revision TEXT NOT NULL
+    );
+  `);
+  raw.exec("ALTER TABLE new_hire_packets ADD COLUMN signature_png_ciphertext TEXT");
+  raw.exec("ALTER TABLE new_hire_packets ADD COLUMN ack_handbook INTEGER NOT NULL DEFAULT 0");
+  raw.prepare(`
+    INSERT INTO new_hire_packets (
+      id, application_id, created_at, signed_at, signature_name,
+      first_name, last_name, address1, postal_city, postal_state, postal_zip,
+      ssn_ciphertext, dob_ciphertext, w4_exempt, step2,
+      step3_children, step3_other_dependents, step3_other_credits_cents, step3_total_cents,
+      step4a_cents, step4b_cents, step4c_cents,
+      citizenship, i9_document, preparer_used,
+      bank_name, routing_ciphertext, account_ciphertext, account_type, deposit_ack, packet_ack, ack_version,
+      emergency_name, emergency_relationship, emergency_phone, w4_revision, i9_revision,
+      signature_png_ciphertext, ack_handbook
+    ) VALUES (
+      ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, 0, 'none',
+      0, 0, 0, 0,
+      0, 0, 0,
+      'citizen', 'none', 0,
+      ?, ?, ?, 'checking', 1, 1, 'placeholder-2',
+      ?, ?, ?, '2026', '01/20/25',
+      ?, 1
+    )
+  `).run(
+    crypto.randomUUID(),
+    applicationId,
+    "2026-01-02T15:00:00.000Z",
+    "2026-01-02T15:00:00.000Z",
+    "Legacy Applicant",
+    "Legacy",
+    "Applicant",
+    "9 Old Road",
+    "Dallas",
+    "TX",
+    "75201",
+    encryptString("123-45-6789"),
+    encryptString("1990-04-02"),
+    "Legacy Bank",
+    encryptString("111000025"),
+    encryptString("9876543210"),
+    "Pat Example",
+    "Sibling",
+    "214-555-0198",
+    encryptString(SIGNATURE_PNG),
+  );
+  raw.close();
+  const db = openDatabase(dbPath);
+  try {
+    const kept = db.prepare("SELECT pay_method, ack_handbook, bank_name, signature_png_ciphertext FROM new_hire_packets").get();
+    assert.equal(kept.pay_method, "direct_deposit");
+    assert.equal(kept.ack_handbook, 1);
+    assert.equal(kept.bank_name, "Legacy Bank");
+    assert.equal(decryptString(kept.signature_png_ciphertext), SIGNATURE_PNG);
+    const app = createApp(db, { trustProxy: true });
+    const server = await new Promise((resolve) => {
+      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+    });
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const submitted = await request(base, "/api/apply", {
+        method: "POST",
+        ip: "203.0.113.90",
+        body: application({ email: "legacy.packet@example.com" }),
+      });
+      assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+      db.prepare("UPDATE new_hire_packets SET application_id = ?").run(submitted.data.id);
+      await createEmployee(db, { username: "legacy.admin", name: "Legacy Admin", pin: "correct-horse", role: "admin" });
+      const login = await request(base, "/api/login", {
+        method: "POST",
+        ip: "203.0.113.91",
+        body: { username: "legacy.admin", pin: "correct-horse" },
+      });
+      assert.equal(login.response.status, 200, login.data?.error || login.text);
+      const viewed = await request(base, `/api/admin/applicants/${submitted.data.id}/packet`, { token: login.data.token });
+      assert.equal(viewed.response.status, 200, viewed.data?.error || viewed.text);
+      assert.equal(viewed.data.directDeposit.payMethod, "direct_deposit");
+      assert.equal(viewed.data.directDeposit.bankName, "Legacy Bank");
+      assert.equal(viewed.data.directDeposit.acknowledged, true);
+      assert.equal(viewed.data.signaturePng, SIGNATURE_PNG);
+      assert.equal(viewed.data.acknowledgements.handbook, undefined);
+      assert.equal(viewed.data.acknowledgements.atWill, false);
+      assert.equal(JSON.stringify(viewed.data).toLowerCase().includes("handbook"), false);
+      assert.equal(db.prepare("SELECT ack_handbook, pay_method FROM new_hire_packets").get().ack_handbook, 1);
+    } finally {
+      await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    }
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

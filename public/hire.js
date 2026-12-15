@@ -147,6 +147,11 @@ function validateI9() {
 }
 
 function validateDeposit() {
+  const payMethod = checked("payMethod");
+  if (payMethod !== "direct_deposit" && payMethod !== "check_mail" && payMethod !== "check_pickup") {
+    return "Choose how you want to be paid.";
+  }
+  if (payMethod !== "direct_deposit") return "";
   if (!valueOf("#bank-name")) return "Bank name is required.";
   if (!routingOk(valueOf("#routing-number"))) return "Enter a valid 9-digit routing number.";
   if (!/^\d{4,17}$/.test(valueOf("#account-number").replace(/[\s-]/g, ""))) return "Account number must be 4 to 17 digits.";
@@ -179,6 +184,32 @@ function countOrZero(id) {
 function moneyOrZero(id) {
   const text = valueOf(id).replace(/[$,\s]/g, "");
   return text === "" ? "0" : text;
+}
+
+function payPayload() {
+  const payMethod = checked("payMethod");
+  if (payMethod !== "direct_deposit") return { payMethod };
+  return {
+    payMethod,
+    bankName: valueOf("#bank-name"),
+    routingNumber: valueOf("#routing-number"),
+    accountNumber: valueOf("#account-number"),
+    accountType: checked("accountType"),
+    acknowledged: document.querySelector("#ack-deposit").checked === true,
+  };
+}
+
+function syncPayMethod() {
+  const payMethod = checked("payMethod");
+  document.querySelector("#deposit-fields").hidden = payMethod !== "direct_deposit";
+  const address = document.querySelector("#check-mail-address");
+  const showMail = payMethod === "check_mail" && prefill;
+  address.hidden = !showMail;
+  if (!showMail) return;
+  const line2 = prefill.address2 ? `, ${prefill.address2}` : "";
+  address.textContent = t("The paper check will be mailed to this address: {address}", {
+    address: `${prefill.address1}${line2}, ${prefill.city}, ${prefill.state} ${prefill.zip}`,
+  });
 }
 
 function payload() {
@@ -248,13 +279,7 @@ function payload() {
       extraWithholding: exempt ? "0" : moneyOrZero("#w4-extra"),
     },
     i9,
-    directDeposit: {
-      bankName: valueOf("#bank-name"),
-      routingNumber: valueOf("#routing-number"),
-      accountNumber: valueOf("#account-number"),
-      accountType: checked("accountType"),
-      acknowledged: document.querySelector("#ack-deposit").checked === true,
-    },
+    directDeposit: payPayload(),
     acknowledgements: {
       atWill: document.querySelector("#ack-at-will").checked === true,
       truthful: document.querySelector("#ack-truthful").checked === true,
@@ -280,6 +305,7 @@ function paintIntro() {
   document.querySelector("#w4-address").textContent = t("Mailing address from your application: {address}", {
     address: `${prefill.address1}${line2}, ${prefill.city}, ${prefill.state} ${prefill.zip}`,
   });
+  syncPayMethod();
 }
 
 function renderThanks() {
@@ -370,6 +396,10 @@ for (const id of ["#w4-children", "#w4-other-dependents", "#w4-other-credits"]) 
 form.addEventListener("change", (event) => {
   if (event.target.name === "claimDependents") syncStep3();
   if (event.target.name === "citizenship" || event.target.name === "i9Document" || event.target.name === "preparerUsed") syncI9();
+  if (event.target.name === "payMethod") {
+    syncPayMethod();
+    setError("");
+  }
 });
 form.addEventListener("click", (event) => {
   const next = event.target.closest("[data-next]");

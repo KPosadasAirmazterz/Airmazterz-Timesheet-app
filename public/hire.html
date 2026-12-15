@@ -193,7 +193,15 @@
         </section>
 
         <section id="step-deposit" class="card" data-step="deposit" hidden>
-          <h2 data-i18n="Direct deposit">Direct deposit</h2>
+          <h2 data-i18n="How do you want to be paid?">How do you want to be paid?</h2>
+          <fieldset class="choice-list">
+            <legend class="sr-only" data-i18n="How do you want to be paid?">How do you want to be paid?</legend>
+            <label><input type="radio" name="payMethod" value="direct_deposit"> <span data-i18n="Direct deposit">Direct deposit</span></label>
+            <label><input type="radio" name="payMethod" value="check_mail"> <span data-i18n="Paper check by mail">Paper check by mail</span></label>
+            <label><input type="radio" name="payMethod" value="check_pickup"> <span data-i18n="Paper check picked up at the office">Paper check picked up at the office</span></label>
+          </fieldset>
+          <p id="check-mail-address" class="hint" hidden></p>
+          <div id="deposit-fields" hidden>
           <p data-copy="deposit.authorization"></p>
           <label for="bank-name" data-i18n="Bank name">Bank name</label>
           <input id="bank-name" name="bankName" type="text" maxlength="80" autocomplete="off">
@@ -210,6 +218,7 @@
             <input id="ack-deposit" type="checkbox">
             <span data-copy="deposit.agree"></span>
           </label>
+          </div>
           <div class="step-actions">
             <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
             <button type="button" class="primary-dark" data-next data-i18n="Continue">Continue</button>

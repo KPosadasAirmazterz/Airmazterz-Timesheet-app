@@ -457,11 +457,12 @@ function migrate(db) {
       preparer_state TEXT NOT NULL DEFAULT '',
       preparer_zip TEXT NOT NULL DEFAULT '',
       preparer_signature TEXT NOT NULL DEFAULT '',
-      bank_name TEXT NOT NULL,
-      routing_ciphertext TEXT NOT NULL,
-      account_ciphertext TEXT NOT NULL,
-      account_type TEXT NOT NULL CHECK (account_type IN ('checking', 'savings')),
-      deposit_ack INTEGER NOT NULL CHECK (deposit_ack = 1),
+      bank_name TEXT NOT NULL DEFAULT '',
+      routing_ciphertext TEXT,
+      account_ciphertext TEXT,
+      account_type TEXT NOT NULL DEFAULT '' CHECK (account_type IN ('', 'checking', 'savings')),
+      deposit_ack INTEGER NOT NULL DEFAULT 0 CHECK (deposit_ack IN (0, 1)),
+      pay_method TEXT NOT NULL DEFAULT 'direct_deposit' CHECK (pay_method IN ('direct_deposit', 'check_mail', 'check_pickup')),
       packet_ack INTEGER NOT NULL CHECK (packet_ack = 1),
       ack_version TEXT NOT NULL,
       emergency_name TEXT NOT NULL,
@@ -475,6 +476,7 @@ function migrate(db) {
       ON new_hire_packets (employee_id)
       WHERE employee_id IS NOT NULL;
   `);
+  relaxPacketPayMethod(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS new_hire_links (
       id TEXT PRIMARY KEY,
@@ -544,6 +546,69 @@ function migrate(db) {
   ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_truthful", "INTEGER NOT NULL DEFAULT 0");
+}
+
+function relaxPacketPayMethod(db) {
+  const columns = db.prepare("PRAGMA table_info(new_hire_packets)").all();
+  if (!columns.length) return;
+  const routing = columns.find((column) => column.name === "routing_ciphertext");
+  if (!routing || routing.notnull === 0) {
+    ensureColumn(
+      db,
+      "new_hire_packets",
+      "pay_method",
+      "TEXT NOT NULL DEFAULT 'direct_deposit' CHECK (pay_method IN ('direct_deposit', 'check_mail', 'check_pickup'))",
+    );
+    return;
+  }
+  const master = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'new_hire_packets'").get();
+  const original = String(master?.sql || "");
+  let nextSql = original
+    .replace(/CREATE TABLE(?: IF NOT EXISTS)? new_hire_packets\b/, "CREATE TABLE new_hire_packets_next")
+    .replace("bank_name TEXT NOT NULL,", "bank_name TEXT NOT NULL DEFAULT '',")
+    .replace("routing_ciphertext TEXT NOT NULL", "routing_ciphertext TEXT")
+    .replace("account_ciphertext TEXT NOT NULL", "account_ciphertext TEXT")
+    .replace(
+      "account_type TEXT NOT NULL CHECK (account_type IN ('checking', 'savings')),",
+      "account_type TEXT NOT NULL DEFAULT '' CHECK (account_type IN ('', 'checking', 'savings')),",
+    )
+    .replace(
+      "deposit_ack INTEGER NOT NULL CHECK (deposit_ack = 1),",
+      "deposit_ack INTEGER NOT NULL DEFAULT 0 CHECK (deposit_ack IN (0, 1)),\n      pay_method TEXT NOT NULL DEFAULT 'direct_deposit' CHECK (pay_method IN ('direct_deposit', 'check_mail', 'check_pickup')),",
+    );
+  const extras = columns.filter((column) => !new RegExp(`\\b${column.name}\\b`).test(original));
+  if (extras.length) {
+    const trimmed = nextSql.trimEnd().replace(/;+\s*$/, "");
+    if (!trimmed.endsWith(")")) throw new Error("Could not update the new-hire packet pay method columns.");
+    const added = extras.map((column) => {
+      let definition = `${column.name} ${column.type || "TEXT"}`;
+      if (column.notnull) definition += " NOT NULL";
+      if (column.dflt_value != null) definition += ` DEFAULT ${column.dflt_value}`;
+      if (column.pk) definition += " PRIMARY KEY";
+      return definition;
+    }).join(",\n      ");
+    nextSql = `${trimmed.slice(0, -1)},\n      ${added}\n    )`;
+  }
+  if (!nextSql.includes("pay_method TEXT NOT NULL") || !nextSql.includes("new_hire_packets_next")) {
+    throw new Error("Could not update the new-hire packet pay method columns.");
+  }
+  const names = columns.map((column) => column.name).join(", ");
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      db.exec(nextSql);
+      db.exec(`INSERT INTO new_hire_packets_next (${names}) SELECT ${names} FROM new_hire_packets`);
+      db.exec("DROP TABLE new_hire_packets");
+      db.exec("ALTER TABLE new_hire_packets_next RENAME TO new_hire_packets");
+      db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS new_hire_packets_employee
+          ON new_hire_packets (employee_id)
+          WHERE employee_id IS NOT NULL
+      `);
+    })();
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
 }
 
 function ensureColumn(db, table, name, definition) {
