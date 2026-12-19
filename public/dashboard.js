@@ -897,7 +897,7 @@ function renderPortal(company) {
       { value: "yes", label: t("On") },
       { value: "no", label: t("Off") },
     ],
-    company.portalActive ? "yes" : "no",
+    company.portalActive || !company.portalUsername ? "yes" : "no",
   );
   active.className = "portal-active";
   const button = el("button", "primary-dark", t("Save login"));
@@ -2532,6 +2532,10 @@ function bind() {
     }
     if (button?.dataset.saveWorkerPin) {
       const pin = button.parentElement.querySelector(".worker-reset-pin")?.value || "";
+      if (!pin) {
+        setError("PIN must be 6 to 8 digits.");
+        return;
+      }
       guard(async () => {
         await api(`/api/admin/employees/${button.dataset.saveWorkerPin}/pin`, {
           method: "POST",
@@ -2674,6 +2678,10 @@ function bind() {
     if (button.dataset.addForeman && card) {
       const name = card.querySelector(".foreman-name-input").value;
       const pin = card.querySelector(".foreman-pin").value;
+      if (!pin) {
+        setError("PIN must be 6 to 8 digits.");
+        return;
+      }
       guard(async () => {
         const added = await api(`/api/admin/companies/${button.dataset.addForeman}/foremen`, {
           method: "POST",
@@ -2717,6 +2725,10 @@ function bind() {
     }
     if (button.dataset.saveForemanPin && card) {
       const pin = button.parentElement.querySelector(".foreman-reset-pin")?.value || "";
+      if (!pin) {
+        setError("PIN must be 6 to 8 digits.");
+        return;
+      }
       guard(async () => {
         const saved = await api(
           `/api/admin/companies/${card.dataset.companyId}/foremen/${button.dataset.saveForemanPin}/pin`,
@@ -2767,6 +2779,10 @@ function bind() {
       const username = card.querySelector(".portal-username").value;
       const pin = card.querySelector(".portal-pin").value;
       const active = card.querySelector(".portal-active").value === "yes";
+      if (!active && pin) {
+        setError("Login is off; turn Login on to save this PIN.");
+        return;
+      }
       guard(async () => {
         const saved = await api(`/api/admin/companies/${button.dataset.savePortal}/portal`, {
           method: "POST",
