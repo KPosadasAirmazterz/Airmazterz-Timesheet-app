@@ -21,6 +21,11 @@
         </div>
       </header>
 
+      <div class="apply-tabs" role="tablist" aria-label="Who is this for?" data-i18n-aria="Who is this for?">
+        <button type="button" id="tab-applicant" role="tab" aria-controls="apply-form" aria-selected="true" data-i18n="New applicant">New applicant</button>
+        <button type="button" id="tab-existing" role="tab" aria-controls="existing-panel" aria-selected="false" data-i18n="Existing employee">Existing employee</button>
+      </div>
+
       <p id="form-error" class="form-error" role="alert" hidden></p>
 
       <form id="apply-form" class="stack" novalidate autocomplete="off">
@@ -164,6 +169,45 @@
         </section>
 
       </form>
+
+      <section id="existing-panel" hidden>
+        <div id="existing-account" class="card">
+          <h2 data-i18n="Set up your login">Set up your login</h2>
+          <p class="hint" data-i18n="Create the username and PIN you will use on the timesheet. The new-hire packet asks for your legal name. Phone is optional. The office checks the last 4 of your Social Security number before your login is turned on.">Create the username and PIN you will use on the timesheet. The new-hire packet asks for your legal name. Phone is optional. The office checks the last 4 of your Social Security number before your login is turned on.</p>
+          <p id="existing-resume" class="hint" hidden data-i18n="Enter your PIN and the last 4 again. Those are not saved on this phone.">Enter your PIN and the last 4 again. Those are not saved on this phone.</p>
+          <form id="existing-form" class="stack" novalidate autocomplete="off">
+            <label for="existing-username" data-i18n="Username">Username</label>
+            <input id="existing-username" name="username" type="text" maxlength="40" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            <p id="existing-username-error" class="field-error" role="alert" hidden></p>
+            <label for="existing-pin" data-i18n="PIN">PIN</label>
+            <input id="existing-pin" name="pin" type="password" inputmode="numeric" minlength="6" maxlength="8" autocomplete="new-password" required>
+            <p id="existing-pin-error" class="field-error" role="alert" hidden></p>
+            <label for="existing-confirm" data-i18n="Confirm PIN">Confirm PIN</label>
+            <input id="existing-confirm" name="confirmPin" type="password" inputmode="numeric" minlength="6" maxlength="8" autocomplete="new-password" required>
+            <p id="existing-confirm-error" class="field-error" role="alert" hidden></p>
+            <label for="existing-last4" data-i18n="Last 4 of SSN">Last 4 of SSN</label>
+            <input id="existing-last4" name="last4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" spellcheck="false" required>
+            <p id="existing-last4-error" class="field-error" role="alert" hidden></p>
+            <label for="existing-phone" data-i18n="Phone (optional)">Phone (optional)</label>
+            <input id="existing-phone" name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
+            <p id="existing-phone-error" class="field-error" role="alert" hidden></p>
+            <p id="existing-error" class="form-error" role="alert" hidden></p>
+            <button id="existing-retry" type="button" class="ghost" hidden data-i18n="Try again">Try again</button>
+            <button id="existing-submit" type="submit" class="primary-dark" data-i18n="Continue">Continue</button>
+          </form>
+        </div>
+        <section id="existing-waiting" class="card" hidden>
+          <h2 data-i18n="Waiting for office approval">Waiting for office approval</h2>
+          <p data-i18n="The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.">The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.</p>
+          <p id="existing-waiting-status" class="hint" role="status"></p>
+          <p id="existing-waiting-error" class="form-error" role="alert" hidden></p>
+          <button id="existing-w9" type="button" class="primary-dark full" hidden data-i18n="Finish 1099 / W-9">Finish 1099 / W-9</button>
+          <div class="button-row">
+            <button id="existing-check" type="button" class="primary-dark" data-i18n="Check status">Check status</button>
+            <a class="button-link" href="/" data-i18n="Back to sign-in">Back to sign-in</a>
+          </div>
+        </section>
+      </section>
 
       <section id="step-thanks" class="card" hidden>
         <h2 data-i18n="Application received">Application received</h2>

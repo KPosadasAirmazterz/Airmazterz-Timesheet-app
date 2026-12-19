@@ -418,8 +418,17 @@ function clearWorkerSide(db, employee, now, bucket, uploadDir) {
     if (file) bucket.files.push(file);
   }
   if (documents.length) db.prepare("DELETE FROM worker_documents WHERE employee_id = ?").run(employee.id);
+  const w9 = db.prepare("SELECT tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(employee.id);
+  if (w9?.tin_ciphertext) {
+    remember(bucket, `contractor_w9:${employee.id}`, ["tin_ciphertext", "signature_png_ciphertext"]);
+    db.prepare("DELETE FROM contractor_w9 WHERE employee_id = ?").run(employee.id);
+  }
 
-  remember(bucket, `employees:${employee.id}`, filled(employee, ["display_name", "username", "password_hash"]));
+  remember(
+    bucket,
+    `employees:${employee.id}`,
+    filled(employee, ["display_name", "username", "password_hash", "ssn_last4_ciphertext", "first_name", "last_name"]),
+  );
   const retiredName = `removed${employee.id.replace(/-/g, "").slice(0, 12)}`;
   const retiredLabel = employee.role === "admin" ? "Former admin" : "Former worker";
   db.prepare(
@@ -428,9 +437,13 @@ function clearWorkerSide(db, employee, now, bucket, uploadDir) {
        username = ?,
        password_hash = 'removed',
        pin_ciphertext = NULL,
+       ssn_last4_ciphertext = NULL,
+       first_name = NULL,
+       last_name = NULL,
        personal_deleted_at = ?
      WHERE id = ?`,
   ).run(retiredLabel, retiredName, now.toISOString(), employee.id);
+  db.prepare("UPDATE signup_notices SET phone = '' WHERE employee_id = ?").run(employee.id);
 }
 
 function purgeOne(db, actor, record, now, uploadDir) {

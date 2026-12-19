@@ -160,6 +160,44 @@ body {
   margin: 2px 0;
 }
 
+.count-badge {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #8f1d1d;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.pending-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #e2c9a0;
+  border-radius: 12px;
+  background: #fff6e8;
+}
+
+.pending-banner p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.pending-banner .primary-dark {
+  display: inline-block;
+  padding: 10px 14px;
+  text-decoration: none;
+}
+
 .badge {
   display: inline-block;
   margin: 0 0 8px;

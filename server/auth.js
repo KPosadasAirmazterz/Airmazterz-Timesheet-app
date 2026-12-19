@@ -181,6 +181,20 @@ export async function login(db, req, body, now = new Date()) {
   const employee = db.prepare("SELECT * FROM employees WHERE username = ?").get(username);
   const stored = employee?.password_hash || (await dummyHashReady);
   const verdict = await verifyStoredSecret(pin, stored);
+  if (employee && employee.pending_approval === 1 && verdict.ok) {
+    recordAttempt(db, {
+      username,
+      employeeId: employee.id,
+      clientKey,
+      userAgent: userAgentOf(req),
+      success: true,
+      now,
+    });
+    return {
+      status: 403,
+      body: { error: "Your account is waiting for office approval.", pending: true },
+    };
+  }
   const ok = Boolean(employee && employee.active === 1 && verdict.ok);
 
   if (!ok) {

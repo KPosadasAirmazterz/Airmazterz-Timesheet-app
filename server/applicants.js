@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { centralStamp } from "./audit.js";
 import { clientKeyFromRequest } from "./auth.js";
+import { viewW9 } from "./existing-employee.js";
 import { applicationHasPacket } from "./new-hire.js";
 import { isValidISODate } from "./time.js";
 
@@ -367,6 +368,7 @@ function listItem(row) {
     submittedCentral: centralStamp(new Date(row.created_at)),
     hasPacket: row.has_packet === 1,
     hired: Boolean(row.hired_at),
+    source: row.source || "applicant",
   };
 }
 
@@ -375,7 +377,7 @@ export function listApplicants(db, limit = 200) {
   const rows = db
     .prepare(
       `SELECT a.id, a.created_at, a.position, a.position_other, a.years_experience, a.full_name, a.phone,
-              a.hired_at,
+              a.hired_at, a.source,
               CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS has_packet
        FROM applications a
        LEFT JOIN new_hire_packets p ON p.application_id = a.id
@@ -431,8 +433,18 @@ export function getApplicant(db, id) {
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) fail(404, "Applicant not found.");
   const row = db.prepare("SELECT * FROM applications WHERE id = ?").get(id);
   if (!row) fail(404, "Applicant not found.");
-  const workerName = row.hired_employee_id
-    ? db.prepare("SELECT display_name AS name FROM employees WHERE id = ?").get(row.hired_employee_id)?.name || ""
-    : "";
-  return { ...detail(row), hasPacket: applicationHasPacket(db, row.id), workerName };
+  const employeeId = row.hired_employee_id || row.pending_employee_id || null;
+  const employee = employeeId
+    ? db.prepare("SELECT display_name AS name, username, ssn_last4_ciphertext FROM employees WHERE id = ?").get(employeeId)
+    : null;
+  return {
+    ...detail(row),
+    hasPacket: applicationHasPacket(db, row.id),
+    workerName: employee?.name || "",
+    source: row.source || "applicant",
+    employeeId,
+    username: employee?.username || "",
+    hasLast4: Boolean(employee?.ssn_last4_ciphertext),
+    w9: employeeId ? viewW9(db, employeeId) : null,
+  };
 }

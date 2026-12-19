@@ -318,6 +318,11 @@ button:disabled {
   margin-top: 12px;
 }
 
+button.full {
+  width: 100%;
+  margin-top: 12px;
+}
+
 .pin-field {
   display: flex;
   gap: 8px;
@@ -576,6 +581,32 @@ button:disabled {
     grid-template-columns: 1fr 1fr;
     gap: 8px 16px;
   }
+}
+
+.apply-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.apply-tabs button {
+  min-height: 48px;
+  background: #fff;
+  border: 1px solid #d9d1c7;
+  color: var(--ink);
+}
+
+.apply-tabs button[aria-selected="true"] {
+  background: #161616;
+  color: #fff;
+  border-color: #161616;
+}
+
+.field-error {
+  margin: 4px 0 0;
+  color: var(--bad-ink);
+  font-weight: 650;
 }
 
 .apply-link {
