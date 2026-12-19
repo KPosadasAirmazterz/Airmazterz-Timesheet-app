@@ -318,6 +318,11 @@ button:disabled {
   margin-top: 12px;
 }
 
+button.full {
+  width: 100%;
+  margin-top: 12px;
+}
+
 .pin-field {
   display: flex;
   gap: 8px;
