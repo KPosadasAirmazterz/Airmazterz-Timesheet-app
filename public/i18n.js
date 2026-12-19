@@ -57,6 +57,7 @@ const spanish = {
   "Sign in": "Entrar",
   "Existing Employee": "Empleado actual",
   "New Employee": "Empleado nuevo",
+  "Partner": "Socio",
   "Administration": "Administración",
   "Start application": "Empezar solicitud",
   "Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.":

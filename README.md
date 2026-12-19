@@ -92,7 +92,7 @@ Do not reuse example PINs for a real crew.
 
 ## What the crew sees
 
-1. Open `/` and stay on **Existing Employee**. Log in with a username and PIN. The screen does not list names. After that, **Turn on fingerprint or face login for this phone** saves this phone. Next time, **Sign in with fingerprint or face** works, and the name and PIN still work. The same page also has **New Employee**, **Company**, and **Administration** tabs. Direct links to `/apply`, `/portal`, and `/admin` still work. `/admin` has the same fingerprint or face choice for an admin password.
+1. Open `/` and stay on **Existing Employee**. Log in with a username and PIN. The screen does not list names. After that, **Turn on fingerprint or face login for this phone** saves this phone. Next time, **Sign in with fingerprint or face** works, and the name and PIN still work. The same page also has **New Employee**, **Partner**, and **Administration** tabs. Direct links to `/apply`, `/portal`, and `/admin` still work. `/admin` has the same fingerprint or face choice for an admin password.
 2. The week starts on the current week. The office assigns the project and the foreman.
 3. Clock in and clock out. Each one asks for GPS and saves the result with that punch.
 4. Review Monday–Sunday hours, regular time, overtime, and the total. Those numbers are calculated on the server from closed punches.

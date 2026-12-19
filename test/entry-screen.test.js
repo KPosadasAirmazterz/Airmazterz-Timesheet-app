@@ -56,7 +56,8 @@ test("the main screen has four entry tabs and the other entry URLs still serve",
     assert.match(home.text, /id="entry-tabs"/);
     assert.match(home.text, /Existing Employee/);
     assert.match(home.text, /New Employee/);
-    assert.match(home.text, />Company</);
+    assert.match(home.text, />Partner</);
+    assert.doesNotMatch(home.text, /id="tab-company"[^>]*>Company</);
     assert.match(home.text, /Administration/);
     assert.match(home.text, /id="tab-existing"[^>]*aria-selected="true"/);
     assert.match(home.text, /id="login-form"/);
