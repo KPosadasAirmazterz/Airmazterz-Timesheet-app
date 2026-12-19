@@ -1424,6 +1424,16 @@ export function submitHireLink(db, token, body, now = new Date()) {
     signedAt: saved.signedAt,
     signedCentral: centralStamp(now),
     existingEmployee: Boolean(saved.existingEmployee),
+    w9: saved.existingEmployee
+      ? {
+          legalName: [saved.firstName, saved.middleInitial, saved.lastName].filter(Boolean).join(" "),
+          address1: saved.address1,
+          address2: saved.address2 || "",
+          city: saved.city,
+          state: saved.state,
+          zip: saved.zip,
+        }
+      : undefined,
     message: saved.existingEmployee
       ? "Waiting for office approval."
       : "Thanks. We received your new-hire packet. You can close this page.",

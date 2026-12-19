@@ -1,7 +1,7 @@
 /** Draft for the existing-employee flow. PIN, last 4, and other secrets are never stored. */
 
 const KEY = "airmazterz.existingEmployee";
-const SECRET = /pin|password|last4|ssn|routing|accountnumber|secret|ciphertext/i;
+const SECRET = /pin|password|last4|ssn|tin|ein|routing|accountnumber|secret|ciphertext/i;
 
 function strip(value) {
   if (Array.isArray(value)) return value.map(strip);

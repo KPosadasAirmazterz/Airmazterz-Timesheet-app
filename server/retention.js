@@ -418,6 +418,11 @@ function clearWorkerSide(db, employee, now, bucket, uploadDir) {
     if (file) bucket.files.push(file);
   }
   if (documents.length) db.prepare("DELETE FROM worker_documents WHERE employee_id = ?").run(employee.id);
+  const w9 = db.prepare("SELECT tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(employee.id);
+  if (w9?.tin_ciphertext) {
+    remember(bucket, `contractor_w9:${employee.id}`, ["tin_ciphertext", "signature_png_ciphertext"]);
+    db.prepare("DELETE FROM contractor_w9 WHERE employee_id = ?").run(employee.id);
+  }
 
   remember(
     bucket,

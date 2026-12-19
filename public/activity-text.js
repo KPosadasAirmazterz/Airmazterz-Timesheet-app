@@ -41,6 +41,7 @@ const ACTION_LABELS = {
   "new_hire.reveal": "Showed a hidden number",
   "pin.reveal": "Showed a PIN",
   "ssn.reveal": "Showed last 4 of SSN",
+  "w9.reveal": "Showed a W-9 TIN",
   "employee.signup": "Existing employee sign-up",
   "pin.change": "Changed PIN",
   "employee.pin": "Set a PIN",

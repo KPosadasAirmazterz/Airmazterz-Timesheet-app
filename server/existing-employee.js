@@ -5,7 +5,7 @@ import { normalizePhone } from "./applicants.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { lockoutResult, noteCredentialAttempt, rejectIfLocked } from "./auth.js";
 import { decryptString, encryptString } from "./field-crypto.js";
-import { HIRE_LINK_MS } from "./new-hire.js";
+import { HIRE_LINK_MS, MAX_SIGNATURE_BYTES } from "./new-hire.js";
 import { newPinError, sealPin } from "./pin-store.js";
 import { chicagoDate } from "./time.js";
 
@@ -14,6 +14,30 @@ export const SIGNUP_SCOPE = "signup";
 
 const DRAFT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FIELDS = ["draftId", "username", "pin", "confirmPin", "last4", "phone", "firstName", "lastName"];
+const W9_FIELDS = [
+  "token",
+  "legalName",
+  "businessName",
+  "taxClass",
+  "address1",
+  "address2",
+  "city",
+  "state",
+  "zip",
+  "tin",
+  "certified",
+  "signaturePng",
+];
+const TAX_CLASSES = new Set(["individual", "llc", "c_corp", "s_corp", "partnership"]);
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const STATES = new Set([
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL",
+  "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME",
+  "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH",
+  "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI",
+  "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI",
+  "WY",
+]);
 
 function fail(status, message) {
   const error = new Error(message);
@@ -262,9 +286,216 @@ export function existingEmployeeStatus(db, token) {
     .prepare("SELECT id, active, pending_approval FROM employees WHERE status_token_hash = ?")
     .get(hashToken(token));
   if (!row) throw fail(404, "This check is not valid.");
-  if (Number(row.pending_approval) === 1) return { state: "pending" };
-  if (row.active === 1) return { state: "approved" };
-  return { state: "inactive" };
+  const packet = db
+    .prepare(
+      `SELECT p.first_name, p.middle_initial, p.last_name, p.address1, p.address2, p.postal_city, p.postal_state, p.postal_zip
+       FROM new_hire_packets p
+       JOIN applications a ON a.id = p.application_id
+       WHERE a.pending_employee_id = ? OR a.hired_employee_id = ? OR p.employee_id = ?`,
+    )
+    .get(row.id, row.id, row.id);
+  const w9 = db.prepare("SELECT id FROM contractor_w9 WHERE employee_id = ?").get(row.id);
+  const progress = {
+    packetComplete: Boolean(packet),
+    w9Complete: Boolean(w9),
+    prefill: packet
+      ? {
+          legalName: [packet.first_name, packet.middle_initial, packet.last_name].filter(Boolean).join(" "),
+          address1: packet.address1,
+          address2: packet.address2 || "",
+          city: packet.postal_city,
+          state: packet.postal_state,
+          zip: packet.postal_zip,
+        }
+      : null,
+  };
+  if (Number(row.pending_approval) === 1) return { state: "pending", ...progress };
+  if (row.active === 1) return { state: "approved", ...progress };
+  return { state: "inactive", ...progress };
+}
+
+function employeeForToken(db, token) {
+  if (typeof token !== "string" || token.length < 20 || token.length > 200) {
+    throw fail(404, "This check is not valid.");
+  }
+  const row = db.prepare("SELECT id, display_name, role FROM employees WHERE status_token_hash = ?").get(hashToken(token));
+  if (!row || row.role !== "employee") throw fail(404, "This check is not valid.");
+  return row;
+}
+
+function cleanLine(value, label, max, { required = true } = {}) {
+  if (value == null || value === "") {
+    if (!required) return "";
+    throw fail(400, `${label} is required.`);
+  }
+  if (typeof value !== "string") throw fail(400, `${label} is invalid.`);
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (!cleaned) {
+    if (!required) return "";
+    throw fail(400, `${label} is required.`);
+  }
+  if (cleaned.length > max) throw fail(400, `${label} must be ${max} characters or fewer.`);
+  return cleaned;
+}
+
+function readTin(value) {
+  if (typeof value !== "string") throw fail(400, "TIN must be 9 numbers.");
+  const digits = value.replace(/\D/g, "");
+  if (!/^\d{9}$/.test(digits)) throw fail(400, "TIN must be 9 numbers.");
+  return digits;
+}
+
+function readW9Signature(value) {
+  if (typeof value !== "string" || !value.startsWith("data:image/png;base64,")) {
+    throw fail(400, "Signature is required.");
+  }
+  const encoded = value.slice("data:image/png;base64,".length);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 !== 0) {
+    throw fail(400, "The signature must be a PNG image.");
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length < PNG_MAGIC.length || !bytes.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) {
+    throw fail(400, "The signature must be a PNG image.");
+  }
+  if (bytes.length > MAX_SIGNATURE_BYTES) throw fail(400, "The signature image must be a PNG under 200 KB.");
+  return `data:image/png;base64,${bytes.toString("base64")}`;
+}
+
+function packetForEmployee(db, employeeId) {
+  return db
+    .prepare(
+      `SELECT p.application_id, p.first_name, p.middle_initial, p.last_name,
+              p.address1, p.address2, p.postal_city, p.postal_state, p.postal_zip
+       FROM new_hire_packets p
+       JOIN applications a ON a.id = p.application_id
+       WHERE a.pending_employee_id = ? OR a.hired_employee_id = ? OR p.employee_id = ?`,
+    )
+    .get(employeeId, employeeId, employeeId);
+}
+
+export function readW9ForToken(db, token) {
+  const employee = employeeForToken(db, token);
+  const packet = packetForEmployee(db, employee.id);
+  if (!packet) throw fail(409, "Finish the new-hire packet first.");
+  const existing = db.prepare("SELECT id FROM contractor_w9 WHERE employee_id = ?").get(employee.id);
+  return {
+    complete: Boolean(existing),
+    prefill: {
+      legalName: [packet.first_name, packet.middle_initial, packet.last_name].filter(Boolean).join(" "),
+      address1: packet.address1,
+      address2: packet.address2 || "",
+      city: packet.postal_city,
+      state: packet.postal_state,
+      zip: packet.postal_zip,
+    },
+  };
+}
+
+/** Saves the contractor W-9. The TIN is encrypted and is never written to logs or the audit row. */
+export function saveW9(db, body, now = new Date()) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw fail(400, "Invalid request.");
+  for (const key of Object.keys(body)) {
+    if (!W9_FIELDS.includes(key)) throw fail(400, `Unknown field: ${String(key).slice(0, 40)}`);
+  }
+  const employee = employeeForToken(db, body.token);
+  const packet = packetForEmployee(db, employee.id);
+  if (!packet) throw fail(409, "Finish the new-hire packet first.");
+  if (db.prepare("SELECT id FROM contractor_w9 WHERE employee_id = ?").get(employee.id)) {
+    throw fail(409, "This 1099 form was already sent.");
+  }
+  const legalName = cleanLine(body.legalName, "Legal name", 80);
+  const businessName = cleanLine(body.businessName ?? "", "Business name", 80, { required: false });
+  if (typeof body.taxClass !== "string" || !TAX_CLASSES.has(body.taxClass)) {
+    throw fail(400, "Choose a tax classification.");
+  }
+  const address1 = cleanLine(body.address1, "Street address", 80);
+  const address2 = cleanLine(body.address2 ?? "", "Apartment", 40, { required: false });
+  const city = cleanLine(body.city, "City", 60);
+  const state = typeof body.state === "string" ? body.state.trim().toUpperCase() : "";
+  if (!STATES.has(state)) throw fail(400, "Choose a state.");
+  const zip = cleanLine(body.zip, "ZIP code", 10);
+  if (!/^\d{5}(-\d{4})?$/.test(zip)) throw fail(400, "ZIP code must be a 5-digit ZIP code.");
+  const tin = readTin(body.tin);
+  if (body.certified !== true) throw fail(400, "Check the W-9 certification.");
+  const signature = readW9Signature(body.signaturePng);
+  const signedAt = now.toISOString();
+  const signedDate = chicagoDate(now);
+  db.prepare(
+    `INSERT INTO contractor_w9 (
+       id, employee_id, application_id, legal_name, business_name, tax_class,
+       address1, address2, city, state, postal_zip, tin_ciphertext, signature_png_ciphertext,
+       certified, signed_at, signed_date
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+  ).run(
+    crypto.randomUUID(),
+    employee.id,
+    packet.application_id,
+    legalName,
+    businessName,
+    body.taxClass,
+    address1,
+    address2,
+    city,
+    state,
+    zip,
+    encryptString(tin),
+    encryptString(signature),
+    signedAt,
+    signedDate,
+  );
+  return { ok: true, signedDate };
+}
+
+const TAX_LABELS = {
+  individual: "Individual / sole proprietor",
+  llc: "LLC",
+  c_corp: "C Corporation",
+  s_corp: "S Corporation",
+  partnership: "Partnership",
+};
+
+export function viewW9(db, employeeId) {
+  const row = db.prepare("SELECT * FROM contractor_w9 WHERE employee_id = ?").get(employeeId);
+  if (!row) return null;
+  return {
+    legalName: row.legal_name,
+    businessName: row.business_name,
+    taxClass: row.tax_class,
+    taxClassLabel: TAX_LABELS[row.tax_class] || row.tax_class,
+    address1: row.address1,
+    address2: row.address2,
+    city: row.city,
+    state: row.state,
+    zip: row.postal_zip,
+    signedDate: row.signed_date,
+    signedAt: row.signed_at,
+    tinHidden: true,
+  };
+}
+
+export function revealW9Tin(db, viewer, employeeId, now = new Date()) {
+  if (!viewer || viewer.role !== "admin") throw fail(403, "Administrator login required.");
+  const worker = db.prepare("SELECT id, display_name, role FROM employees WHERE id = ?").get(employeeId);
+  if (!worker || worker.role !== "employee") throw fail(404, "Worker not found.");
+  const row = db.prepare("SELECT tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(employeeId);
+  if (!row) throw fail(404, "No 1099 form is on file.");
+  let tin = null;
+  try {
+    tin = decryptString(row.tin_ciphertext);
+  } catch {
+    tin = null;
+  }
+  recordAdminAudit(db, {
+    actor: adminActor(viewer),
+    action: "w9.reveal",
+    targetType: "employee",
+    targetId: worker.id,
+    before: null,
+    after: { name: worker.display_name, viewable: Boolean(tin) },
+    now,
+  });
+  if (!tin || !/^\d{9}$/.test(tin)) return { viewable: false, message: "This TIN could not be opened." };
+  return { viewable: true, tin: `${tin.slice(0, 3)}-${tin.slice(3, 5)}-${tin.slice(5)}` };
 }
 
 export function revealEmployeeLast4(db, viewer, employeeId, now = new Date()) {

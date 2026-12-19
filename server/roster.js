@@ -1,5 +1,6 @@
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
 import { assertHourlyRate, createEmployee, deactivateEmployee, reactivateEmployee } from "./accounts.js";
+import { viewW9 } from "./existing-employee.js";
 import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
@@ -235,6 +236,7 @@ export function workerProfile(db, employeeId) {
     ...mapWorker(row, new Map([[row.id, jobs.length]])),
     jobs,
     notes: notesFor(db, row.id),
+    w9: viewW9(db, row.id),
     documents: listWorkerDocuments(db, row.id),
   };
 }

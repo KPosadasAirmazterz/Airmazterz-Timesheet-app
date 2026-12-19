@@ -598,6 +598,25 @@ function migrate(db) {
     );
 
     CREATE INDEX IF NOT EXISTS signup_notices_created ON signup_notices (created_at);
+
+    CREATE TABLE IF NOT EXISTS contractor_w9 (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL UNIQUE REFERENCES employees(id),
+      application_id TEXT NOT NULL REFERENCES applications(id),
+      legal_name TEXT NOT NULL,
+      business_name TEXT NOT NULL DEFAULT '',
+      tax_class TEXT NOT NULL CHECK (tax_class IN ('individual', 'llc', 'c_corp', 's_corp', 'partnership')),
+      address1 TEXT NOT NULL,
+      address2 TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      postal_zip TEXT NOT NULL,
+      tin_ciphertext TEXT NOT NULL,
+      signature_png_ciphertext TEXT NOT NULL,
+      certified INTEGER NOT NULL CHECK (certified = 1),
+      signed_at TEXT NOT NULL,
+      signed_date TEXT NOT NULL
+    );
   `);
 }
 

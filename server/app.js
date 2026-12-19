@@ -73,7 +73,14 @@ import {
 } from "./pin-access.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
-import { existingEmployeeStatus, registerExistingEmployee, revealEmployeeLast4 } from "./existing-employee.js";
+import {
+  existingEmployeeStatus,
+  readW9ForToken,
+  registerExistingEmployee,
+  revealEmployeeLast4,
+  revealW9Tin,
+  saveW9,
+} from "./existing-employee.js";
 import {
   approveApplicant,
   attachPacket,
@@ -744,6 +751,14 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post("/api/admin/employees/:id/w9-tin/reveal", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(revealW9Tin(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/api/admin/employees/:id/ssn-last4/reveal", requireAdminButton, (req, res, next) => {
     try {
       res.json(revealEmployeeLast4(db, req.employee, req.params.id));
@@ -951,6 +966,22 @@ export function createApp(db, options = {}) {
   app.get("/api/existing-employee/status", (req, res, next) => {
     try {
       res.json(existingEmployeeStatus(db, req.query.token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/existing-employee/w9", (req, res, next) => {
+    try {
+      res.json(readW9ForToken(db, req.query.token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/existing-employee/w9", (req, res, next) => {
+    try {
+      res.status(201).json(saveW9(db, req.body));
     } catch (error) {
       next(error);
     }

@@ -149,6 +149,33 @@ function renderDetail(person) {
     });
     card.append(el("p", "detail", `${t("Username")}: ${person.username || "—"}`), show);
   }
+  if (person.source === "existing") {
+    if (!person.w9) {
+      card.append(el("p", "detail", t("1099 / W-9 not finished")));
+    } else {
+      card.append(el("h3", null, t("1099 / W-9")));
+      card.append(el("p", "detail", `${t("Legal name")}: ${person.w9.legalName}`));
+      if (person.w9.businessName) card.append(el("p", "detail", `${t("Business name")}: ${person.w9.businessName}`));
+      card.append(el("p", "detail", `${t("Tax classification")}: ${t(person.w9.taxClassLabel)}`));
+      card.append(el("p", "detail", `${t("Mailing address")}: ${person.w9.address1}, ${person.w9.city}, ${person.w9.state} ${person.w9.zip}`));
+      card.append(el("p", "detail", `${t("Date")}: ${person.w9.signedDate}`));
+      const showTin = el("button", "ghost", t("Show TIN"));
+      showTin.type = "button";
+      showTin.id = "show-w9-tin";
+      showTin.addEventListener("click", async () => {
+        try {
+          const result = await api(`/api/admin/employees/${encodeURIComponent(person.employeeId)}/w9-tin/reveal`, {
+            method: "POST",
+            body: {},
+          });
+          showTin.replaceWith(el("p", "detail", `${t("TIN")}: ${result.viewable ? result.tin : t(result.message || "This TIN could not be opened.")}`));
+        } catch (error) {
+          if (!error?.redirect) setError(error.message || "Could not show that number.");
+        }
+      });
+      card.append(showTin);
+    }
+  }
   const facts = el("dl", "detail-list");
   if (person.source !== "existing") facts.append(
     term("Position", person.positionLabel),

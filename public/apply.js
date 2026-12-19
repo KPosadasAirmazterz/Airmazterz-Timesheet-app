@@ -404,7 +404,11 @@ function restoreAccountDraft() {
   if (draft.username) document.querySelector("#existing-username").value = draft.username;
   if (draft.phone) document.querySelector("#existing-phone").value = draft.phone;
   existingResume.hidden = !(draft.username || draft.phone);
-  if (draft.submitted) showExistingWaiting("");
+  if (draft.submitted || draft.w9Complete) showExistingWaiting("");
+  else if (draft.packetSubmitted) {
+    showExistingWaiting("");
+    document.querySelector("#existing-w9").hidden = false;
+  }
   return draft;
 }
 
@@ -417,7 +421,7 @@ function showExistingTab() {
   existingPanel.hidden = false;
   setError("");
   const draft = restoreAccountDraft();
-  if (draft.hireUrl && !draft.submitted) location.replace(draft.hireUrl);
+  if (draft.hireUrl && !draft.w9Complete && !draft.submitted) location.replace(draft.hireUrl);
 }
 
 function saveAccountDraft() {
@@ -539,6 +543,8 @@ async function checkExistingStatus() {
     const response = await fetch(`/api/existing-employee/status?token=${encodeURIComponent(token)}`);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not set up the login.");
+    document.querySelector("#existing-w9").hidden = Boolean(data.w9Complete);
+    if (data.w9Complete) writeDraft({ w9Complete: true, submitted: true });
     if (data.state === "approved") {
       status.textContent = t("Your login is on. Sign in with your username and PIN.");
       return;
@@ -555,6 +561,10 @@ async function checkExistingStatus() {
 
 document.querySelector("#existing-check").addEventListener("click", () => {
   checkExistingStatus();
+});
+document.querySelector("#existing-w9").addEventListener("click", () => {
+  const hireUrl = readDraft().hireUrl;
+  if (hireUrl) location.assign(hireUrl);
 });
 
 onLanguageChange(() => {

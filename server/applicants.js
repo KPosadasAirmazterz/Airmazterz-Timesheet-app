@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { centralStamp } from "./audit.js";
 import { clientKeyFromRequest } from "./auth.js";
+import { viewW9 } from "./existing-employee.js";
 import { applicationHasPacket } from "./new-hire.js";
 import { isValidISODate } from "./time.js";
 
@@ -444,5 +445,6 @@ export function getApplicant(db, id) {
     employeeId,
     username: employee?.username || "",
     hasLast4: Boolean(employee?.ssn_last4_ciphertext),
+    w9: employeeId ? viewW9(db, employeeId) : null,
   };
 }

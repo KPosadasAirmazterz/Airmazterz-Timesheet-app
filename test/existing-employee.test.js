@@ -341,6 +341,143 @@ test("too many signup attempts lock the address the same way login does", async 
   }
 });
 
+function w9(token, overrides = {}) {
+  return {
+    token,
+    legalName: "Casey Nguyen",
+    businessName: "",
+    taxClass: "individual",
+    address1: "123 Fake Street",
+    address2: "",
+    city: "Dallas",
+    state: "TX",
+    zip: "75201",
+    tin: "123456789",
+    certified: true,
+    signaturePng: SIGNATURE_PNG,
+    ...overrides,
+  };
+}
+
+test("an existing employee W-9 is encrypted and only an admin can open the TIN", async () => {
+  const harness = await start();
+  try {
+    await createEmployee(harness.db, { username: "office.admin", name: "Office Admin", pin: "correct-horse", role: "admin" });
+    await createEmployee(harness.db, { username: "crew.person", name: "Crew Person", pin: "246810" });
+    const created = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.90",
+      body: signup({ username: "w9.worker" }),
+    });
+    assert.equal(created.response.status, 201, created.data.error);
+    const early = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(created.data.statusToken),
+    });
+    assert.equal(early.response.status, 409);
+    const finished = await request(harness.base, `/api/hire/${hireToken(created.data.hireUrl)}`, {
+      method: "POST",
+      ip: "203.0.113.91",
+      body: packet(),
+    });
+    assert.equal(finished.response.status, 201, finished.data.error);
+    assert.equal(finished.data.w9.legalName, "Casey Nguyen");
+    assert.equal(finished.data.w9.city, "Dallas");
+    const badTin = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(created.data.statusToken, { tin: "1234" }),
+    });
+    assert.equal(badTin.response.status, 400);
+    assert.equal(badTin.data.error, "TIN must be 9 numbers.");
+    assert.equal(JSON.stringify(badTin.data).includes("1234"), false);
+    const saved = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(created.data.statusToken, { tin: "123-45-6789" }),
+    });
+    assert.equal(saved.response.status, 201, saved.data.error);
+    assert.equal(JSON.stringify(saved.data).includes("123456789"), false);
+    assert.equal(JSON.stringify(saved.data).includes("6789"), false);
+    const row = harness.db.prepare("SELECT id FROM employees WHERE username = ?").get("w9.worker");
+    const stored = harness.db.prepare("SELECT * FROM contractor_w9 WHERE employee_id = ?").get(row.id);
+    assert.equal(stored.legal_name, "Casey Nguyen");
+    assert.equal(stored.tax_class, "individual");
+    assert.equal(stored.tin_ciphertext.includes("123456789"), false);
+    assert.equal(decryptString(stored.tin_ciphertext), "123456789");
+    const status = await request(harness.base, `/api/existing-employee/status?token=${encodeURIComponent(created.data.statusToken)}`);
+    assert.equal(status.data.state, "pending");
+    assert.equal(status.data.w9Complete, true);
+    assert.equal(JSON.stringify(status.data).includes("123456789"), false);
+
+    const admin = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.92",
+      body: { username: "office.admin", pin: "correct-horse" },
+    });
+    const crew = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.93",
+      body: { username: "crew.person", pin: "246810" },
+    });
+    const people = await request(harness.base, "/api/admin/applicants", { token: admin.data.token });
+    const person = people.data.applicants.find((item) => item.fullName === "Casey Nguyen");
+    const detail = await request(harness.base, `/api/admin/applicants/${person.id}`, { token: admin.data.token });
+    assert.equal(detail.data.w9.legalName, "Casey Nguyen");
+    assert.equal(detail.data.w9.tinHidden, true);
+    assert.equal(detail.data.w9.tin, undefined);
+    assert.equal(JSON.stringify(detail.data).includes("123456789"), false);
+    const anon = await request(harness.base, `/api/admin/employees/${row.id}/w9-tin/reveal`, { method: "POST", body: {} });
+    assert.equal(anon.response.status, 401);
+    const crewReveal = await request(harness.base, `/api/admin/employees/${row.id}/w9-tin/reveal`, {
+      method: "POST",
+      token: crew.data.token,
+      body: {},
+    });
+    assert.equal(crewReveal.response.status, 403);
+    const revealed = await request(harness.base, `/api/admin/employees/${row.id}/w9-tin/reveal`, {
+      method: "POST",
+      token: admin.data.token,
+      body: {},
+    });
+    assert.equal(revealed.response.status, 200);
+    assert.equal(revealed.data.tin, "123-45-6789");
+    const audit = harness.db
+      .prepare("SELECT after_json FROM admin_audit WHERE action = 'w9.reveal' AND target_id = ?")
+      .get(row.id);
+    assert.equal(audit.after_json.includes("123456789"), false);
+    assert.equal(audit.after_json.includes("6789"), false);
+
+    const blocked = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.94",
+      body: { username: "w9.worker", pin: "135792" },
+    });
+    assert.equal(blocked.response.status, 403);
+    assert.equal(blocked.data.error, "Your account is waiting for office approval.");
+
+    const approved = await request(harness.base, `/api/admin/applicants/${person.id}/approve`, {
+      method: "POST",
+      token: admin.data.token,
+      body: {},
+    });
+    assert.equal(approved.response.status, 201, approved.data.error);
+    assert.equal(approved.data.worker.keptLogin, true);
+    assert.equal(approved.data.worker.pin, undefined);
+    const profile = await request(harness.base, `/api/admin/employees/${row.id}`, { token: admin.data.token });
+    assert.equal(profile.data.w9.legalName, "Casey Nguyen");
+    assert.equal(profile.data.w9.tin, undefined);
+    assert.equal(JSON.stringify(profile.data).includes("123456789"), false);
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.95",
+      body: { username: "w9.worker", pin: "135792" },
+    });
+    assert.equal(login.response.status, 200);
+    assert.equal(login.data.employee.username, "w9.worker");
+  } finally {
+    await harness.close();
+  }
+});
+
 test("only an admin can approve an existing employee or reveal the last 4", async () => {
   const harness = await start();
   try {

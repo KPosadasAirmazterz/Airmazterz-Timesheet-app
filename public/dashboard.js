@@ -1401,6 +1401,16 @@ function renderProfile(worker) {
     last4.hidden = true;
     card.append(detailLine(t("Last 4 of SSN"), "••••"), showLast4, last4);
   }
+  if (worker.w9) {
+    card.append(detailLine(t("1099 / W-9"), worker.w9.legalName));
+    card.append(detailLine(t("Tax classification"), t(worker.w9.taxClassLabel)));
+    const showTin = el("button", "ghost", t("Show TIN"));
+    showTin.type = "button";
+    showTin.dataset.showW9Tin = worker.id;
+    const tin = el("p", "pin-reveal w9-tin-reveal");
+    tin.hidden = true;
+    card.append(showTin, tin);
+  }
   if (worker.active) {
     const show = el("button", "ghost", t("Show PIN"));
     show.type = "button";
@@ -2564,6 +2574,19 @@ function bind() {
             ? t("Reactivated {name}. The new PIN is {pin}.", { name, pin: result.pin })
             : t("Deactivated {name}.", { name }),
         );
+      });
+      return;
+    }
+    if (button?.dataset.showW9Tin) {
+      const slot = button.parentElement.querySelector(".w9-tin-reveal");
+      guard(async () => {
+        const result = await api(`/api/admin/employees/${button.dataset.showW9Tin}/w9-tin/reveal`, {
+          method: "POST",
+          body: {},
+        });
+        if (!slot) return;
+        slot.hidden = false;
+        slot.textContent = result.viewable ? result.tin : t(result.message || "This TIN could not be opened.");
       });
       return;
     }

@@ -403,12 +403,178 @@ function restorePacketDraft() {
   syncPayMethod();
 }
 
-function showWaiting() {
+function showWaiting(needsW9 = false) {
   form.hidden = true;
   stepLabel.hidden = true;
   thanks.hidden = true;
+  document.querySelector("#w9-panel").hidden = true;
   document.querySelector("#waiting-panel").hidden = false;
+  document.querySelector("#waiting-w9").hidden = !needsW9;
   window.scrollTo(0, 0);
+}
+
+let w9Ink = false;
+let w9Drawing = false;
+
+function w9Value(id) {
+  return document.querySelector(id).value.trim();
+}
+
+function setW9FieldError(id, message) {
+  const node = document.querySelector(id);
+  node.hidden = !message;
+  node.textContent = message ? translateError(message) : "";
+}
+
+function saveW9Draft() {
+  writeDraft({
+    w9: {
+      legalName: w9Value("#w9-legal"),
+      businessName: w9Value("#w9-business"),
+      taxClass: document.querySelector("#w9-class").value,
+      address1: w9Value("#w9-address1"),
+      address2: w9Value("#w9-address2"),
+      city: w9Value("#w9-city"),
+      state: document.querySelector("#w9-state").value,
+      zip: w9Value("#w9-zip"),
+      certified: document.querySelector("#w9-certified").checked,
+    },
+  });
+}
+
+function showW9(prefill) {
+  const draft = readDraft().w9 || {};
+  const source = { ...(prefill || {}), ...draft };
+  document.querySelector("#w9-legal").value = source.legalName || "";
+  document.querySelector("#w9-business").value = source.businessName || "";
+  document.querySelector("#w9-class").value = source.taxClass || "individual";
+  document.querySelector("#w9-address1").value = source.address1 || "";
+  document.querySelector("#w9-address2").value = source.address2 || "";
+  document.querySelector("#w9-city").value = source.city || "";
+  document.querySelector("#w9-state").value = source.state || "";
+  document.querySelector("#w9-zip").value = source.zip || "";
+  document.querySelector("#w9-certified").checked = Boolean(source.certified);
+  document.querySelector("#w9-tin").value = "";
+  document.querySelector("#w9-date").textContent = new Date().toLocaleDateString();
+  form.hidden = true;
+  stepLabel.hidden = true;
+  thanks.hidden = true;
+  document.querySelector("#waiting-panel").hidden = true;
+  document.querySelector("#w9-panel").hidden = false;
+  linkError.hidden = true;
+  fitW9Pad();
+  window.scrollTo(0, 0);
+}
+
+function fitW9Pad() {
+  const panel = document.querySelector("#w9-panel");
+  if (panel.hidden) return;
+  const canvas = document.querySelector("#w9-signature-pad");
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 20 || rect.height < 20) {
+    requestAnimationFrame(fitW9Pad);
+    return;
+  }
+  if (w9Ink) return;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * ratio);
+  canvas.height = Math.round(rect.height * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#171717";
+}
+
+function w9Problems() {
+  const tin = w9Value("#w9-tin").replace(/\D/g, "");
+  return {
+    legal: w9Value("#w9-legal") ? "" : "Legal name is required.",
+    address: w9Value("#w9-address1") ? "" : "Street address is required.",
+    city: w9Value("#w9-city") ? "" : "City is required.",
+    state: document.querySelector("#w9-state").value ? "" : "Choose a state.",
+    zip: /^\d{5}(-\d{4})?$/.test(w9Value("#w9-zip")) ? "" : "ZIP code must be a 5-digit ZIP code.",
+    tin: /^\d{9}$/.test(tin) ? "" : "TIN must be 9 numbers.",
+    certified: document.querySelector("#w9-certified").checked ? "" : "Check the W-9 certification.",
+    sign: w9Ink ? "" : "Signature is required.",
+  };
+}
+
+function paintW9Problems(problems) {
+  setW9FieldError("#w9-legal-error", problems.legal);
+  setW9FieldError("#w9-address-error", problems.address);
+  setW9FieldError("#w9-city-error", problems.city);
+  setW9FieldError("#w9-state-error", problems.state);
+  setW9FieldError("#w9-zip-error", problems.zip);
+  setW9FieldError("#w9-tin-error", problems.tin);
+  setW9FieldError("#w9-certified-error", problems.certified);
+  setW9FieldError("#w9-sign-error", problems.sign);
+}
+
+async function submitW9() {
+  saveW9Draft();
+  const problems = w9Problems();
+  paintW9Problems(problems);
+  const error = document.querySelector("#w9-error");
+  error.hidden = true;
+  document.querySelector("#w9-retry").hidden = true;
+  if (Object.values(problems).some(Boolean)) return;
+  const button = document.querySelector("#w9-submit");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/existing-employee/w9", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: readDraft().statusToken,
+        legalName: w9Value("#w9-legal"),
+        businessName: w9Value("#w9-business"),
+        taxClass: document.querySelector("#w9-class").value,
+        address1: w9Value("#w9-address1"),
+        address2: w9Value("#w9-address2"),
+        city: w9Value("#w9-city"),
+        state: document.querySelector("#w9-state").value,
+        zip: w9Value("#w9-zip"),
+        tin: w9Value("#w9-tin"),
+        certified: true,
+        signaturePng: document.querySelector("#w9-signature-pad").toDataURL("image/png"),
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not save the 1099 form.");
+    document.querySelector("#w9-tin").value = "";
+    writeDraft({ w9Complete: true, submitted: true, w9: {} });
+    showWaiting(false);
+  } catch (failure) {
+    const network = failure instanceof TypeError;
+    error.hidden = false;
+    error.textContent = network
+      ? t("We could not reach the office. Check your connection and try again.")
+      : translateError(failure.message || "Could not save the 1099 form.");
+    document.querySelector("#w9-retry").hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function resumeAfterPacket() {
+  const statusToken = readDraft().statusToken;
+  if (!statusToken) return false;
+  try {
+    const response = await fetch(`/api/existing-employee/status?token=${encodeURIComponent(statusToken)}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.packetComplete) return false;
+    if (data.w9Complete) {
+      writeDraft({ w9Complete: true, submitted: true });
+      showWaiting(false);
+    } else {
+      showW9(data.prefill);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function submitPacket() {
@@ -434,8 +600,8 @@ async function submitPacket() {
     if (!response.ok) throw new Error(data.error || "Could not send the new-hire packet.");
     thanksData = data;
     if (data.existingEmployee) {
-      writeDraft({ submitted: true, packet: {}, step: "" });
-      showWaiting();
+      writeDraft({ packetSubmitted: true, submitted: false, packet: {}, step: "", w9Prefill: data.w9 || null });
+      showW9(data.w9);
       return;
     }
     renderThanks();
@@ -647,6 +813,7 @@ async function boot() {
     const start = savedStep > 0 ? savedStep : prefill.needsContact ? 1 : 0;
     showStep(start === STEPS.length - 1 ? STEPS.length - 2 : start);
   } catch (error) {
+    if (await resumeAfterPacket()) return;
     const network = error instanceof TypeError;
     linkError.hidden = false;
     linkError.dataset.key = network
@@ -689,6 +856,60 @@ document.querySelector("#waiting-check").addEventListener("click", async () => {
       ? t("We could not reach the office. Check your connection and try again.")
       : translateError(failure.message || "Could not set up the login.");
   }
+});
+
+const w9Canvas = document.querySelector("#w9-signature-pad");
+w9Canvas.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  fitW9Pad();
+  w9Canvas.setPointerCapture(event.pointerId);
+  w9Drawing = true;
+  const rect = w9Canvas.getBoundingClientRect();
+  const ctx = w9Canvas.getContext("2d");
+  ctx.beginPath();
+  ctx.moveTo(event.clientX - rect.left, event.clientY - rect.top);
+  ctx.lineTo(event.clientX - rect.left + 0.01, event.clientY - rect.top + 0.01);
+  ctx.stroke();
+  w9Ink = true;
+  event.preventDefault();
+}, { passive: false });
+w9Canvas.addEventListener("pointermove", (event) => {
+  if (!w9Drawing) return;
+  const rect = w9Canvas.getBoundingClientRect();
+  w9Canvas.getContext("2d").lineTo(event.clientX - rect.left, event.clientY - rect.top);
+  w9Canvas.getContext("2d").stroke();
+  w9Ink = true;
+  event.preventDefault();
+}, { passive: false });
+function endW9Stroke(event) {
+  if (!w9Drawing) return;
+  w9Drawing = false;
+  if (event?.pointerId != null && w9Canvas.hasPointerCapture(event.pointerId)) w9Canvas.releasePointerCapture(event.pointerId);
+}
+w9Canvas.addEventListener("pointerup", endW9Stroke);
+w9Canvas.addEventListener("pointercancel", endW9Stroke);
+document.querySelector("#w9-signature-clear").addEventListener("click", () => {
+  const ctx = w9Canvas.getContext("2d");
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w9Canvas.width, w9Canvas.height);
+  ctx.restore();
+  w9Ink = false;
+  fitW9Pad();
+});
+document.querySelector("#w9-form").addEventListener("input", () => saveW9Draft());
+document.querySelector("#w9-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitW9();
+});
+document.querySelector("#w9-retry").addEventListener("click", () => submitW9());
+document.querySelector("#w9-later").addEventListener("click", () => {
+  saveW9Draft();
+  document.querySelector("#w9-tin").value = "";
+  showWaiting(true);
+});
+document.querySelector("#waiting-w9").addEventListener("click", () => {
+  showW9(readDraft().w9Prefill || readDraft().w9);
 });
 
 boot();
