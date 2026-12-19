@@ -1392,6 +1392,25 @@ function renderProfile(worker) {
   card.append(detailLine("Status", statusLabel(worker.active)));
   card.append(detailLine("Jobs", String(worker.jobCount)));
   card.append(detailLine("Username", worker.username));
+  if (worker.phone) card.append(detailLine(t("Phone"), worker.phone));
+  if (worker.hasLast4) {
+    const showLast4 = el("button", "ghost", t("Show last 4"));
+    showLast4.type = "button";
+    showLast4.dataset.showLast4 = worker.id;
+    const last4 = el("p", "pin-reveal last4-reveal");
+    last4.hidden = true;
+    card.append(detailLine(t("Last 4 of SSN"), "••••"), showLast4, last4);
+  }
+  if (worker.w9) {
+    card.append(detailLine(t("1099 / W-9"), worker.w9.legalName));
+    card.append(detailLine(t("Tax classification"), t(worker.w9.taxClassLabel)));
+    const showTin = el("button", "ghost", t("Show TIN"));
+    showTin.type = "button";
+    showTin.dataset.showW9Tin = worker.id;
+    const tin = el("p", "pin-reveal w9-tin-reveal");
+    tin.hidden = true;
+    card.append(showTin, tin);
+  }
   if (worker.active) {
     const show = el("button", "ghost", t("Show PIN"));
     show.type = "button";
@@ -1543,6 +1562,46 @@ function renderPinNotice(item) {
   return card;
 }
 
+function renderSignupNotice(item) {
+  const card = el("article", "card");
+  card.dataset.mailboxId = item.id;
+  card.append(el("h2", null, item.name));
+  card.append(el("p", null, item.stage === "w9" ? t("1099 / W-9 finished") : t("Existing employee sign-up")));
+  const line = item.stage === "w9"
+    ? t("{name} chose username {username} and finished the 1099 / W-9.", {
+        name: item.name,
+        username: item.username,
+      })
+    : item.phone
+      ? t("{name} ({phone}) chose username {username} and is waiting for approval.", {
+          name: item.name,
+          phone: item.phone,
+          username: item.username,
+        })
+      : t("{name} chose username {username} and is waiting for approval.", {
+          name: item.name,
+          username: item.username,
+        });
+  card.append(el("p", null, line));
+  const link = el("a", "primary-dark", t("Review and approve"));
+  link.href = `/admin/applicants?id=${encodeURIComponent(item.applicationId)}`;
+  card.append(link);
+  card.append(el("p", null, item.status === "handled" ? t("Status: handled") : t("Status: open")));
+  card.append(el("p", "hint", t("When: {when}", { when: formatWhen(item.createdAt) })));
+  if (item.status !== "handled") {
+    const actions = el("div", "button-row");
+    const handle = el("button", "primary-dark", t("Mark handled"));
+    handle.type = "button";
+    handle.dataset.handle = item.id;
+    actions.append(handle);
+    card.append(actions);
+  }
+  const error = el("p", "form-error");
+  error.hidden = true;
+  card.append(error);
+  return card;
+}
+
 function renderMailbox(payload) {
   panels.mailbox.replaceChildren();
   const stack = el("div", "stack");
@@ -1551,6 +1610,10 @@ function renderMailbox(payload) {
   for (const item of items) {
     if (item.kind === "pin") {
       stack.append(renderPinNotice(item));
+      continue;
+    }
+    if (item.kind === "signup") {
+      stack.append(renderSignupNotice(item));
       continue;
     }
     const card = el("article", "card");
@@ -1604,6 +1667,34 @@ function renderMailbox(payload) {
 
 async function loadMailbox() {
   renderMailbox(await api("/api/admin/mailbox"));
+  await loadPendingApprovals();
+}
+
+function pendingBannerText(count) {
+  if (count === 1) return t("1 existing employee waiting for approval");
+  return t("{count} existing employees waiting for approval", { count });
+}
+
+function paintPendingApprovals(payload) {
+  const count = Number(payload?.count) || 0;
+  const banner = document.querySelector("#pending-banner");
+  const text = document.querySelector("#pending-banner-text");
+  const review = document.querySelector("#pending-review");
+  const applicantsBadge = document.querySelector("#applicants-count");
+  const mailboxBadge = document.querySelector("#mailbox-count");
+  banner.hidden = count < 1;
+  applicantsBadge.hidden = count < 1;
+  mailboxBadge.hidden = count < 1;
+  applicantsBadge.textContent = count ? String(count) : "";
+  mailboxBadge.textContent = count ? String(count) : "";
+  text.textContent = count ? pendingBannerText(count) : "";
+  const only = count === 1 ? payload.applicants?.[0]?.applicationId : "";
+  review.href = only ? `/admin/applicants?id=${encodeURIComponent(only)}` : "/admin/applicants";
+  state.pendingApprovals = payload;
+}
+
+async function loadPendingApprovals() {
+  paintPendingApprovals(await api("/api/admin/pending-approvals"));
 }
 
 function renderActivity(payload, directory) {
@@ -2519,6 +2610,32 @@ function bind() {
       });
       return;
     }
+    if (button?.dataset.showW9Tin) {
+      const slot = button.parentElement.querySelector(".w9-tin-reveal");
+      guard(async () => {
+        const result = await api(`/api/admin/employees/${button.dataset.showW9Tin}/w9-tin/reveal`, {
+          method: "POST",
+          body: {},
+        });
+        if (!slot) return;
+        slot.hidden = false;
+        slot.textContent = result.viewable ? result.tin : t(result.message || "This TIN could not be opened.");
+      });
+      return;
+    }
+    if (button?.dataset.showLast4) {
+      const slot = button.parentElement.querySelector(".last4-reveal");
+      guard(async () => {
+        const result = await api(`/api/admin/employees/${button.dataset.showLast4}/ssn-last4/reveal`, {
+          method: "POST",
+          body: {},
+        });
+        if (!slot) return;
+        slot.hidden = false;
+        slot.textContent = result.viewable ? result.last4 : t(result.message || "No last 4 is on file.");
+      });
+      return;
+    }
     if (button?.dataset.showWorkerPin) {
       const slot = button.parentElement.querySelector(".pin-reveal");
       guard(async () => {
@@ -3068,6 +3185,7 @@ async function enterDashboard(me) {
       setStatus("");
       setError("");
       if (state.invoice) paintInvoice(state.invoice);
+      if (state.pendingApprovals) paintPendingApprovals(state.pendingApprovals);
       guard(async () => {
         await refreshDashPasskey();
         await showTab(state.tab);
@@ -3077,6 +3195,13 @@ async function enterDashboard(me) {
   const fromHash = workerFromHash();
   try {
     await refreshDashPasskey();
+    await loadPendingApprovals();
+    if (!state.pendingTimer) {
+      state.pendingTimer = setInterval(() => {
+        if (dash.hidden) return;
+        loadPendingApprovals().catch(() => {});
+      }, REFRESH_MS);
+    }
     if (fromHash) await openWorker(fromHash, "week");
     else await showTab(state.tab || "out");
   } catch (error) {

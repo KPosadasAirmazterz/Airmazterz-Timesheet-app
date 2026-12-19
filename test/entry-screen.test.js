@@ -64,6 +64,9 @@ test("the main screen has four entry tabs and the other entry URLs still serve",
     assert.match(home.text, /id="company-login-form"/);
     assert.match(home.text, /id="admin-entry-form"/);
     assert.match(home.text, /href="\/apply"/);
+    assert.match(home.text, /href="\/apply#existing"/);
+    assert.match(home.text, /Existing employee\? Set up your login/);
+    assert.match(home.text, /id="pending-panel"/);
     assert.match(home.text, /lang-toggle/);
     assert.doesNotMatch(home.text, /name="foreman"/);
     assert.doesNotMatch(home.text, /Administrator/);

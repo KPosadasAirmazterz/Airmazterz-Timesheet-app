@@ -32,6 +32,17 @@
             <p id="passkey-or" class="login-or" hidden data-i18n="or">or</p>
             <button id="passkey-login" class="primary-dark passkey-button" type="button" hidden data-i18n="Sign in with fingerprint or face">Sign in with fingerprint or face</button>
           </form>
+          <p class="apply-link"><a href="/apply#existing" data-i18n="Existing employee? Set up your login">Existing employee? Set up your login</a></p>
+          <section id="pending-panel" hidden>
+            <h2 data-i18n="Waiting for office approval">Waiting for office approval</h2>
+            <p data-i18n="The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.">The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.</p>
+            <p id="pending-status" class="hint" role="status"></p>
+            <p id="pending-error" class="form-error" role="alert" hidden></p>
+            <div class="button-row">
+              <button id="pending-check" type="button" class="primary-dark" data-i18n="Check status">Check status</button>
+              <button id="pending-back" type="button" class="ghost" data-i18n="Back to sign-in">Back to sign-in</button>
+            </div>
+          </section>
           <p class="fine-print" data-i18n="Your PIN is stored only as a hash. Location is saved with clock in and clock out.">Your PIN is stored only as a hash. Location is saved with clock in and clock out.</p>
         </section>
 

@@ -1,4 +1,6 @@
+import { draftId, readDraft, writeDraft } from "./existing-draft.js";
 import { applyStatic, onLanguageChange, t, translateError } from "./packet-i18n.js";
+import { newPinError } from "./shared/pin.js";
 
 const STEPS = ["welcome", "position", "questions", "application", "emergency"];
 
@@ -311,12 +313,272 @@ form.addEventListener("submit", (event) => {
   if (stepIndex < STEPS.length - 1) advance();
   else submitApplication();
 });
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,38}[a-z0-9]$/;
+const existingPanel = document.querySelector("#existing-panel");
+const existingAccount = document.querySelector("#existing-account");
+const existingWaiting = document.querySelector("#existing-waiting");
+const existingForm = document.querySelector("#existing-form");
+const existingError = document.querySelector("#existing-error");
+const existingRetry = document.querySelector("#existing-retry");
+const existingResume = document.querySelector("#existing-resume");
+const tabApplicant = document.querySelector("#tab-applicant");
+const tabExisting = document.querySelector("#tab-existing");
+const fieldErrors = {
+  username: document.querySelector("#existing-username-error"),
+  pin: document.querySelector("#existing-pin-error"),
+  confirm: document.querySelector("#existing-confirm-error"),
+  last4: document.querySelector("#existing-last4-error"),
+  phone: document.querySelector("#existing-phone-error"),
+};
+let existingErrorKey = "";
+let existingFieldKeys = {};
+let existingSending = false;
+
+function existingValue(id) {
+  return document.querySelector(id).value.trim();
+}
+
+function phoneProblem(value) {
+  if (!value) return "";
+  const digits = value.replace(/\D/g, "");
+  const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(national)) return "Phone must be a 10-digit US phone number.";
+  return "";
+}
+
+function usernameProblem(value) {
+  if (!value) return "Enter a username.";
+  if (!USERNAME_RE.test(value.toLowerCase())) {
+    return "Usernames must be 3 to 40 characters: letters, numbers, dots, underscores, or hyphens, and must start and end with a letter or number.";
+  }
+  return "";
+}
+
+function fieldProblems() {
+  const pin = document.querySelector("#existing-pin").value;
+  const confirmPin = document.querySelector("#existing-confirm").value;
+  return {
+    username: usernameProblem(existingValue("#existing-username")),
+    pin: newPinError(pin) || "",
+    confirm: pin !== confirmPin ? "PIN and confirmation do not match." : "",
+    last4: /^\d{4}$/.test(existingValue("#existing-last4")) ? "" : "Last 4 must be 4 numbers.",
+    phone: phoneProblem(existingValue("#existing-phone")),
+  };
+}
+
+function paintFieldErrors(problems, { only } = {}) {
+  existingFieldKeys = problems;
+  for (const [name, node] of Object.entries(fieldErrors)) {
+    if (only && name !== only) continue;
+    const message = problems[name] || "";
+    node.hidden = !message;
+    node.textContent = message ? translateError(message) : "";
+  }
+}
+
+function setExistingError(message) {
+  existingErrorKey = message || "";
+  existingError.hidden = !existingErrorKey;
+  existingError.textContent = existingErrorKey ? translateError(existingErrorKey) : "";
+}
+
+function showExistingWaiting(statusText) {
+  existingAccount.hidden = true;
+  existingWaiting.hidden = false;
+  document.querySelector("#existing-waiting-status").textContent = statusText ? translateError(statusText) : "";
+}
+
+function showApplicantTab() {
+  tabApplicant.setAttribute("aria-selected", "true");
+  tabExisting.setAttribute("aria-selected", "false");
+  existingPanel.hidden = true;
+  form.hidden = thanks.hidden ? false : form.hidden;
+  if (thanks.hidden) {
+    stepLabel.hidden = false;
+    paintStep(stepIndex);
+  }
+}
+
+function restoreAccountDraft() {
+  const draft = readDraft();
+  if (draft.username) document.querySelector("#existing-username").value = draft.username;
+  if (draft.phone) document.querySelector("#existing-phone").value = draft.phone;
+  existingResume.hidden = !(draft.username || draft.phone);
+  if (draft.submitted || draft.w9Complete) showExistingWaiting("");
+  else if (draft.packetSubmitted) {
+    showExistingWaiting("");
+    document.querySelector("#existing-w9").hidden = false;
+  }
+  return draft;
+}
+
+function showExistingTab() {
+  tabApplicant.setAttribute("aria-selected", "false");
+  tabExisting.setAttribute("aria-selected", "true");
+  form.hidden = true;
+  stepLabel.hidden = true;
+  thanks.hidden = true;
+  existingPanel.hidden = false;
+  setError("");
+  const draft = restoreAccountDraft();
+  if (draft.hireUrl && !draft.w9Complete && !draft.submitted) location.replace(draft.hireUrl);
+}
+
+function saveAccountDraft() {
+  writeDraft({
+    username: existingValue("#existing-username"),
+    phone: existingValue("#existing-phone"),
+  });
+}
+
+function placeServerError(message) {
+  const problems = { username: "", pin: "", confirm: "", last4: "", phone: "" };
+  if (/taken/i.test(message)) problems.username = "Username is taken, try another.";
+  else if (/last 4/i.test(message)) problems.last4 = message;
+  else if (/pin/i.test(message)) problems.pin = message;
+  else if (/phone/i.test(message)) problems.phone = message;
+  else if (/username/i.test(message)) problems.username = message;
+  const field = Object.values(problems).some(Boolean);
+  paintFieldErrors(problems);
+  setExistingError(field ? "" : message);
+  existingRetry.hidden = false;
+}
+
+async function submitExisting() {
+  if (existingSending) return;
+  saveAccountDraft();
+  const problems = fieldProblems();
+  paintFieldErrors(problems);
+  setExistingError("");
+  if (Object.values(problems).some(Boolean)) {
+    existingRetry.hidden = true;
+    return;
+  }
+  existingSending = true;
+  const button = document.querySelector("#existing-submit");
+  button.disabled = true;
+  existingRetry.hidden = true;
+  try {
+    const response = await fetch("/api/existing-employee", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        draftId: draftId(),
+        phone: existingValue("#existing-phone"),
+        last4: existingValue("#existing-last4"),
+        username: existingValue("#existing-username"),
+        pin: document.querySelector("#existing-pin").value,
+        confirmPin: document.querySelector("#existing-confirm").value,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not set up the login.");
+    writeDraft({
+      hireUrl: data.hireUrl || "",
+      statusToken: data.statusToken || "",
+      submitted: Boolean(data.submitted),
+    });
+    document.querySelector("#existing-pin").value = "";
+    document.querySelector("#existing-confirm").value = "";
+    document.querySelector("#existing-last4").value = "";
+    if (data.submitted || data.approved) {
+      showExistingWaiting(data.approved ? "Your login is on. Sign in with your username and PIN." : "");
+      return;
+    }
+    if (!data.hireUrl) throw new Error("Could not set up the login.");
+    location.assign(data.hireUrl);
+  } catch (error) {
+    const network = error instanceof TypeError;
+    placeServerError(network ? "We could not reach the office. Check your connection and try again." : error.message || "Could not set up the login.");
+    button.disabled = false;
+  } finally {
+    existingSending = false;
+  }
+}
+
+tabApplicant.addEventListener("click", () => {
+  history.replaceState(null, "", "/apply");
+  showApplicantTab();
+});
+tabExisting.addEventListener("click", () => {
+  history.replaceState(null, "", "/apply#existing");
+  showExistingTab();
+});
+const EXISTING_FIELDS = {
+  "existing-username": "username",
+  "existing-pin": "pin",
+  "existing-confirm": "confirm",
+  "existing-last4": "last4",
+  "existing-phone": "phone",
+};
+existingForm.addEventListener("input", (event) => {
+  if (event.target.id === "existing-username" || event.target.id === "existing-phone") saveAccountDraft();
+  const name = EXISTING_FIELDS[event.target.id];
+  if (!name) return;
+  const problems = fieldProblems();
+  if (!problems[name]) paintFieldErrors(problems, { only: name });
+});
+existingForm.addEventListener("focusout", (event) => {
+  const name = EXISTING_FIELDS[event.target.id];
+  if (!name) return;
+  paintFieldErrors(fieldProblems(), { only: name });
+});
+existingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitExisting();
+});
+existingRetry.addEventListener("click", () => submitExisting());
+
+async function checkExistingStatus() {
+  const token = readDraft().statusToken;
+  const status = document.querySelector("#existing-waiting-status");
+  const error = document.querySelector("#existing-waiting-error");
+  error.hidden = true;
+  if (!token) {
+    error.hidden = false;
+    error.textContent = translateError("Back to sign-in");
+    return;
+  }
+  try {
+    const response = await fetch(`/api/existing-employee/status?token=${encodeURIComponent(token)}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not set up the login.");
+    document.querySelector("#existing-w9").hidden = Boolean(data.w9Complete);
+    if (data.w9Complete) writeDraft({ w9Complete: true, submitted: true });
+    if (data.state === "approved") {
+      status.textContent = t("Your login is on. Sign in with your username and PIN.");
+      return;
+    }
+    status.textContent = t("Still waiting. The office has not approved the login yet.");
+  } catch (error) {
+    const node = document.querySelector("#existing-waiting-error");
+    node.hidden = false;
+    node.textContent = error instanceof TypeError
+      ? t("We could not reach the office. Check your connection and try again.")
+      : translateError(error.message || "Could not set up the login.");
+  }
+}
+
+document.querySelector("#existing-check").addEventListener("click", () => {
+  checkExistingStatus();
+});
+document.querySelector("#existing-w9").addEventListener("click", () => {
+  const hireUrl = readDraft().hireUrl;
+  if (hireUrl) location.assign(hireUrl);
+});
+
 onLanguageChange(() => {
   paintStep(stepIndex);
   renumber(employers, "Employer {n}");
   renumber(references, "Reference {n}");
   if (errorKey) setError(errorKey);
+  if (existingErrorKey) setExistingError(existingErrorKey);
   if (!submitButton.disabled) submitButton.textContent = t("Submit application");
   if (!thanks.hidden) renderThanks();
 });
 showStep(0);
+if (location.hash === "#existing") showExistingTab();
+window.addEventListener("hashchange", () => {
+  if (location.hash === "#existing") showExistingTab();
+  else showApplicantTab();
+});

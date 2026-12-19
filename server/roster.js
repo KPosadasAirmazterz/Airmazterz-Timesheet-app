@@ -1,5 +1,6 @@
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
 import { assertHourlyRate, createEmployee, deactivateEmployee, reactivateEmployee } from "./accounts.js";
+import { viewW9 } from "./existing-employee.js";
 import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
@@ -135,6 +136,13 @@ function workerQuery(db) {
   return db
     .prepare(
       `SELECT e.id, e.display_name AS name, e.username, e.active, e.company_id,
+              e.ssn_last4_ciphertext,
+              (
+                SELECT a.phone FROM applications a
+                WHERE a.hired_employee_id = e.id OR a.pending_employee_id = e.id
+                ORDER BY a.created_at DESC
+                LIMIT 1
+              ) AS phone,
               e.assigned_project_id,
               c.name AS company_name,
               p.name AS site_name,
@@ -154,7 +162,7 @@ function workerQuery(db) {
        LEFT JOIN projects p ON p.id = e.assigned_project_id
        LEFT JOIN companies sc ON sc.id = p.company_id
        LEFT JOIN new_hire_packets hp ON hp.employee_id = e.id
-       WHERE e.role = 'employee'
+       WHERE e.role = 'employee' AND e.pending_approval = 0
        ORDER BY e.display_name COLLATE NOCASE, e.username`,
     )
     .all(today);
@@ -181,6 +189,8 @@ function mapWorker(row, counts) {
     hourlyRate: row.hourly_rate ?? null,
     active: row.active === 1,
     jobCount: counts.get(row.id) || 0,
+    phone: row.phone || "",
+    hasLast4: Boolean(row.ssn_last4_ciphertext),
   };
 }
 
@@ -226,6 +236,7 @@ export function workerProfile(db, employeeId) {
     ...mapWorker(row, new Map([[row.id, jobs.length]])),
     jobs,
     notes: notesFor(db, row.id),
+    w9: viewW9(db, row.id),
     documents: listWorkerDocuments(db, row.id),
   };
 }

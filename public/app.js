@@ -621,6 +621,14 @@ async function onLogin(event) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (data.pending) {
+        const checking = !document.querySelector("#pending-panel").hidden;
+        showPending(checking ? "Still waiting. The office has not approved the login yet." : data.error);
+        loginSubmit.disabled = false;
+        loginSubmit.textContent = t("Log in");
+        return;
+      }
+      if (!document.querySelector("#pending-panel").hidden) hidePending();
       loginError.hidden = false;
       loginError.textContent = translateError(data.error || "Login failed.");
       loginSubmit.disabled = false;
@@ -633,11 +641,34 @@ async function onLogin(event) {
     loginPin.value = "";
     await loadWorkspace();
   } catch (error) {
-    loginError.hidden = false;
-    loginError.textContent = translateError(error.message || "Login failed.");
+    const text = error instanceof TypeError
+      ? t("We could not reach the office. Check your connection and try again.")
+      : translateError(error.message || "Login failed.");
+    const pending = document.querySelector("#pending-panel");
+    if (pending && !pending.hidden) {
+      const node = document.querySelector("#pending-error");
+      node.hidden = false;
+      node.textContent = text;
+    } else {
+      loginError.hidden = false;
+      loginError.textContent = text;
+    }
     loginSubmit.disabled = false;
     loginSubmit.textContent = t("Log in");
   }
+}
+
+function showPending(message) {
+  document.querySelector("#login-form").hidden = true;
+  document.querySelector("#pending-panel").hidden = false;
+  const status = document.querySelector("#pending-status");
+  status.textContent = message ? translateError(message) : t("The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.");
+  document.querySelector("#pending-error").hidden = true;
+}
+
+function hidePending() {
+  document.querySelector("#pending-panel").hidden = true;
+  document.querySelector("#login-form").hidden = false;
 }
 
 async function onPasskeyLogin() {
@@ -1074,6 +1105,11 @@ async function onAdminEntryPasskey() {
 }
 
 loginForm.addEventListener("submit", onLogin);
+document.querySelector("#pending-check")?.addEventListener("click", () => loginForm.requestSubmit());
+document.querySelector("#pending-back")?.addEventListener("click", () => {
+  hidePending();
+  loginError.hidden = true;
+});
 document.querySelector("#passkey-login").addEventListener("click", onPasskeyLogin);
 companyLoginForm.addEventListener("submit", onCompanyLogin);
 adminEntryForm.addEventListener("submit", onAdminEntryLogin);

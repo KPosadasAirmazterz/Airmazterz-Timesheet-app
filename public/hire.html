@@ -21,7 +21,9 @@
       </header>
 
       <p id="form-error" class="form-error" role="alert" hidden></p>
+      <button id="packet-retry" type="button" class="ghost" hidden data-i18n="Try again">Try again</button>
       <p id="link-error" class="form-error" role="alert" hidden></p>
+      <button id="link-retry" type="button" class="ghost" hidden data-i18n="Try again">Try again</button>
 
       <form id="hire-form" class="stack" novalidate autocomplete="off" hidden>
         <section id="step-intro" class="card" data-step="intro">
@@ -41,6 +43,28 @@
           <p class="hint" data-i18n="Texas does not have a state income-tax withholding form. This screen is federal Form W-4 only.">Texas does not have a state income-tax withholding form. This screen is federal Form W-4 only.</p>
           <p class="hint" data-copy="w4.nameHelp"></p>
           <p class="hint" data-copy="w4.addressHelp"></p>
+          <div id="contact-fields" hidden>
+            <h3 data-i18n="Mailing address">Mailing address</h3>
+            <label for="contact-address1" data-i18n="Street address">Street address</label>
+            <input id="contact-address1" name="address1" type="text" maxlength="80" autocomplete="address-line1">
+            <label for="contact-address2" data-i18n="Apartment">Apartment</label>
+            <input id="contact-address2" name="address2" type="text" maxlength="40" autocomplete="address-line2" data-i18n-placeholder="Optional" placeholder="Optional">
+            <label for="contact-city" data-i18n="City">City</label>
+            <input id="contact-city" name="city" type="text" maxlength="60" autocomplete="address-level2">
+            <label for="contact-state" data-i18n="State">State</label>
+            <select id="contact-state" name="state" data-states>
+              <option value="" data-i18n="Select a state">Select a state</option>
+            </select>
+            <label for="contact-zip" data-i18n="ZIP code">ZIP code</label>
+            <input id="contact-zip" name="zip" type="text" inputmode="numeric" maxlength="10" autocomplete="postal-code">
+            <h3 data-i18n="Emergency contact">Emergency contact</h3>
+            <label for="contact-emergency-name" data-i18n="Name">Name</label>
+            <input id="contact-emergency-name" type="text" maxlength="80" autocomplete="name">
+            <label for="contact-emergency-relationship" data-i18n="Relationship">Relationship</label>
+            <input id="contact-emergency-relationship" type="text" maxlength="40" autocomplete="off">
+            <label for="contact-emergency-phone" data-i18n="Phone">Phone</label>
+            <input id="contact-emergency-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
+          </div>
           <p id="w4-address" class="hint"></p>
           <label for="first-name" data-i18n="First name (Given Name)">First name (Given Name)</label>
           <input id="first-name" name="firstName" type="text" maxlength="40" autocomplete="given-name">
@@ -251,6 +275,71 @@
           </div>
         </section>
       </form>
+
+      <section id="w9-panel" class="card" hidden>
+        <h2 data-i18n="1099 / W-9">1099 / W-9</h2>
+        <p class="hint" data-i18n="This is the tax form for contract work. Your name and address are filled in from the packet. The tax number is not saved on this phone.">This is the tax form for contract work. Your name and address are filled in from the packet. The tax number is not saved on this phone.</p>
+        <form id="w9-form" class="stack" novalidate autocomplete="off">
+          <label for="w9-legal" data-i18n="Legal name">Legal name</label>
+          <input id="w9-legal" type="text" maxlength="80" autocomplete="name">
+          <p id="w9-legal-error" class="field-error" role="alert" hidden></p>
+          <label for="w9-business" data-i18n="Business name or DBA (optional)">Business name or DBA (optional)</label>
+          <input id="w9-business" type="text" maxlength="80" autocomplete="organization">
+          <label for="w9-class" data-i18n="Tax classification">Tax classification</label>
+          <select id="w9-class">
+            <option value="individual" data-i18n="Individual / sole proprietor">Individual / sole proprietor</option>
+            <option value="llc" data-i18n="LLC">LLC</option>
+            <option value="c_corp" data-i18n="C Corporation">C Corporation</option>
+            <option value="s_corp" data-i18n="S Corporation">S Corporation</option>
+            <option value="partnership" data-i18n="Partnership">Partnership</option>
+          </select>
+          <label for="w9-address1" data-i18n="Street address">Street address</label>
+          <input id="w9-address1" type="text" maxlength="80" autocomplete="address-line1">
+          <p id="w9-address-error" class="field-error" role="alert" hidden></p>
+          <label for="w9-address2" data-i18n="Apartment">Apartment</label>
+          <input id="w9-address2" type="text" maxlength="40" autocomplete="address-line2" data-i18n-placeholder="Optional" placeholder="Optional">
+          <label for="w9-city" data-i18n="City">City</label>
+          <input id="w9-city" type="text" maxlength="60" autocomplete="address-level2">
+          <p id="w9-city-error" class="field-error" role="alert" hidden></p>
+          <label for="w9-state" data-i18n="State">State</label>
+          <select id="w9-state" data-states>
+            <option value="" data-i18n="Select a state">Select a state</option>
+          </select>
+          <p id="w9-state-error" class="field-error" role="alert" hidden></p>
+          <label for="w9-zip" data-i18n="ZIP code">ZIP code</label>
+          <input id="w9-zip" type="text" inputmode="numeric" maxlength="10" autocomplete="postal-code">
+          <p id="w9-zip-error" class="field-error" role="alert" hidden></p>
+          <label for="w9-tin" data-i18n="SSN or EIN">SSN or EIN</label>
+          <input id="w9-tin" type="text" inputmode="numeric" maxlength="11" autocomplete="off" spellcheck="false">
+          <p id="w9-tin-error" class="field-error" role="alert" hidden></p>
+          <label class="check-row">
+            <input id="w9-certified" type="checkbox">
+            <span data-i18n="Under penalties of perjury, I certify that this taxpayer number is correct and that I am a U.S. person.">Under penalties of perjury, I certify that this taxpayer number is correct and that I am a U.S. person.</span>
+          </label>
+          <p id="w9-certified-error" class="field-error" role="alert" hidden></p>
+          <p class="hint" data-i18n="Draw your signature with a finger, a stylus, or a mouse.">Draw your signature with a finger, a stylus, or a mouse.</p>
+          <canvas id="w9-signature-pad" class="signature-pad" data-i18n-aria="W-9 signature" aria-label="W-9 signature"></canvas>
+          <button id="w9-signature-clear" type="button" class="ghost" data-i18n="Clear">Clear</button>
+          <p id="w9-sign-error" class="field-error" role="alert" hidden></p>
+          <p class="hint"><span data-i18n="Date">Date</span>: <span id="w9-date"></span></p>
+          <p id="w9-error" class="form-error" role="alert" hidden></p>
+          <button id="w9-retry" type="button" class="ghost" hidden data-i18n="Try again">Try again</button>
+          <button id="w9-submit" type="submit" class="primary-dark" data-i18n="Save 1099 / W-9">Save 1099 / W-9</button>
+          <button id="w9-later" type="button" class="ghost" data-i18n="Finish this later">Finish this later</button>
+        </form>
+      </section>
+
+      <section id="waiting-panel" class="card" hidden>
+        <h2 data-i18n="Waiting for office approval">Waiting for office approval</h2>
+        <p data-i18n="The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.">The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.</p>
+        <p id="waiting-status" class="hint" role="status"></p>
+        <p id="waiting-error" class="form-error" role="alert" hidden></p>
+        <button id="waiting-w9" type="button" class="primary-dark full" hidden data-i18n="Finish 1099 / W-9">Finish 1099 / W-9</button>
+        <div class="button-row">
+          <button id="waiting-check" type="button" class="primary-dark" data-i18n="Check status">Check status</button>
+          <a class="button-link" href="/" data-i18n="Back to sign-in">Back to sign-in</a>
+        </div>
+      </section>
 
       <section id="step-thanks" class="card" hidden>
         <h2 data-i18n="New-hire packet received">New-hire packet received</h2>

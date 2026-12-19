@@ -571,6 +571,54 @@ function migrate(db) {
 
     CREATE INDEX IF NOT EXISTS pin_notices_created ON pin_notices (created_at);
   `);
+  ensureColumn(db, "employees", "pending_approval", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "employees", "ssn_last4_ciphertext", "TEXT");
+  ensureColumn(db, "employees", "first_name", "TEXT");
+  ensureColumn(db, "employees", "last_name", "TEXT");
+  ensureColumn(db, "employees", "draft_id", "TEXT");
+  ensureColumn(db, "employees", "status_token_hash", "TEXT");
+  ensureColumn(db, "applications", "source", "TEXT NOT NULL DEFAULT 'applicant'");
+  ensureColumn(db, "applications", "pending_employee_id", "TEXT");
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS employees_draft_id
+      ON employees (draft_id)
+      WHERE draft_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS signup_notices (
+      id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'handled')),
+      employee_id TEXT NOT NULL,
+      application_id TEXT NOT NULL,
+      subject_name TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      username TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      handled_at TEXT,
+      handled_by TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS signup_notices_created ON signup_notices (created_at);
+
+    CREATE TABLE IF NOT EXISTS contractor_w9 (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL UNIQUE REFERENCES employees(id),
+      application_id TEXT NOT NULL REFERENCES applications(id),
+      legal_name TEXT NOT NULL,
+      business_name TEXT NOT NULL DEFAULT '',
+      tax_class TEXT NOT NULL CHECK (tax_class IN ('individual', 'llc', 'c_corp', 's_corp', 'partnership')),
+      address1 TEXT NOT NULL,
+      address2 TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      postal_zip TEXT NOT NULL,
+      tin_ciphertext TEXT NOT NULL,
+      signature_png_ciphertext TEXT NOT NULL,
+      certified INTEGER NOT NULL CHECK (certified = 1),
+      signed_at TEXT NOT NULL,
+      signed_date TEXT NOT NULL
+    );
+  `);
+  ensureColumn(db, "signup_notices", "stage", "TEXT NOT NULL DEFAULT 'packet'");
 }
 
 function relaxPacketPayMethod(db) {

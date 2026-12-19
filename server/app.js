@@ -62,7 +62,7 @@ import {
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { getCompanyProposalFile } from "./companies.js";
 import { contentDisposition } from "./proposal.js";
-import { handleMailboxItem, listMailbox, openMailboxItem } from "./mailbox.js";
+import { handleMailboxItem, listMailbox, openMailboxItem, pendingApprovals } from "./mailbox.js";
 import {
   changePortalPin,
   changeWorkerPin,
@@ -73,6 +73,14 @@ import {
 } from "./pin-access.js";
 import { clock, submitTimesheet, weekPayload, workerAssignment } from "./timesheet.js";
 import { getApplicant, listApplicants, receiveApplication } from "./applicants.js";
+import {
+  existingEmployeeStatus,
+  readW9ForToken,
+  registerExistingEmployee,
+  revealEmployeeLast4,
+  revealW9Tin,
+  saveW9,
+} from "./existing-employee.js";
 import {
   approveApplicant,
   attachPacket,
@@ -743,6 +751,22 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post("/api/admin/employees/:id/w9-tin/reveal", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(revealW9Tin(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/ssn-last4/reveal", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(revealEmployeeLast4(db, req.employee, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/api/admin/employees/:id/pin/reveal", requireAdminButton, (req, res, next) => {
     try {
       res.json(revealWorkerPin(db, req.employee, req.params.id));
@@ -809,6 +833,14 @@ export function createApp(db, options = {}) {
         already: revoked.already,
         status: "revoked",
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/pending-approvals", requireAdmin, (req, res, next) => {
+    try {
+      res.json(pendingApprovals(db));
     } catch (error) {
       next(error);
     }
@@ -928,6 +960,40 @@ export function createApp(db, options = {}) {
       res.json(await flagTimesheet(db, req.company, req.params.id, req.body || {}, undefined, req));
     }),
   );
+
+  app.post(
+    "/api/existing-employee",
+    asyncRoute(async (req, res) => {
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await registerExistingEmployee(db, req, req.body, origin);
+      if (result.retryAfter) res.setHeader("Retry-After", String(result.retryAfter));
+      res.status(result.status).json(result.body);
+    }),
+  );
+
+  app.get("/api/existing-employee/status", (req, res, next) => {
+    try {
+      res.json(existingEmployeeStatus(db, req.query.token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/existing-employee/w9", (req, res, next) => {
+    try {
+      res.json(readW9ForToken(db, req.query.token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/existing-employee/w9", (req, res, next) => {
+    try {
+      res.status(201).json(saveW9(db, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.post("/api/apply", (req, res, next) => {
     try {
