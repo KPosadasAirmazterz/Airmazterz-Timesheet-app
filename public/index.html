@@ -14,29 +14,77 @@
         <p class="brand">Airmazterz LLC</p>
         <h1 data-i18n="Weekly Timesheet">Weekly Timesheet</h1>
         <p class="tagline" data-i18n="Anything is possible when you have the right talent.">Anything is possible when you have the right talent.</p>
-        <form id="login-form">
-          <label for="login-username" data-i18n="Username">Username</label>
-          <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
-          <label for="login-pin" data-i18n="PIN">PIN</label>
-          <input id="login-pin" name="pin" type="password" autocomplete="current-password" inputmode="numeric" required>
-          <p id="login-error" class="form-error" hidden></p>
-          <button id="login-submit" type="submit" data-i18n="Log in">Log in</button>
-          <p id="passkey-or" class="login-or" hidden data-i18n="or">or</p>
-          <button id="passkey-login" class="primary-dark passkey-button" type="button" hidden data-i18n="Sign in with fingerprint or face">Sign in with fingerprint or face</button>
-        </form>
-        <p class="apply-link"><a href="/apply" data-i18n="New to Airmazterz? Apply here">New to Airmazterz? Apply here</a></p>
-        <p class="apply-link"><a href="/apply#existing" data-i18n="Existing employee? Set up your login">Existing employee? Set up your login</a></p>
-        <section id="pending-panel" hidden>
-          <h2 data-i18n="Waiting for office approval">Waiting for office approval</h2>
-          <p data-i18n="The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.">The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.</p>
-          <p id="pending-status" class="hint" role="status"></p>
-          <p id="pending-error" class="form-error" role="alert" hidden></p>
-          <div class="button-row">
-            <button id="pending-check" type="button" class="primary-dark" data-i18n="Check status">Check status</button>
-            <button id="pending-back" type="button" class="ghost" data-i18n="Back to sign-in">Back to sign-in</button>
-          </div>
+        <div id="entry-tabs" class="entry-tabs" role="tablist" aria-label="Sign in" data-i18n-aria="Sign in">
+          <button id="tab-existing" type="button" role="tab" aria-controls="panel-existing" aria-selected="true" data-entry-tab="existing" data-i18n="Existing Employee">Existing Employee</button>
+          <button id="tab-new" type="button" role="tab" aria-controls="panel-new" aria-selected="false" data-entry-tab="new" data-i18n="New Employee">New Employee</button>
+          <button id="tab-company" type="button" role="tab" aria-controls="panel-company" aria-selected="false" data-entry-tab="company" data-i18n="Partner">Partner</button>
+          <button id="tab-admin" type="button" role="tab" aria-controls="panel-admin" aria-selected="false" data-entry-tab="admin" data-i18n="Administration">Administration</button>
+        </div>
+
+        <section id="panel-existing" role="tabpanel" aria-labelledby="tab-existing">
+          <form id="login-form">
+            <label for="login-username" data-i18n="Username">Username</label>
+            <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            <label for="login-pin" data-i18n="PIN">PIN</label>
+            <input id="login-pin" name="pin" type="password" autocomplete="current-password" inputmode="numeric" required>
+            <p id="login-error" class="form-error" role="alert" hidden></p>
+            <button id="login-submit" type="submit" data-i18n="Log in">Log in</button>
+            <p id="passkey-or" class="login-or" hidden data-i18n="or">or</p>
+            <button id="passkey-login" class="primary-dark passkey-button" type="button" hidden data-i18n="Sign in with fingerprint or face">Sign in with fingerprint or face</button>
+          </form>
+          <p class="apply-link"><a href="/apply#existing" data-i18n="Existing employee? Set up your login">Existing employee? Set up your login</a></p>
+          <section id="pending-panel" hidden>
+            <h2 data-i18n="Waiting for office approval">Waiting for office approval</h2>
+            <p data-i18n="The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.">The office checks the last 4 of your Social Security number and then turns on this login. Until then you cannot clock in.</p>
+            <p id="pending-status" class="hint" role="status"></p>
+            <p id="pending-error" class="form-error" role="alert" hidden></p>
+            <div class="button-row">
+              <button id="pending-check" type="button" class="primary-dark" data-i18n="Check status">Check status</button>
+              <button id="pending-back" type="button" class="ghost" data-i18n="Back to sign-in">Back to sign-in</button>
+            </div>
+          </section>
+          <p class="fine-print" data-i18n="Your PIN is stored only as a hash. Location is saved with clock in and clock out.">Your PIN is stored only as a hash. Location is saved with clock in and clock out.</p>
         </section>
-        <p class="fine-print" data-i18n="Your PIN is stored only as a hash. Location is saved with clock in and clock out.">Your PIN is stored only as a hash. Location is saved with clock in and clock out.</p>
+
+        <section id="panel-new" role="tabpanel" aria-labelledby="tab-new" hidden>
+          <div class="apply-copy">
+            <p data-i18n="Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.">Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.</p>
+            <p data-i18n="If you want the office to consider you for that kind of work, start here. This form is the employment application, references, and an emergency contact.">If you want the office to consider you for that kind of work, start here. This form is the employment application, references, and an emergency contact.</p>
+            <p data-i18n="Tax forms, direct deposit, and a signature come later, from a link the office sends after a job offer. This form does not ask for a Social Security number or a bank account.">Tax forms, direct deposit, and a signature come later, from a link the office sends after a job offer. This form does not ask for a Social Security number or a bank account.</p>
+            <p data-i18n="Sending this form does not create a timesheet login. It is not a job offer, and it does not set your pay or your hours.">Sending this form does not create a timesheet login. It is not a job offer, and it does not set your pay or your hours.</p>
+          </div>
+          <a id="start-application" class="button-link primary-dark" href="/apply" data-i18n="Start application">Start application</a>
+        </section>
+
+        <section id="panel-company" role="tabpanel" aria-labelledby="tab-company" hidden>
+          <p class="tagline" data-i18n="Company foremen sign in here.">Company foremen sign in here.</p>
+          <form id="company-login-form">
+            <label for="company-login-username" data-i18n="Username">Username</label>
+            <input id="company-login-username" name="companyUsername" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            <label for="company-login-name" data-i18n="Your name">Your name</label>
+            <input id="company-login-name" name="companyName" type="text" autocomplete="off" maxlength="80">
+            <p class="fine-print" data-i18n="Leave your name blank to use the company PIN. A foreman enters his name and his own PIN.">Leave your name blank to use the company PIN. A foreman enters his name and his own PIN.</p>
+            <label for="company-login-pin" data-i18n="PIN">PIN</label>
+            <input id="company-login-pin" name="companyPin" type="password" autocomplete="current-password" inputmode="numeric" required>
+            <p id="company-login-error" class="form-error" role="alert" hidden></p>
+            <button id="company-login-submit" class="login-submit" type="submit" data-i18n="Log in">Log in</button>
+          </form>
+        </section>
+
+        <section id="panel-admin" role="tabpanel" aria-labelledby="tab-admin" hidden>
+          <p class="tagline" data-i18n="Sign in with your name and password, or with fingerprint or face.">Sign in with your name and password, or with fingerprint or face.</p>
+          <form id="admin-entry-form">
+            <label for="admin-entry-username" data-i18n="Username">Username</label>
+            <input id="admin-entry-username" name="adminUsername" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            <label for="admin-entry-password" data-i18n="Password">Password</label>
+            <input id="admin-entry-password" name="adminPassword" type="password" autocomplete="current-password" required>
+            <p id="admin-entry-error" class="form-error" role="alert" hidden></p>
+            <button id="admin-entry-submit" class="login-submit" type="submit" data-i18n="Log in">Log in</button>
+            <p id="admin-entry-passkey-or" class="login-or" hidden data-i18n="or">or</p>
+            <button id="admin-entry-passkey" class="primary-dark passkey-button" type="button" hidden data-i18n="Sign in with fingerprint or face">Sign in with fingerprint or face</button>
+          </form>
+          <p class="fine-print" data-i18n="Name and password still work if fingerprint or face is not set up.">Name and password still work if fingerprint or face is not set up.</p>
+        </section>
       </main>
     </div>
 

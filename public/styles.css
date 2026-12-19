@@ -111,6 +111,7 @@ h3 {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow-x: clip;
   padding:
     calc(24px + env(safe-area-inset-top))
     calc(20px + env(safe-area-inset-right))
@@ -169,12 +170,60 @@ button:disabled {
 }
 
 #login-submit,
+.login-submit,
 .primary-red {
   background: var(--red);
   color: #fff;
 }
 
-#login-submit { width: 100%; margin-top: 18px; }
+#login-submit,
+.login-submit { width: 100%; margin-top: 18px; }
+
+.entry-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 16px;
+}
+
+.entry-tabs button {
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 6px;
+  background: #fff;
+  border: 1px solid #d9d1c7;
+  font-size: 15px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.entry-tabs button[aria-selected="true"] {
+  background: #161616;
+  color: #fff;
+  border-color: #161616;
+}
+
+#panel-new .button-link.primary-dark {
+  background: #161616;
+  color: #fff;
+  border-color: #161616;
+}
+
+#panel-company .tagline,
+#panel-admin .tagline {
+  margin-top: 0;
+}
+
+@media (min-width: 720px) {
+  .login-card:has(.entry-tabs) {
+    width: min(100%, 36rem);
+  }
+
+  .entry-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 
 .login-or {
   margin: 16px 0 0;
@@ -190,7 +239,8 @@ button:disabled {
 }
 
 .primary-red:not(:disabled):hover,
-#login-submit:not(:disabled):hover { background: var(--red-dark); }
+#login-submit:not(:disabled):hover,
+.login-submit:not(:disabled):hover { background: var(--red-dark); }
 
 .primary-dark {
   background: #161616;

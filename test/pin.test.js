@@ -306,6 +306,64 @@ test("deactivating erases the encrypted PIN and reactivating issues a new one", 
   }
 });
 
+test("saving a company PIN with Login off returns 400 and does not drop the PIN", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const admin = await createEmployee(db, {
+      username: "office.admin",
+      name: "ZZ Office",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const company = createCompany(db, { name: "ZZ Pin Co", ownerId: admin.id }, "test");
+    const adminLogin = await login(base, "office.admin", "correct-horse");
+    const blocked = await request(base, `/api/admin/companies/${company.id}/portal`, {
+      method: "POST",
+      token: adminLogin.data.token,
+      body: { username: "zz.portal", pin: "246813", active: false },
+    });
+    assert.equal(blocked.response.status, 400);
+    assert.equal(blocked.data.error, "Login is off; turn Login on to save this PIN.");
+    const row = db.prepare("SELECT portal_active, portal_pin_hash, portal_pin_ciphertext FROM companies WHERE id = ?").get(company.id);
+    assert.equal(row.portal_active, 0);
+    assert.equal(row.portal_pin_hash, null);
+    assert.equal(row.portal_pin_ciphertext, null);
+
+    const saved = await request(base, `/api/admin/companies/${company.id}/portal`, {
+      method: "POST",
+      token: adminLogin.data.token,
+      body: { username: "zz.portal", pin: "246813", active: true },
+    });
+    assert.equal(saved.response.status, 200);
+    assert.equal(saved.data.active, true);
+    assert.equal(decryptString(db.prepare("SELECT portal_pin_ciphertext FROM companies WHERE id = ?").get(company.id).portal_pin_ciphertext), "246813");
+    const portal = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.portal", pin: "246813" },
+    });
+    assert.equal(portal.response.status, 200);
+
+    const stillOn = await request(base, `/api/admin/companies/${company.id}/portal`, {
+      method: "POST",
+      token: adminLogin.data.token,
+      body: { username: "zz.portal", pin: "135792", active: false },
+    });
+    assert.equal(stillOn.response.status, 400);
+    assert.equal(stillOn.data.error, "Login is off; turn Login on to save this PIN.");
+    assert.equal(
+      (await request(base, "/api/portal/login", { method: "POST", body: { username: "zz.portal", pin: "246813" } })).response.status,
+      200,
+    );
+    assert.equal(
+      (await request(base, "/api/portal/login", { method: "POST", body: { username: "zz.portal", pin: "135792" } })).response.status,
+      401,
+    );
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a person can change their own PIN, and a hash-only PIN still signs in", async () => {
   const harness = await start();
   const { db, base } = harness;

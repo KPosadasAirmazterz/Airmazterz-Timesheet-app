@@ -5,7 +5,9 @@ import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, sho
 import { snapToSunday, isValidISODate } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.session";
+const PORTAL_TOKEN_KEY = "airmazterz.portal";
 const OLD_CLOCK_KEY = "airmazterz-timesheet-clock";
+const ENTRY_TABS = ["existing", "new", "company", "admin"];
 
 const loginView = document.querySelector("#login-view");
 const appView = document.querySelector("#app-view");
@@ -118,6 +120,17 @@ function clearLocalPunchData() {
   sessionStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(OLD_CLOCK_KEY);
+}
+
+function showEntryTab(name) {
+  const selected = ENTRY_TABS.includes(name) ? name : "existing";
+  for (const tab of ENTRY_TABS) {
+    const button = document.querySelector(`#tab-${tab}`);
+    const panel = document.querySelector(`#panel-${tab}`);
+    const on = tab === selected;
+    if (button) button.setAttribute("aria-selected", on ? "true" : "false");
+    if (panel) panel.hidden = !on;
+  }
 }
 
 function showLogin(message) {
@@ -968,6 +981,129 @@ documentList.addEventListener("click", (event) => {
     });
 });
 
+const companyLoginForm = document.querySelector("#company-login-form");
+const companyLoginError = document.querySelector("#company-login-error");
+const companyLoginSubmit = document.querySelector("#company-login-submit");
+const adminEntryForm = document.querySelector("#admin-entry-form");
+const adminEntryError = document.querySelector("#admin-entry-error");
+const adminEntrySubmit = document.querySelector("#admin-entry-submit");
+
+document.querySelector("#entry-tabs")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-entry-tab]");
+  if (!button) return;
+  showEntryTab(button.dataset.entryTab);
+});
+
+async function onCompanyLogin(event) {
+  event.preventDefault();
+  companyLoginError.hidden = true;
+  companyLoginSubmit.disabled = true;
+  companyLoginSubmit.textContent = t("Logging in…");
+  try {
+    const username = document.querySelector("#company-login-username").value.trim();
+    const foreman = document.querySelector("#company-login-name").value.trim();
+    const pin = document.querySelector("#company-login-pin").value;
+    const response = await fetch("/api/portal/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(foreman ? { username, foreman, pin } : { username, pin }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      companyLoginError.hidden = false;
+      companyLoginError.textContent = translateError(data.error || "Login failed.");
+      companyLoginSubmit.disabled = false;
+      companyLoginSubmit.textContent = t("Log in");
+      return;
+    }
+    sessionStorage.setItem(PORTAL_TOKEN_KEY, data.token);
+    document.querySelector("#company-login-pin").value = "";
+    location.replace("/portal");
+  } catch (error) {
+    companyLoginError.hidden = false;
+    companyLoginError.textContent = translateError(error.message || "Login failed.");
+    companyLoginSubmit.disabled = false;
+    companyLoginSubmit.textContent = t("Log in");
+  }
+}
+
+async function acceptAdminEntry(data) {
+  if (!data?.token || data.employee?.role !== "admin") {
+    adminEntryError.hidden = false;
+    adminEntryError.textContent = t("This login is for administrators.");
+    adminEntrySubmit.disabled = false;
+    adminEntrySubmit.textContent = t("Log in");
+    const passkeyButton = document.querySelector("#admin-entry-passkey");
+    if (passkeyButton) {
+      passkeyButton.disabled = false;
+      passkeyButton.textContent = t("Sign in with fingerprint or face");
+    }
+    if (data?.token) {
+      try {
+        await fetch("/api/logout", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${data.token}` },
+        });
+      } catch {
+        // The unused session can expire on its own.
+      }
+    }
+    return;
+  }
+  sessionStorage.setItem(TOKEN_KEY, data.token);
+  const password = document.querySelector("#admin-entry-password");
+  if (password) password.value = "";
+  location.replace("/admin");
+}
+
+async function onAdminEntryLogin(event) {
+  event.preventDefault();
+  adminEntryError.hidden = true;
+  adminEntrySubmit.disabled = true;
+  adminEntrySubmit.textContent = t("Logging in…");
+  try {
+    const response = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.querySelector("#admin-entry-username").value.trim(),
+        pin: document.querySelector("#admin-entry-password").value,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      adminEntryError.hidden = false;
+      adminEntryError.textContent = translateError(data.error || "Login failed.");
+      adminEntrySubmit.disabled = false;
+      adminEntrySubmit.textContent = t("Log in");
+      return;
+    }
+    await acceptAdminEntry(data);
+  } catch (error) {
+    adminEntryError.hidden = false;
+    adminEntryError.textContent = translateError(error.message || "Login failed.");
+    adminEntrySubmit.disabled = false;
+    adminEntrySubmit.textContent = t("Log in");
+  }
+}
+
+async function onAdminEntryPasskey() {
+  const button = document.querySelector("#admin-entry-passkey");
+  adminEntryError.hidden = true;
+  button.disabled = true;
+  button.textContent = t("Checking fingerprint…");
+  try {
+    await acceptAdminEntry(await signInWithPasskey());
+  } catch (error) {
+    adminEntryError.hidden = false;
+    adminEntryError.textContent = translateError(
+      error.message || "Fingerprint or face login failed. Use your name and PIN or password.",
+    );
+    button.disabled = false;
+    button.textContent = t("Sign in with fingerprint or face");
+  }
+}
+
 loginForm.addEventListener("submit", onLogin);
 document.querySelector("#pending-check")?.addEventListener("click", () => loginForm.requestSubmit());
 document.querySelector("#pending-back")?.addEventListener("click", () => {
@@ -975,6 +1111,10 @@ document.querySelector("#pending-back")?.addEventListener("click", () => {
   loginError.hidden = true;
 });
 document.querySelector("#passkey-login").addEventListener("click", onPasskeyLogin);
+companyLoginForm.addEventListener("submit", onCompanyLogin);
+adminEntryForm.addEventListener("submit", onAdminEntryLogin);
+document.querySelector("#admin-entry-passkey").addEventListener("click", onAdminEntryPasskey);
+showPasskeyLogin(document.querySelector("#admin-entry-passkey"));
 for (const card of document.querySelectorAll("[data-passkey-card]")) {
   card.querySelector(".passkey-enroll").addEventListener("click", () => onEnroll(card));
 }
@@ -1028,9 +1168,19 @@ if (state.token) {
 onLanguageChange(() => {
   if (!loginView.hidden) {
     loginSubmit.textContent = loginSubmit.disabled ? t("Logging in…") : t("Log in");
+    if (companyLoginSubmit) {
+      companyLoginSubmit.textContent = companyLoginSubmit.disabled ? t("Logging in…") : t("Log in");
+    }
+    if (adminEntrySubmit) {
+      adminEntrySubmit.textContent = adminEntrySubmit.disabled ? t("Logging in…") : t("Log in");
+    }
     const passkeyButton = document.querySelector("#passkey-login");
     if (!passkeyButton.hidden && !passkeyButton.disabled) {
       passkeyButton.textContent = t("Sign in with fingerprint or face");
+    }
+    const adminPasskeyButton = document.querySelector("#admin-entry-passkey");
+    if (adminPasskeyButton && !adminPasskeyButton.hidden && !adminPasskeyButton.disabled) {
+      adminPasskeyButton.textContent = t("Sign in with fingerprint or face");
     }
   }
   if (state.me) {

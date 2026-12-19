@@ -54,6 +54,22 @@ const spanish = {
   "Dashboard": "Panel",
   "Applicants": "Solicitudes",
   "New to Airmazterz? Apply here": "¿Nuevo en Airmazterz? Solicita aquí",
+  "Sign in": "Entrar",
+  "Existing Employee": "Empleado actual",
+  "New Employee": "Empleado nuevo",
+  "Partner": "Socio",
+  "Administration": "Administración",
+  "Start application": "Empezar solicitud",
+  "Airmazterz places skilled trade workers with contractors in the Dallas–Fort Worth area.":
+    "Airmazterz coloca trabajadores de oficio con contratistas en el área de Dallas–Fort Worth.",
+  "If you want the office to consider you for that kind of work, start here. This form is the employment application, references, and an emergency contact.":
+    "Si quieres que la oficina te considere para ese trabajo, empieza aquí. Este formulario es la solicitud de empleo, las referencias y un contacto de emergencia.",
+  "Tax forms, direct deposit, and a signature come later, from a link the office sends after a job offer. This form does not ask for a Social Security number or a bank account.":
+    "Los formularios de impuestos, el depósito directo y la firma vienen después, en un enlace que la oficina envía tras una oferta de trabajo. Este formulario no pide el número de seguro social ni una cuenta de banco.",
+  "Sending this form does not create a timesheet login. It is not a job offer, and it does not set your pay or your hours.":
+    "Enviar este formulario no crea un acceso a la hoja de horas. No es una oferta de trabajo y no fija tu pago ni tus horas.",
+  "Login is off; turn Login on to save this PIN.": "El acceso está apagado; enciende Acceso para guardar este PIN.",
+  "This login is for administrators.": "Este acceso es para administradores.",
   "Existing employee? Set up your login": "¿Ya trabajas aquí? Crea tu acceso",
   "Your account is waiting for office approval.": "Tu cuenta está esperando la aprobación de la oficina.",
   "Waiting for office approval": "Esperando la aprobación de la oficina",

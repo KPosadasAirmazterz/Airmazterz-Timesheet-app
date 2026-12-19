@@ -236,7 +236,7 @@ test("submit is public, the list is admin-only, and no login is created", async 
   const { db, base } = harness;
   try {
     const home = await request(base, "/");
-    assert.match(home.text, /New to Airmazterz\? Apply here/);
+    assert.match(home.text, /New Employee/);
     assert.match(home.text, /href="\/apply"/);
 
     const applyPage = await request(base, "/apply");

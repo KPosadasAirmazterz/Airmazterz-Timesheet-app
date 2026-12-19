@@ -138,6 +138,7 @@ export async function setCompanyPortal(db, companyId, { username, pin, active },
     nextUsername = null;
   }
   if (active && !nextUsername) throw fail(400, "Username is required.");
+  if (!active && pinProvided) throw fail(400, "Login is off; turn Login on to save this PIN.");
   if (pinProvided) assertPin(pin);
   if (nextUsername) {
     const clash = db

@@ -92,7 +92,7 @@ Do not reuse example PINs for a real crew.
 
 ## What the crew sees
 
-1. Log in with a username and PIN. The screen does not list names, and there is no Administrator choice. After that, **Turn on fingerprint or face login for this phone** saves this phone. Next time, **Sign in with fingerprint or face** works, and the name and PIN still work. `/admin` has the same choice for an admin password.
+1. Open `/` and stay on **Existing Employee**. Log in with a username and PIN. The screen does not list names. After that, **Turn on fingerprint or face login for this phone** saves this phone. Next time, **Sign in with fingerprint or face** works, and the name and PIN still work. The same page also has **New Employee**, **Partner**, and **Administration** tabs. Direct links to `/apply`, `/portal`, and `/admin` still work. `/admin` has the same fingerprint or face choice for an admin password.
 2. The week starts on the current week. The office assigns the project and the foreman.
 3. Clock in and clock out. Each one asks for GPS and saves the result with that punch.
 4. Review Monday–Sunday hours, regular time, overtime, and the total. Those numbers are calculated on the server from closed punches.
@@ -161,7 +161,7 @@ The tests use temporary databases and delete them afterward.
 
 ## Applications
 
-Someone who is not on the crew yet can open **New to Airmazterz? Apply here** on the sign-in page. `/apply` is one short form: welcome, the trade they want, a few experience questions, then name, phone, email, city and state, a start date, up to three recent employers, and up to three references. It does not ask for a Social Security number, date of birth, ID number, or bank information.
+Someone who is not on the crew yet can open the **New Employee** tab on `/`, or go straight to `/apply`. `/apply` is one short form: welcome, the trade they want, a few experience questions, then name, phone, email, city and state, a start date, up to three recent employers, and up to three references. It does not ask for a Social Security number, date of birth, ID number, or bank information.
 
 Submitting checks the answers, stores one row, and shows a thank-you message. The same address can submit 8 times in 15 minutes. A signed-in admin opens **Applicants** for a newest-first list and a read-only detail page. Crew accounts cannot open those APIs. Public submissions and admin views are not written to the activity log. That log records admin changes only.
 
