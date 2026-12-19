@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { commitNewEmployee, nextEmployeeUsername, prepareNewEmployee, setWorkerAssignment } from "./accounts.js";
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
-import { addSignupNotice, mailboxJobLabel } from "./mailbox.js";
+import { addSignupNotice, closeSignupNotices, mailboxJobLabel } from "./mailbox.js";
 import { randomPin } from "./pin-store.js";
 import {
   decryptString,
@@ -1023,6 +1023,7 @@ async function approvePendingEmployee(db, application, packet, pending, viewer, 
       .prepare("UPDATE applications SET hired_at = ?, hired_employee_id = ?, full_name = ? WHERE id = ? AND hired_at IS NULL")
       .run(hiredAt, pending.id, name, application.id);
     if (marked.changes !== 1) fail(409, "This applicant is already on the roster.");
+    closeSignupNotices(db, pending.id, viewer?.name || viewer?.username || "admin", now);
     if (freshProject) {
       setWorkerAssignment(
         db,

@@ -1566,19 +1566,24 @@ function renderSignupNotice(item) {
   const card = el("article", "card");
   card.dataset.mailboxId = item.id;
   card.append(el("h2", null, item.name));
-  card.append(el("p", null, t("Existing employee packet")));
-  const line = item.phone
-    ? t("{name} ({phone}) chose username {username} and is waiting for approval.", {
+  card.append(el("p", null, item.stage === "w9" ? t("1099 / W-9 finished") : t("Existing employee sign-up")));
+  const line = item.stage === "w9"
+    ? t("{name} chose username {username} and finished the 1099 / W-9.", {
         name: item.name,
-        phone: item.phone,
         username: item.username,
       })
-    : t("{name} chose username {username} and is waiting for approval.", {
-        name: item.name,
-        username: item.username,
-      });
+    : item.phone
+      ? t("{name} ({phone}) chose username {username} and is waiting for approval.", {
+          name: item.name,
+          phone: item.phone,
+          username: item.username,
+        })
+      : t("{name} chose username {username} and is waiting for approval.", {
+          name: item.name,
+          username: item.username,
+        });
   card.append(el("p", null, line));
-  const link = el("a", "text-button", t("Open the applicant"));
+  const link = el("a", "primary-dark", t("Review and approve"));
   link.href = `/admin/applicants?id=${encodeURIComponent(item.applicationId)}`;
   card.append(link);
   card.append(el("p", null, item.status === "handled" ? t("Status: handled") : t("Status: open")));
@@ -1662,6 +1667,34 @@ function renderMailbox(payload) {
 
 async function loadMailbox() {
   renderMailbox(await api("/api/admin/mailbox"));
+  await loadPendingApprovals();
+}
+
+function pendingBannerText(count) {
+  if (count === 1) return t("1 existing employee waiting for approval");
+  return t("{count} existing employees waiting for approval", { count });
+}
+
+function paintPendingApprovals(payload) {
+  const count = Number(payload?.count) || 0;
+  const banner = document.querySelector("#pending-banner");
+  const text = document.querySelector("#pending-banner-text");
+  const review = document.querySelector("#pending-review");
+  const applicantsBadge = document.querySelector("#applicants-count");
+  const mailboxBadge = document.querySelector("#mailbox-count");
+  banner.hidden = count < 1;
+  applicantsBadge.hidden = count < 1;
+  mailboxBadge.hidden = count < 1;
+  applicantsBadge.textContent = count ? String(count) : "";
+  mailboxBadge.textContent = count ? String(count) : "";
+  text.textContent = count ? pendingBannerText(count) : "";
+  const only = count === 1 ? payload.applicants?.[0]?.applicationId : "";
+  review.href = only ? `/admin/applicants?id=${encodeURIComponent(only)}` : "/admin/applicants";
+  state.pendingApprovals = payload;
+}
+
+async function loadPendingApprovals() {
+  paintPendingApprovals(await api("/api/admin/pending-approvals"));
 }
 
 function renderActivity(payload, directory) {
@@ -3136,6 +3169,7 @@ async function enterDashboard(me) {
       setStatus("");
       setError("");
       if (state.invoice) paintInvoice(state.invoice);
+      if (state.pendingApprovals) paintPendingApprovals(state.pendingApprovals);
       guard(async () => {
         await refreshDashPasskey();
         await showTab(state.tab);
@@ -3145,6 +3179,13 @@ async function enterDashboard(me) {
   const fromHash = workerFromHash();
   try {
     await refreshDashPasskey();
+    await loadPendingApprovals();
+    if (!state.pendingTimer) {
+      state.pendingTimer = setInterval(() => {
+        if (dash.hidden) return;
+        loadPendingApprovals().catch(() => {});
+      }, REFRESH_MS);
+    }
     if (fromHash) await openWorker(fromHash, "week");
     else await showTab(state.tab || "out");
   } catch (error) {

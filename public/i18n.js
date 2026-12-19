@@ -90,6 +90,13 @@ const spanish = {
   "{name} ({phone}) chose username {username} and is waiting for approval.":
     "{name} ({phone}) eligió el usuario {username} y espera aprobación.",
   "Open the applicant": "Abrir al solicitante",
+  "Review and approve": "Revisar y aprobar",
+  "Review now": "Revisar ahora",
+  "Existing employee sign-up": "Alta de empleado actual",
+  "1099 / W-9 finished": "1099 / W-9 terminado",
+  "{name} chose username {username} and finished the 1099 / W-9.": "{name} eligió el usuario {username} y terminó el 1099 / W-9.",
+  "1 existing employee waiting for approval": "1 empleado actual espera aprobación",
+  "{count} existing employees waiting for approval": "{count} empleados actuales esperan aprobación",
   "Showed a W-9 TIN": "Mostró un número de impuestos del W-9",
   "Showed last 4 of SSN": "Mostró los últimos 4 del seguro social",
   "Existing employee sign-up": "Alta de empleado actual",

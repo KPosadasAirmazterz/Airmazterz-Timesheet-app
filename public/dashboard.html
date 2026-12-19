@@ -38,7 +38,7 @@
           <p class="brand">Airmazterz LLC</p>
           <h1 data-i18n="Admin">Admin</h1>
           <p id="who" class="session-name" data-i18n="Signed in">Signed in</p>
-          <a class="text-button" href="/admin/applicants" data-i18n="Applicants">Applicants</a>
+          <a class="text-button" href="/admin/applicants" data-i18n="Applicants">Applicants</a><span id="applicants-count" class="count-badge" hidden></span>
         </div>
         <div class="dash-top-actions">
           <a class="ghost" href="/" data-i18n="Week review">Week review</a>
@@ -49,7 +49,7 @@
       <div class="dash-toolbar">
         <div class="dash-tabs" role="tablist" aria-label="Admin" data-i18n-aria="Admin">
           <button id="tab-out" type="button" role="tab" aria-controls="panel-out" aria-selected="true" data-i18n="Out now">Out now</button>
-          <button id="tab-mailbox" type="button" role="tab" aria-controls="panel-mailbox" aria-selected="false" data-i18n="Mailbox">Mailbox</button>
+          <button id="tab-mailbox" type="button" role="tab" aria-controls="panel-mailbox" aria-selected="false"><span data-i18n="Mailbox">Mailbox</span><span id="mailbox-count" class="count-badge" hidden></span></button>
           <button id="tab-invoice" type="button" role="tab" aria-controls="panel-invoice" aria-selected="false" data-i18n="Invoice">Invoice</button>
           <button id="tab-companies" type="button" role="tab" aria-controls="panel-companies" aria-selected="false" data-i18n="Companies">Companies</button>
           <button id="tab-roster" type="button" role="tab" aria-controls="panel-roster" aria-selected="false" data-i18n="Roster">Roster</button>
@@ -65,6 +65,11 @@
           <button id="scope-all" type="button" aria-pressed="false" data-i18n="All">All</button>
         </div>
       </div>
+
+      <section id="pending-banner" class="pending-banner" hidden>
+        <p id="pending-banner-text"></p>
+        <a id="pending-review" class="primary-dark" href="/admin/applicants" data-i18n="Review now">Review now</a>
+      </section>
 
       <p id="dash-error" class="form-error" role="alert" hidden></p>
       <p id="dash-status" class="hint" role="status"></p>

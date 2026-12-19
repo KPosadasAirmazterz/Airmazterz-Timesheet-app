@@ -5,6 +5,7 @@ import { normalizePhone } from "./applicants.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { lockoutResult, noteCredentialAttempt, rejectIfLocked } from "./auth.js";
 import { decryptString, encryptString } from "./field-crypto.js";
+import { addSignupNotice } from "./mailbox.js";
 import { HIRE_LINK_MS, MAX_SIGNATURE_BYTES } from "./new-hire.js";
 import { newPinError, sealPin } from "./pin-store.js";
 import { chicagoDate } from "./time.js";
@@ -206,6 +207,15 @@ async function createPending(db, body, origin, now) {
       expiresAt,
       signup.displayName.slice(0, 200),
     );
+    addSignupNotice(db, {
+      name: signup.displayName,
+      phone: signup.phone || "",
+      username: signup.username,
+      employeeId,
+      applicationId,
+      createdAt,
+      stage: "signup",
+    });
     recordAdminAudit(db, {
       actor: signup.displayName,
       action: "employee.signup",
@@ -443,6 +453,16 @@ export function saveW9(db, body, now = new Date()) {
     signedAt,
     signedDate,
   );
+  const application = db.prepare("SELECT phone FROM applications WHERE id = ?").get(packet.application_id);
+  addSignupNotice(db, {
+    name: legalName,
+    phone: application?.phone || "",
+    username: db.prepare("SELECT username FROM employees WHERE id = ?").get(employee.id)?.username || "",
+    employeeId: employee.id,
+    applicationId: packet.application_id,
+    createdAt: signedAt,
+    stage: "w9",
+  });
   return { ok: true, signedDate };
 }
 

@@ -114,12 +114,13 @@ export function addMailboxItem(
   return id;
 }
 
-export function addSignupNotice(db, { name, phone, username, employeeId, applicationId, createdAt }) {
+export function addSignupNotice(db, { name, phone, username, employeeId, applicationId, createdAt, stage = "packet" }) {
   const id = crypto.randomUUID();
+  const kind = stage === "signup" || stage === "w9" ? stage : "packet";
   db.prepare(
     `INSERT INTO signup_notices (
-       id, status, employee_id, application_id, subject_name, phone, username, created_at
-     ) VALUES (?, 'open', ?, ?, ?, ?, ?, ?)`,
+       id, status, employee_id, application_id, subject_name, phone, username, created_at, stage
+     ) VALUES (?, 'open', ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     employeeId,
@@ -128,8 +129,37 @@ export function addSignupNotice(db, { name, phone, username, employeeId, applica
     String(phone || "").slice(0, 40),
     String(username || "").slice(0, 40),
     createdAt,
+    kind,
   );
   return id;
+}
+
+export function pendingApprovals(db) {
+  const rows = db
+    .prepare(
+      `SELECT a.id AS application_id, e.display_name AS name, e.username
+       FROM employees e
+       JOIN applications a ON a.pending_employee_id = e.id
+       WHERE e.role = 'employee' AND e.pending_approval = 1
+       ORDER BY e.created_at ASC, e.id ASC`,
+    )
+    .all();
+  return {
+    count: rows.length,
+    applicants: rows.map((row) => ({
+      applicationId: row.application_id,
+      name: row.name,
+      username: row.username,
+    })),
+  };
+}
+
+export function closeSignupNotices(db, employeeId, handledBy, now = new Date()) {
+  db.prepare(
+    `UPDATE signup_notices
+     SET status = 'handled', handled_at = ?, handled_by = ?
+     WHERE employee_id = ? AND status = 'open'`,
+  ).run(now.toISOString(), String(handledBy || "").slice(0, 80), employeeId);
 }
 
 export function addPinNotice(db, { name, role, companyName, pinCiphertext, createdAt }) {
@@ -152,7 +182,7 @@ export function addPinNotice(db, { name, role, companyName, pinCiphertext, creat
 function listSignupNotices(db) {
   const rows = db
     .prepare(
-      `SELECT id, status, subject_name, phone, username, application_id, created_at
+      `SELECT id, status, subject_name, phone, username, application_id, created_at, stage
        FROM signup_notices
        ORDER BY created_at DESC, id DESC`,
     )
@@ -165,6 +195,7 @@ function listSignupNotices(db) {
     phone: row.phone,
     username: row.username,
     applicationId: row.application_id,
+    stage: row.stage || "packet",
     createdAt: row.created_at,
     actorName: row.subject_name,
   }));

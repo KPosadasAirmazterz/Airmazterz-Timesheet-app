@@ -618,6 +618,7 @@ function migrate(db) {
       signed_date TEXT NOT NULL
     );
   `);
+  ensureColumn(db, "signup_notices", "stage", "TEXT NOT NULL DEFAULT 'packet'");
 }
 
 function relaxPacketPayMethod(db) {

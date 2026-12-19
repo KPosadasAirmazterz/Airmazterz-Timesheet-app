@@ -478,6 +478,92 @@ test("an existing employee W-9 is encrypted and only an admin can open the TIN",
   }
 });
 
+test("signup and the W-9 notify admins, and the pending count drops after approval", async () => {
+  const harness = await start();
+  try {
+    await createEmployee(harness.db, { username: "office.admin", name: "Office Admin", pin: "correct-horse", role: "admin" });
+    await createEmployee(harness.db, { username: "other.admin", name: "Other Admin", pin: "correct-horse", role: "admin" });
+    await createEmployee(harness.db, { username: "crew.person", name: "Crew Person", pin: "246810" });
+    const created = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.70",
+      body: signup({ username: "notice.worker" }),
+    });
+    assert.equal(created.response.status, 201, created.data.error);
+
+    const admin = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.71",
+      body: { username: "office.admin", pin: "correct-horse" },
+    });
+    const other = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.72",
+      body: { username: "other.admin", pin: "correct-horse" },
+    });
+    const crew = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.73",
+      body: { username: "crew.person", pin: "246810" },
+    });
+
+    const anonCount = await request(harness.base, "/api/admin/pending-approvals");
+    assert.equal(anonCount.response.status, 401);
+    const crewCount = await request(harness.base, "/api/admin/pending-approvals", { token: crew.data.token });
+    assert.equal(crewCount.response.status, 403);
+
+    const officeBox = await request(harness.base, "/api/admin/mailbox", { token: admin.data.token });
+    const otherBox = await request(harness.base, "/api/admin/mailbox", { token: other.data.token });
+    const signupNotice = officeBox.data.items.find((item) => item.kind === "signup" && item.stage === "signup");
+    assert.ok(signupNotice);
+    assert.equal(signupNotice.name, "Casey Nguyen");
+    assert.equal(signupNotice.username, "notice.worker");
+    assert.equal(signupNotice.status, "open");
+    assert.ok(signupNotice.applicationId);
+    assert.equal(otherBox.data.items.some((item) => item.id === signupNotice.id), true);
+    assert.equal(JSON.stringify(officeBox.data).includes("6789"), false);
+    assert.equal(JSON.stringify(officeBox.data).includes("135792"), false);
+
+    const before = await request(harness.base, "/api/admin/pending-approvals", { token: admin.data.token });
+    assert.equal(before.response.status, 200);
+    assert.equal(before.data.count, 1);
+    assert.equal(before.data.applicants[0].username, "notice.worker");
+    assert.equal(before.data.applicants[0].applicationId, signupNotice.applicationId);
+
+    const finished = await request(harness.base, `/api/hire/${hireToken(created.data.hireUrl)}`, {
+      method: "POST",
+      ip: "203.0.113.74",
+      body: packet(),
+    });
+    assert.equal(finished.response.status, 201, finished.data.error);
+    const saved = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(created.data.statusToken),
+    });
+    assert.equal(saved.response.status, 201, saved.data.error);
+    const afterW9 = await request(harness.base, "/api/admin/mailbox", { token: admin.data.token });
+    const w9Notice = afterW9.data.items.find((item) => item.kind === "signup" && item.stage === "w9");
+    assert.ok(w9Notice);
+    assert.equal(w9Notice.name, "Casey Nguyen");
+    assert.equal(w9Notice.username, "notice.worker");
+    assert.equal(JSON.stringify(afterW9.data).includes("123456789"), false);
+
+    const approved = await request(harness.base, `/api/admin/applicants/${signupNotice.applicationId}/approve`, {
+      method: "POST",
+      token: admin.data.token,
+      body: {},
+    });
+    assert.equal(approved.response.status, 201, approved.data.error);
+    const after = await request(harness.base, "/api/admin/pending-approvals", { token: admin.data.token });
+    assert.equal(after.data.count, 0);
+    assert.deepEqual(after.data.applicants, []);
+    const closed = await request(harness.base, "/api/admin/mailbox", { token: other.data.token });
+    assert.equal(closed.data.items.filter((item) => item.kind === "signup").every((item) => item.status === "handled"), true);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("only an admin can approve an existing employee or reveal the last 4", async () => {
   const harness = await start();
   try {

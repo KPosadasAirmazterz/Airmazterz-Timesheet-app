@@ -62,7 +62,7 @@ import {
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
 import { getCompanyProposalFile } from "./companies.js";
 import { contentDisposition } from "./proposal.js";
-import { handleMailboxItem, listMailbox, openMailboxItem } from "./mailbox.js";
+import { handleMailboxItem, listMailbox, openMailboxItem, pendingApprovals } from "./mailbox.js";
 import {
   changePortalPin,
   changeWorkerPin,
@@ -833,6 +833,14 @@ export function createApp(db, options = {}) {
         already: revoked.already,
         status: "revoked",
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin/pending-approvals", requireAdmin, (req, res, next) => {
+    try {
+      res.json(pendingApprovals(db));
     } catch (error) {
       next(error);
     }
