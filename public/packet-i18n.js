@@ -449,9 +449,7 @@ const es = {
     "Estos documentos no piden una foto de una identificación. La oficina revisa esos documentos después de que empieces.",
   "This is the tax form for contract work. Name and address come from the employment application.":
     "Este es el formulario de impuestos para trabajo por contrato. El nombre y la dirección salen de la solicitud.",
-  "Social Security number, ITIN, or EIN (optional)": "Número de seguro social, ITIN o EIN (opcional)",
-  "You can leave this blank and continue. If you enter a number, it is stored encrypted.":
-    "Puedes dejarlo en blanco y continuar. Si escribes un número, se guarda cifrado.",
+  "SSN, ITIN, or EIN": "Seguro social, ITIN o EIN",
   "This signature covers the 1099 / W-9, Form I-9 Section 1, direct deposit, and the acknowledgements.":
     "Esta firma cubre el 1099 / W-9, la Sección 1 del I-9, el depósito directo y los acuses de recibo.",
   "W-9 certification": "Certificación del W-9",

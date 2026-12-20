@@ -132,6 +132,9 @@ function renderDetail(person) {
       ),
     );
   }
+  if (person.source === "existing") {
+    card.append(el("p", "detail", `${t("Username")}: ${person.username || "—"}`));
+  }
   if (person.source === "existing" && person.hasLast4 && person.employeeId) {
     const show = el("button", "ghost", t("Show last 4"));
     show.type = "button";
@@ -147,7 +150,7 @@ function renderDetail(person) {
         if (!error?.redirect) setError(error.message || "Could not show that number.");
       }
     });
-    card.append(el("p", "detail", `${t("Username")}: ${person.username || "—"}`), show);
+    card.append(show);
   }
   if (person.source === "existing") {
     if (!person.w9) {
