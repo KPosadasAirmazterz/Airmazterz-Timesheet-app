@@ -106,7 +106,6 @@ function validateW9() {
   if (!document.querySelector("#w9-class").value) return "Choose a tax classification.";
   const tinError = tinOk(valueOf("#ssn"));
   if (tinError) return tinError;
-  if (!document.querySelector("#packet-w9-certified").checked) return "Check the W-9 certification.";
   return "";
 }
 
@@ -438,7 +437,6 @@ function w9Problems() {
     state: document.querySelector("#w9-state").value ? "" : "Choose a state.",
     zip: /^\d{5}(-\d{4})?$/.test(w9Value("#w9-zip")) ? "" : "ZIP code must be a 5-digit ZIP code.",
     tin: !tin || (/^\d{9}$/.test(tin) && !/^0+$/.test(tin)) ? "" : "TIN must be 9 numbers.",
-    certified: document.querySelector("#w9-certified").checked ? "" : "Check the W-9 certification.",
     sign: w9Ink ? "" : "Signature is required.",
   };
 }
@@ -479,7 +477,7 @@ async function submitW9() {
         state: document.querySelector("#w9-state").value,
         zip: w9Value("#w9-zip"),
         tin: w9Value("#w9-tin"),
-        certified: true,
+        certified: document.querySelector("#w9-certified").checked === true,
         signaturePng: document.querySelector("#w9-signature-pad").toDataURL("image/png"),
       }),
     });

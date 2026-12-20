@@ -540,6 +540,7 @@ test("an existing employee W-9 is encrypted and only an admin can open the TIN",
     const stored = harness.db.prepare("SELECT * FROM contractor_w9 WHERE employee_id = ?").get(row.id);
     assert.equal(stored.legal_name, "Casey Nguyen");
     assert.equal(stored.tax_class, "individual");
+    assert.equal(stored.certified, 1);
     assert.equal(stored.tin_ciphertext.includes("123456789"), false);
     assert.equal(decryptString(stored.tin_ciphertext), "123456789");
     const status = await request(harness.base, `/api/existing-employee/status?token=${encodeURIComponent(created.data.statusToken)}`);
@@ -738,6 +739,106 @@ test("only an admin can approve an existing employee or reveal the last 4", asyn
     });
     assert.equal(approved.response.status, 201, approved.data.error);
     assert.equal(approved.data.worker.keptLogin, true);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an unchecked or omitted W-9 certification does not block the packet or the standalone W-9", async () => {
+  const harness = await start();
+  try {
+    await createEmployee(harness.db, { username: "office.admin", name: "Office Admin", pin: "correct-horse", role: "admin" });
+    const admin = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.93",
+      body: { username: "office.admin", pin: "correct-horse" },
+    });
+
+    const created = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.94",
+      body: signup({ last4: "", username: "unchecked.w9", firstName: "Riley", lastName: "Blank" }),
+    });
+    assert.equal(created.response.status, 201, created.data.error);
+    const finished = await request(harness.base, `/api/hire/${hireToken(created.data.hireUrl)}`, {
+      method: "POST",
+      ip: "203.0.113.95",
+      body: packet({
+        firstName: "Riley",
+        lastName: "Blank",
+        ssn: "",
+        w9: { businessName: "", taxClass: "individual", certified: false },
+      }),
+    });
+    assert.equal(finished.response.status, 201, finished.data.error);
+    const row = harness.db.prepare("SELECT id FROM employees WHERE username = ?").get("unchecked.w9");
+    const packetRow = harness.db.prepare("SELECT application_id, w9_certified, ssn_ciphertext FROM new_hire_packets").get();
+    assert.equal(packetRow.w9_certified, 0);
+    assert.equal(packetRow.ssn_ciphertext, null);
+    const copied = harness.db.prepare("SELECT certified, tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(row.id);
+    assert.equal(copied.certified, 0);
+    assert.equal(copied.tin_ciphertext, null);
+    const viewed = await request(harness.base, `/api/admin/applicants/${packetRow.application_id}/packet`, { token: admin.data.token });
+    assert.equal(viewed.response.status, 200);
+    assert.equal(viewed.data.w9.certified, false);
+
+    harness.db.prepare("DELETE FROM contractor_w9 WHERE employee_id = ?").run(row.id);
+    const saved = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(created.data.statusToken, { tin: "", certified: false }),
+    });
+    assert.equal(saved.response.status, 201, saved.data.error);
+    const standalone = harness.db.prepare("SELECT certified, tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(row.id);
+    assert.equal(standalone.certified, 0);
+    assert.equal(standalone.tin_ciphertext, null);
+
+    const omittedSignup = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.96",
+      body: signup({ last4: "", username: "omitted.w9", firstName: "Omar", lastName: "Blank" }),
+    });
+    assert.equal(omittedSignup.response.status, 201, omittedSignup.data.error);
+    const omittedPacket = packet({ firstName: "Omar", lastName: "Blank", ssn: "" });
+    delete omittedPacket.w9.certified;
+    const omittedFinished = await request(harness.base, `/api/hire/${hireToken(omittedSignup.data.hireUrl)}`, {
+      method: "POST",
+      ip: "203.0.113.97",
+      body: omittedPacket,
+    });
+    assert.equal(omittedFinished.response.status, 201, omittedFinished.data.error);
+    const omittedRow = harness.db.prepare("SELECT id FROM employees WHERE username = ?").get("omitted.w9");
+    assert.equal(harness.db.prepare("SELECT w9_certified FROM new_hire_packets WHERE application_id = (SELECT application_id FROM contractor_w9 WHERE employee_id = ?)").get(omittedRow.id).w9_certified, 0);
+    harness.db.prepare("DELETE FROM contractor_w9 WHERE employee_id = ?").run(omittedRow.id);
+    const omittedBody = w9(omittedSignup.data.statusToken, { tin: "" });
+    delete omittedBody.certified;
+    const omittedSaved = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: omittedBody,
+    });
+    assert.equal(omittedSaved.response.status, 201, omittedSaved.data.error);
+    assert.equal(harness.db.prepare("SELECT certified FROM contractor_w9 WHERE employee_id = ?").get(omittedRow.id).certified, 0);
+
+    const checkedSignup = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.98",
+      body: signup({ username: "checked.w9" }),
+    });
+    assert.equal(checkedSignup.response.status, 201, checkedSignup.data.error);
+    const checkedFinished = await request(harness.base, `/api/hire/${hireToken(checkedSignup.data.hireUrl)}`, {
+      method: "POST",
+      ip: "203.0.113.99",
+      body: packet({ w9: { businessName: "", taxClass: "individual", certified: true } }),
+    });
+    assert.equal(checkedFinished.response.status, 201, checkedFinished.data.error);
+    const checkedRow = harness.db.prepare("SELECT id FROM employees WHERE username = ?").get("checked.w9");
+    assert.equal(harness.db.prepare("SELECT certified FROM contractor_w9 WHERE employee_id = ?").get(checkedRow.id).certified, 1);
+    harness.db.prepare("DELETE FROM contractor_w9 WHERE employee_id = ?").run(checkedRow.id);
+    const checkedSaved = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(checkedSignup.data.statusToken, { certified: true }),
+    });
+    assert.equal(checkedSaved.response.status, 201, checkedSaved.data.error);
+    assert.equal(harness.db.prepare("SELECT certified FROM contractor_w9 WHERE employee_id = ?").get(checkedRow.id).certified, 1);
   } finally {
     await harness.close();
   }

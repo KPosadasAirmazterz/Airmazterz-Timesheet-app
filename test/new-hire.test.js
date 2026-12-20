@@ -288,12 +288,6 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(taxClass.response.status, 400);
     assert.match(taxClass.data.error, /tax classification/i);
 
-    const uncertified = packet();
-    uncertified.w9.certified = false;
-    const certified = await request(base, `/api/hire/${live}`, { method: "POST", body: uncertified });
-    assert.equal(certified.response.status, 400);
-    assert.match(certified.data.error, /W-9 certification/);
-
     const noType = packet();
     noType.directDeposit.accountType = "money-market";
     const accountType = await request(base, `/api/hire/${live}`, { method: "POST", body: noType });
@@ -360,6 +354,7 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(viewed.response.status, 200);
     assert.equal(viewed.data.w9.tinMasked, "***-**-6789");
     assert.equal(viewed.data.w9.taxClass, "individual");
+    assert.equal(viewed.data.w9.certified, true);
     assert.equal(viewed.data.w4, null);
     assert.equal(viewed.data.directDeposit.accountMasked.endsWith("3210"), true);
     assert.equal(JSON.stringify(viewed.data).includes("123-45-6789"), false);
@@ -1152,4 +1147,73 @@ test("ciphertext is not a copy of the plaintext", () => {
   assert.equal(stored.includes("9876543210"), false);
   assert.equal(decryptString(stored), "9876543210");
   assert.notEqual(crypto.createHash("sha256").update(stored).digest("hex"), crypto.createHash("sha256").update("9876543210").digest("hex"));
+});
+
+test("an unchecked or omitted W-9 certification does not block the packet", async () => {
+  const harness = await start();
+  try {
+    await createEmployee(harness.db, { username: "cert.admin", name: "Cert Admin", pin: "correct-horse", role: "admin" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.64",
+      body: { username: "cert.admin", pin: "correct-horse" },
+    });
+    const token = login.data.token;
+
+    async function offer(email) {
+      const submitted = await request(harness.base, "/api/apply", {
+        method: "POST",
+        ip: "203.0.113.65",
+        body: application({ email }),
+      });
+      assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+      const sent = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
+        method: "POST",
+        token,
+        body: {},
+      });
+      assert.equal(sent.response.status, 201, sent.data?.error || sent.text);
+      return { id: submitted.data.id, token: hireToken(sent.data.url) };
+    }
+
+    const unchecked = await offer("unchecked.w9@example.com");
+    const uncheckedBody = packet({ ssn: "", w9: { businessName: "", taxClass: "individual", certified: false } });
+    const uncheckedSaved = await request(harness.base, `/api/hire/${unchecked.token}`, {
+      method: "POST",
+      body: uncheckedBody,
+    });
+    assert.equal(uncheckedSaved.response.status, 201, uncheckedSaved.data?.error || uncheckedSaved.text);
+    const uncheckedRow = harness.db.prepare("SELECT w9_certified, ssn_ciphertext FROM new_hire_packets WHERE application_id = ?").get(unchecked.id);
+    assert.equal(uncheckedRow.w9_certified, 0);
+    assert.equal(uncheckedRow.ssn_ciphertext, null);
+    const uncheckedView = await request(harness.base, `/api/admin/applicants/${unchecked.id}/packet`, { token });
+    assert.equal(uncheckedView.response.status, 200);
+    assert.equal(uncheckedView.data.w9.certified, false);
+
+    const omitted = await offer("omitted.w9@example.com");
+    const omittedBody = packet({ ssn: "" });
+    delete omittedBody.w9.certified;
+    const omittedSaved = await request(harness.base, `/api/hire/${omitted.token}`, {
+      method: "POST",
+      body: omittedBody,
+    });
+    assert.equal(omittedSaved.response.status, 201, omittedSaved.data?.error || omittedSaved.text);
+    const omittedRow = harness.db.prepare("SELECT w9_certified FROM new_hire_packets WHERE application_id = ?").get(omitted.id);
+    assert.equal(omittedRow.w9_certified, 0);
+    const omittedView = await request(harness.base, `/api/admin/applicants/${omitted.id}/packet`, { token });
+    assert.equal(omittedView.data.w9.certified, false);
+
+    const checked = await offer("checked.w9@example.com");
+    const checkedSaved = await request(harness.base, `/api/hire/${checked.token}`, {
+      method: "POST",
+      body: packet({ w9: { businessName: "", taxClass: "individual", certified: true } }),
+    });
+    assert.equal(checkedSaved.response.status, 201, checkedSaved.data?.error || checkedSaved.text);
+    const checkedRow = harness.db.prepare("SELECT w9_certified FROM new_hire_packets WHERE application_id = ?").get(checked.id);
+    assert.equal(checkedRow.w9_certified, 1);
+    const checkedView = await request(harness.base, `/api/admin/applicants/${checked.id}/packet`, { token });
+    assert.equal(checkedView.data.w9.certified, true);
+  } finally {
+    await harness.close();
+  }
 });

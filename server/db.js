@@ -617,7 +617,7 @@ function migrate(db) {
       postal_zip TEXT NOT NULL,
       tin_ciphertext TEXT,
       signature_png_ciphertext TEXT NOT NULL,
-      certified INTEGER NOT NULL CHECK (certified = 1),
+      certified INTEGER NOT NULL DEFAULT 0 CHECK (certified IN (0, 1)),
       signed_at TEXT NOT NULL,
       signed_date TEXT NOT NULL
     );
@@ -639,6 +639,32 @@ function migrate(db) {
   ensureColumn(db, "employees", "w9_tax_class", "TEXT NOT NULL DEFAULT ''");
   relaxNotNull(db, "new_hire_packets", "ssn_ciphertext");
   relaxNotNull(db, "contractor_w9", "tin_ciphertext");
+  relaxW9Certified(db);
+}
+
+function relaxW9Certified(db) {
+  const master = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'contractor_w9'").get();
+  const original = String(master?.sql || "");
+  if (!original.includes("CHECK (certified = 1)")) return;
+  const columns = db.prepare("PRAGMA table_info(contractor_w9)").all();
+  const nextSql = original
+    .replace(/CREATE TABLE(?: IF NOT EXISTS)? "?contractor_w9"?/, "CREATE TABLE contractor_w9_next")
+    .replace("CHECK (certified = 1)", "CHECK (certified IN (0, 1))");
+  if (!nextSql.includes("contractor_w9_next") || nextSql.includes("CHECK (certified = 1)")) {
+    throw new Error("Could not store an unchecked W-9 certification.");
+  }
+  const names = columns.map((item) => item.name).join(", ");
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      db.exec(nextSql);
+      db.exec(`INSERT INTO contractor_w9_next (${names}) SELECT ${names} FROM contractor_w9`);
+      db.exec("DROP TABLE contractor_w9");
+      db.exec("ALTER TABLE contractor_w9_next RENAME TO contractor_w9");
+    })();
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
 }
 
 function relaxNotNull(db, table, column) {
