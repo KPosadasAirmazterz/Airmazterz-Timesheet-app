@@ -29,8 +29,8 @@
         <section id="step-intro" class="card" data-step="intro">
           <div class="apply-copy">
             <p id="intro-name"></p>
-            <p data-i18n="The office offered you work. This packet is Form W-4, Form I-9 Section 1, direct deposit, and your signature. It is not a new application.">The office offered you work. This packet is Form W-4, Form I-9 Section 1, direct deposit, and your signature. It is not a new application.</p>
-            <p data-i18n="Texas does not have a state income-tax withholding form. This packet does not ask you to upload a photo of an ID. The office reviews those documents after you start.">Texas does not have a state income-tax withholding form. This packet does not ask you to upload a photo of an ID. The office reviews those documents after you start.</p>
+            <p data-i18n="The office offered you work. This packet is the 1099 / W-9, Form I-9 Section 1, direct deposit, and your signature. It is not a new application.">The office offered you work. This packet is the 1099 / W-9, Form I-9 Section 1, direct deposit, and your signature. It is not a new application.</p>
+            <p data-i18n="This packet does not ask you to upload a photo of an ID. The office reviews those documents after you start.">This packet does not ask you to upload a photo of an ID. The office reviews those documents after you start.</p>
             <p id="intro-expires" class="hint"></p>
           </div>
           <div class="step-actions">
@@ -38,11 +38,11 @@
           </div>
         </section>
 
-        <section id="step-w4" class="card" data-step="w4" hidden>
-          <h2 data-i18n="Form W-4 (2026), Step 1">Form W-4 (2026), Step 1</h2>
-          <p class="hint" data-i18n="Texas does not have a state income-tax withholding form. This screen is federal Form W-4 only.">Texas does not have a state income-tax withholding form. This screen is federal Form W-4 only.</p>
-          <p class="hint" data-copy="w4.nameHelp"></p>
-          <p class="hint" data-copy="w4.addressHelp"></p>
+        <section id="step-w9" class="card" data-step="w9" hidden>
+          <h2 data-i18n="1099 / W-9">1099 / W-9</h2>
+          <p class="hint" data-i18n="This is the tax form for contract work. Name and address come from the employment application.">This is the tax form for contract work. Name and address come from the employment application.</p>
+          <p class="hint" data-copy="w9.nameHelp"></p>
+          <p class="hint" data-copy="w9.addressHelp"></p>
           <div id="contact-fields" hidden>
             <h3 data-i18n="Mailing address">Mailing address</h3>
             <label for="contact-address1" data-i18n="Street address">Street address</label>
@@ -65,7 +65,7 @@
             <label for="contact-emergency-phone" data-i18n="Phone">Phone</label>
             <input id="contact-emergency-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
           </div>
-          <p id="w4-address" class="hint"></p>
+          <p id="w9-address" class="hint"></p>
           <label for="first-name" data-i18n="First name (Given Name)">First name (Given Name)</label>
           <input id="first-name" name="firstName" type="text" maxlength="40" autocomplete="given-name">
           <label for="middle-initial" data-i18n="Middle initial (if any)">Middle initial (if any)</label>
@@ -74,68 +74,23 @@
           <input id="last-name" name="lastName" type="text" maxlength="40" autocomplete="family-name">
           <label for="other-last-names" data-i18n="Other last names used (if any)">Other last names used (if any)</label>
           <input id="other-last-names" name="otherLastNames" type="text" maxlength="80" autocomplete="off" data-i18n-placeholder="Optional" placeholder="Optional">
-          <label for="ssn" data-i18n="Social security number (Step 1b)">Social security number (Step 1b)</label>
-          <input id="ssn" name="ssn" type="text" inputmode="numeric" maxlength="11" autocomplete="off" spellcheck="false" data-i18n-placeholder="000-00-0000" placeholder="000-00-0000">
-          <p class="hint" data-copy="w4.ssnHelp"></p>
-          <fieldset id="filing-status" class="choice-list wrap">
-            <legend data-i18n="Filing status (Step 1c)">Filing status (Step 1c)</legend>
-            <p class="hint" data-copy="w4.filingHelp"></p>
-            <label><input type="radio" name="filingStatus" value="single"> <span data-i18n="Single or Married filing separately">Single or Married filing separately</span></label>
-            <label><input type="radio" name="filingStatus" value="married_joint"> <span data-i18n="Married filing jointly or Qualifying surviving spouse">Married filing jointly or Qualifying surviving spouse</span></label>
-            <label><input type="radio" name="filingStatus" value="head"> <span data-i18n="Head of household (only if you are unmarried and pay more than half the costs of keeping up a home for yourself and a qualifying individual.)">Head of household (only if you are unmarried and pay more than half the costs of keeping up a home for yourself and a qualifying individual.)</span></label>
-          </fieldset>
+          <label for="w9-business" data-i18n="Business name or DBA (optional)">Business name or DBA (optional)</label>
+          <input id="w9-business" name="businessName" type="text" maxlength="80" autocomplete="organization">
+          <label for="w9-class" data-i18n="Tax classification">Tax classification</label>
+          <select id="w9-class" name="taxClass">
+            <option value="individual" data-i18n="Individual / sole proprietor">Individual / sole proprietor</option>
+            <option value="llc" data-i18n="LLC">LLC</option>
+            <option value="c_corp" data-i18n="C Corporation">C Corporation</option>
+            <option value="s_corp" data-i18n="S Corporation">S Corporation</option>
+            <option value="partnership" data-i18n="Partnership">Partnership</option>
+          </select>
+          <label for="ssn" data-i18n="Social Security number, ITIN, or EIN (optional)">Social Security number, ITIN, or EIN (optional)</label>
+          <input id="ssn" name="ssn" type="text" inputmode="numeric" maxlength="11" autocomplete="off" spellcheck="false" data-i18n-placeholder="Optional" placeholder="Optional">
+          <p class="hint" data-i18n="You can leave this blank and continue. If you enter a number, it is stored encrypted.">You can leave this blank and continue. If you enter a number, it is stored encrypted.</p>
           <label class="check-row">
-            <input id="w4-exempt" type="checkbox">
-            <span>
-              <span data-i18n="Claim exemption from withholding for 2026">Claim exemption from withholding for 2026</span>
-              <span class="official-quote" data-copy="w4.exemption"></span>
-              <span class="hint" data-i18n="The sentence above is copied from IRS Form W-4 (2026). It is not translated here.">The sentence above is copied from IRS Form W-4 (2026). It is not translated here.</span>
-            </span>
+            <input id="packet-w9-certified" type="checkbox">
+            <span data-i18n="Under penalties of perjury, I certify that this taxpayer number is correct and that I am a U.S. person.">Under penalties of perjury, I certify that this taxpayer number is correct and that I am a U.S. person.</span>
           </label>
-          <div class="step-actions">
-            <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
-            <button type="button" class="primary-dark" data-next data-i18n="Continue">Continue</button>
-          </div>
-        </section>
-
-        <section id="step-w4adjust" class="card" data-step="w4adjust" hidden>
-          <h2 data-i18n="Form W-4 (2026), Steps 2 to 4">Form W-4 (2026), Steps 2 to 4</h2>
-          <p id="exempt-note" class="hint" hidden data-i18n="You claimed exemption. Leave Steps 2, 3, and 4 blank, then continue to sign.">You claimed exemption. Leave Steps 2, 3, and 4 blank, then continue to sign.</p>
-          <div id="w4-adjust-fields">
-            <fieldset class="choice-list wrap">
-              <legend data-i18n="Step 2: Multiple jobs or spouse works">Step 2: Multiple jobs or spouse works</legend>
-              <p class="hint" data-copy="w4.step2Help"></p>
-              <label><input type="radio" name="step2" value="none"> <span data-i18n="Skip Step 2">Skip Step 2</span></label>
-              <label><input type="radio" name="step2" value="estimator"> <span data-i18n="(a) Use the estimator at www.irs.gov/W4App">(a) Use the estimator at www.irs.gov/W4App</span></label>
-              <label><input type="radio" name="step2" value="worksheet"> <span data-i18n="(b) Use the Multiple Jobs Worksheet on page 3 and enter the result in Step 4(c)">(b) Use the Multiple Jobs Worksheet on page 3 and enter the result in Step 4(c)</span></label>
-              <label><input type="radio" name="step2" value="two_jobs"> <span data-i18n="(c) Only two jobs total. Check this box, and do the same on Form W-4 for the other job.">(c) Only two jobs total. Check this box, and do the same on Form W-4 for the other job.</span></label>
-            </fieldset>
-            <fieldset class="choice-list wrap">
-              <legend data-i18n="Step 3: Claim dependent and other credits">Step 3: Claim dependent and other credits</legend>
-              <p class="hint" data-copy="w4.step3Help"></p>
-              <label><input type="radio" name="claimDependents" value="no"> <span data-i18n="I am not claiming Step 3">I am not claiming Step 3</span></label>
-              <label><input type="radio" name="claimDependents" value="yes"> <span data-i18n="I am claiming Step 3">I am claiming Step 3</span></label>
-            </fieldset>
-            <div id="step3-fields" hidden>
-              <label for="w4-children" data-i18n="Qualifying children under age 17">Qualifying children under age 17</label>
-              <input id="w4-children" type="number" inputmode="numeric" min="0" max="15" step="1" value="0">
-              <label for="w4-other-dependents" data-i18n="Other dependents">Other dependents</label>
-              <input id="w4-other-dependents" type="number" inputmode="numeric" min="0" max="15" step="1" value="0">
-              <label for="w4-other-credits" data-i18n="Other credits, in dollars">Other credits, in dollars</label>
-              <input id="w4-other-credits" type="text" inputmode="decimal" value="0">
-              <p id="step3-total" class="hint"></p>
-            </div>
-            <h3 data-i18n="Step 4: Other adjustments">Step 4: Other adjustments</h3>
-            <label for="w4-other-income" data-i18n="Other income not from jobs, in dollars (Step 4a)">Other income not from jobs, in dollars (Step 4a)</label>
-            <p class="hint" data-copy="w4.step4aHelp"></p>
-            <input id="w4-other-income" type="text" inputmode="decimal" value="0">
-            <label for="w4-deductions" data-i18n="Deductions, in dollars (Step 4b)">Deductions, in dollars (Step 4b)</label>
-            <p class="hint" data-copy="w4.step4bHelp"></p>
-            <input id="w4-deductions" type="text" inputmode="decimal" value="0">
-            <label for="w4-extra" data-i18n="Extra withholding each pay period, in dollars (Step 4c)">Extra withholding each pay period, in dollars (Step 4c)</label>
-            <p class="hint" data-copy="w4.step4cHelp"></p>
-            <input id="w4-extra" type="text" inputmode="decimal" value="0">
-          </div>
           <div class="step-actions">
             <button type="button" class="ghost" data-back data-i18n="Back">Back</button>
             <button type="button" class="primary-dark" data-next data-i18n="Continue">Continue</button>
@@ -252,9 +207,7 @@
         <section id="step-sign" class="card" data-step="sign" hidden>
           <h2 data-i18n="Signature">Signature</h2>
           <p class="hint" data-i18n="The office records the date and time when this form arrives. You do not type the date.">The office records the date and time when this form arrives. You do not type the date.</p>
-          <p class="hint" data-i18n="The next sentence is copied from IRS Form W-4 (2026), Step 5. It is not translated here.">The next sentence is copied from IRS Form W-4 (2026), Step 5. It is not translated here.</p>
-          <p class="official-quote" data-copy="w4.perjury"></p>
-          <p class="hint" data-copy="w4.signatureLine"></p>
+          <p class="official-quote" data-copy="w9.certification"></p>
           <p class="official-quote" data-copy="i9.attestation"></p>
           <p class="hint" data-copy="i9.signatureLine"></p>
           <h3 data-i18n="Acknowledgements">Acknowledgements</h3>
@@ -309,8 +262,9 @@
           <label for="w9-zip" data-i18n="ZIP code">ZIP code</label>
           <input id="w9-zip" type="text" inputmode="numeric" maxlength="10" autocomplete="postal-code">
           <p id="w9-zip-error" class="field-error" role="alert" hidden></p>
-          <label for="w9-tin" data-i18n="SSN or EIN">SSN or EIN</label>
-          <input id="w9-tin" type="text" inputmode="numeric" maxlength="11" autocomplete="off" spellcheck="false">
+          <label for="w9-tin" data-i18n="Social Security number, ITIN, or EIN (optional)">Social Security number, ITIN, or EIN (optional)</label>
+          <input id="w9-tin" type="text" inputmode="numeric" maxlength="11" autocomplete="off" spellcheck="false" data-i18n-placeholder="Optional" placeholder="Optional">
+          <p class="hint" data-i18n="You can leave this blank and continue. If you enter a number, it is stored encrypted.">You can leave this blank and continue. If you enter a number, it is stored encrypted.</p>
           <p id="w9-tin-error" class="field-error" role="alert" hidden></p>
           <label class="check-row">
             <input id="w9-certified" type="checkbox">

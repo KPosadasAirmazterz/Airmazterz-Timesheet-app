@@ -305,9 +305,17 @@ export function existingEmployeeStatus(db, token) {
     )
     .get(row.id, row.id, row.id);
   const w9 = db.prepare("SELECT id FROM contractor_w9 WHERE employee_id = ?").get(row.id);
+  const packetW9 = db
+    .prepare(
+      `SELECT p.tax_form
+       FROM new_hire_packets p
+       JOIN applications a ON a.id = p.application_id
+       WHERE a.pending_employee_id = ? OR a.hired_employee_id = ? OR p.employee_id = ?`,
+    )
+    .get(row.id, row.id, row.id);
   const progress = {
     packetComplete: Boolean(packet),
-    w9Complete: Boolean(w9),
+    w9Complete: Boolean(w9) || packetW9?.tax_form === "w9",
     prefill: packet
       ? {
           legalName: [packet.first_name, packet.middle_initial, packet.last_name].filter(Boolean).join(" "),
@@ -349,9 +357,11 @@ function cleanLine(value, label, max, { required = true } = {}) {
 }
 
 function readTin(value) {
+  if (value == null || value === "") return "";
   if (typeof value !== "string") throw fail(400, "TIN must be 9 numbers.");
   const digits = value.replace(/\D/g, "");
-  if (!/^\d{9}$/.test(digits)) throw fail(400, "TIN must be 9 numbers.");
+  if (!digits) return "";
+  if (!/^\d{9}$/.test(digits) || /^0+$/.test(digits)) throw fail(400, "TIN must be 9 numbers.");
   return digits;
 }
 
@@ -448,7 +458,7 @@ export function saveW9(db, body, now = new Date()) {
     city,
     state,
     zip,
-    encryptString(tin),
+    tin ? encryptString(tin) : null,
     encryptString(signature),
     signedAt,
     signedDate,
@@ -474,22 +484,57 @@ const TAX_LABELS = {
   partnership: "Partnership",
 };
 
+function tinOnFile(ciphertext) {
+  if (!ciphertext) return false;
+  try {
+    return /^\d{9}$/.test(decryptString(ciphertext) || "");
+  } catch {
+    return false;
+  }
+}
+
 export function viewW9(db, employeeId) {
   const row = db.prepare("SELECT * FROM contractor_w9 WHERE employee_id = ?").get(employeeId);
-  if (!row) return null;
+  if (row) {
+    return {
+      legalName: row.legal_name,
+      businessName: row.business_name,
+      taxClass: row.tax_class,
+      taxClassLabel: TAX_LABELS[row.tax_class] || row.tax_class,
+      address1: row.address1,
+      address2: row.address2,
+      city: row.city,
+      state: row.state,
+      zip: row.postal_zip,
+      signedDate: row.signed_date,
+      signedAt: row.signed_at,
+      tinHidden: true,
+      tinOnFile: tinOnFile(row.tin_ciphertext),
+    };
+  }
+  const worker = db
+    .prepare(
+      `SELECT display_name, address1, address2, city, state, postal_zip,
+              tin_ciphertext, w9_business_name, w9_tax_class
+       FROM employees WHERE id = ?`,
+    )
+    .get(employeeId);
+  if (!worker) return null;
+  if (!worker.tin_ciphertext && !worker.w9_business_name && !worker.w9_tax_class) return null;
   return {
-    legalName: row.legal_name,
-    businessName: row.business_name,
-    taxClass: row.tax_class,
-    taxClassLabel: TAX_LABELS[row.tax_class] || row.tax_class,
-    address1: row.address1,
-    address2: row.address2,
-    city: row.city,
-    state: row.state,
-    zip: row.postal_zip,
-    signedDate: row.signed_date,
-    signedAt: row.signed_at,
+    legalName: worker.display_name,
+    businessName: worker.w9_business_name || "",
+    taxClass: worker.w9_tax_class || "",
+    taxClassLabel: TAX_LABELS[worker.w9_tax_class] || worker.w9_tax_class || "",
+    address1: worker.address1 || "",
+    address2: worker.address2 || "",
+    city: worker.city || "",
+    state: worker.state || "",
+    zip: worker.postal_zip || "",
+    signedDate: "",
+    signedAt: "",
     tinHidden: true,
+    tinOnFile: tinOnFile(worker.tin_ciphertext),
   };
 }
 
@@ -498,10 +543,28 @@ export function revealW9Tin(db, viewer, employeeId, now = new Date()) {
   const worker = db.prepare("SELECT id, display_name, role FROM employees WHERE id = ?").get(employeeId);
   if (!worker || worker.role !== "employee") throw fail(404, "Worker not found.");
   const row = db.prepare("SELECT tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(employeeId);
-  if (!row) throw fail(404, "No 1099 form is on file.");
+  const stored = db
+    .prepare("SELECT tin_ciphertext, w9_business_name, w9_tax_class FROM employees WHERE id = ?")
+    .get(employeeId);
+  if (!row && !stored?.tin_ciphertext && !stored?.w9_business_name && !stored?.w9_tax_class) {
+    throw fail(404, "No 1099 form is on file.");
+  }
+  const ciphertext = row?.tin_ciphertext || stored?.tin_ciphertext || null;
+  if (!ciphertext) {
+    recordAdminAudit(db, {
+      actor: adminActor(viewer),
+      action: "w9.reveal",
+      targetType: "employee",
+      targetId: worker.id,
+      before: null,
+      after: { name: worker.display_name, viewable: false },
+      now,
+    });
+    return { viewable: false, message: "No TIN is on file." };
+  }
   let tin = null;
   try {
-    tin = decryptString(row.tin_ciphertext);
+    tin = decryptString(ciphertext);
   } catch {
     tin = null;
   }
@@ -514,7 +577,8 @@ export function revealW9Tin(db, viewer, employeeId, now = new Date()) {
     after: { name: worker.display_name, viewable: Boolean(tin) },
     now,
   });
-  if (!tin || !/^\d{9}$/.test(tin)) return { viewable: false, message: "This TIN could not be opened." };
+  if (!tin) return { viewable: false, message: "No TIN is on file." };
+  if (!/^\d{9}$/.test(tin)) return { viewable: false, message: "This TIN could not be opened." };
   return { viewable: true, tin: `${tin.slice(0, 3)}-${tin.slice(3, 5)}-${tin.slice(5)}` };
 }
 

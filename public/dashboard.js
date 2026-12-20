@@ -1271,7 +1271,8 @@ function renderRoster(payload) {
   const intro = el("p", "hint", "Every worker. Pay rate is the latest rate effective today or earlier.");
   const columns = el("div", "dash-columns");
   const createCard = el("section", "card span-2");
-  createCard.append(el("h2", null, "New worker"));
+  createCard.append(el("h2", null, "Add employee"));
+  createCard.append(el("p", "hint", "Name is required. Leave any other field blank if you do not have it yet."));
   const form = el("form", "dash-form");
   form.id = "create-worker";
   const name = document.createElement("input");
@@ -1281,27 +1282,24 @@ function renderRoster(payload) {
   name.autocomplete = "off";
   const username = document.createElement("input");
   username.name = "username";
-  username.required = true;
   username.maxLength = 40;
   username.autocomplete = "off";
   username.autocapitalize = "none";
   username.spellcheck = false;
+  username.placeholder = "Optional. Made from the name if blank.";
   const workerPin = pinBox({ prefill: true });
   const pin = workerPin.input;
   pin.name = "pin";
-  pin.required = true;
   pin.minLength = 6;
   const companyOptions = payload.companies.map((company) => ({
     value: company.id,
     label: company.active ? company.name : `${company.name} (inactive)`,
   }));
-  const company = selectEl([{ value: "", label: "Choose a company" }, ...companyOptions], "");
+  const company = selectEl([{ value: "", label: "No company yet" }, ...companyOptions], "");
   company.name = "companyId";
-  company.required = true;
   const rate = document.createElement("input");
   rate.name = "hourlyRate";
   rate.type = "number";
-  rate.required = true;
   rate.min = "0.01";
   rate.max = "500";
   rate.step = "0.01";
@@ -1314,19 +1312,55 @@ function renderRoster(payload) {
     "yes",
   );
   active.name = "active";
-  const submit = el("button", "primary-dark span-2", "Add worker");
-  submit.type = "submit";
-  if (!payload.companies.length) {
-    submit.disabled = true;
-    createCard.append(el("p", "hint", "Create a company on the Companies tab before adding a worker."));
+  function textInput(fieldName, max, extra = {}) {
+    const input = document.createElement("input");
+    input.name = fieldName;
+    input.maxLength = max;
+    input.autocomplete = "off";
+    if (extra.type) input.type = extra.type;
+    if (extra.inputMode) input.inputMode = extra.inputMode;
+    return input;
   }
+  const taxClass = selectEl(
+    [
+      { value: "", label: "Not entered" },
+      { value: "individual", label: "Individual / sole proprietor" },
+      { value: "llc", label: "LLC" },
+      { value: "c_corp", label: "C Corporation" },
+      { value: "s_corp", label: "S Corporation" },
+      { value: "partnership", label: "Partnership" },
+    ],
+    "",
+  );
+  taxClass.name = "taxClass";
+  const submit = el("button", "primary-dark span-2", "Add employee");
+  submit.type = "submit";
   form.append(
+    el("h3", "span-2", "Person"),
     field("Name", name, "span-2"),
     field("Username", username),
     field("PIN", workerPin.wrap),
+    field("Status", active),
+    el("h3", "span-2", "Contact"),
+    field("Phone", textInput("phone", 20, { type: "tel", inputMode: "tel" })),
+    field("Email", textInput("email", 120, { type: "email" })),
+    field("Street address", textInput("address1", 80), "span-2"),
+    field("Apartment", textInput("address2", 40)),
+    field("City", textInput("city", 60)),
+    field("State", textInput("state", 2)),
+    field("ZIP code", textInput("zip", 10, { inputMode: "numeric" })),
+    el("h3", "span-2", "Work"),
+    field("Trade", textInput("trade", 80)),
     field("Company", company),
     field("Pay rate", rate),
-    field("Status", active),
+    el("h3", "span-2", "1099 / W-9"),
+    field("Business name", textInput("businessName", 80)),
+    field("Tax classification", taxClass),
+    field("Social Security number, ITIN, or EIN", textInput("tin", 11, { inputMode: "numeric" }), "span-2"),
+    el("h3", "span-2", "Emergency contact"),
+    field("Emergency contact name", textInput("emergencyName", 80)),
+    field("Relationship", textInput("emergencyRelationship", 40)),
+    field("Emergency contact phone", textInput("emergencyPhone", 20, { type: "tel", inputMode: "tel" })),
     submit,
   );
   createCard.append(form);
@@ -1393,6 +1427,15 @@ function renderProfile(worker) {
   card.append(detailLine("Jobs", String(worker.jobCount)));
   card.append(detailLine("Username", worker.username));
   if (worker.phone) card.append(detailLine(t("Phone"), worker.phone));
+  if (worker.email) card.append(detailLine("Email", worker.email));
+  if (worker.trade) card.append(detailLine("Trade", worker.trade));
+  const address = [worker.address1, worker.address2, [worker.city, worker.state, worker.zip].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ");
+  if (address) card.append(detailLine("Address", address));
+  if (worker.emergencyName || worker.emergencyPhone) {
+    card.append(detailLine("Emergency contact", [worker.emergencyName, worker.emergencyRelationship, worker.emergencyPhone].filter(Boolean).join(" · ")));
+  }
   if (worker.hasLast4) {
     const showLast4 = el("button", "ghost", t("Show last 4"));
     showLast4.type = "button";
@@ -1404,12 +1447,16 @@ function renderProfile(worker) {
   if (worker.w9) {
     card.append(detailLine(t("1099 / W-9"), worker.w9.legalName));
     card.append(detailLine(t("Tax classification"), t(worker.w9.taxClassLabel)));
-    const showTin = el("button", "ghost", t("Show TIN"));
-    showTin.type = "button";
-    showTin.dataset.showW9Tin = worker.id;
-    const tin = el("p", "pin-reveal w9-tin-reveal");
-    tin.hidden = true;
-    card.append(showTin, tin);
+    if (worker.w9.tinOnFile === false) {
+      card.append(detailLine(t("TIN"), t("Not entered")));
+    } else {
+      const showTin = el("button", "ghost", t("Show TIN"));
+      showTin.type = "button";
+      showTin.dataset.showW9Tin = worker.id;
+      const tin = el("p", "pin-reveal w9-tin-reveal");
+      tin.hidden = true;
+      card.append(showTin, tin);
+    }
   }
   if (worker.active) {
     const show = el("button", "ghost", t("Show PIN"));
@@ -1843,7 +1890,7 @@ function formatDay(iso) {
 function removalText(record) {
   if (record.kind === "applicant") {
     return record.hasPacket
-      ? t("Removes the application and the new-hire packet: W-4, I-9, direct deposit, and signature.")
+      ? t("Removes the application and the new-hire packet: 1099 / W-9, I-9, direct deposit, and signature.")
       : t("Removes the application.");
   }
   return record.hasPacket
@@ -1887,7 +1934,7 @@ function renderRecords(payload) {
     const warning = el(
       "p",
       "banner failure",
-      t("Tax records such as Form W-4 and pay data are normally kept 4 years. This period is under 4 years. Hours and pay rates stay. A lawyer should confirm this period."),
+      t("Tax records such as the 1099 / W-9 and pay data are normally kept 4 years. This period is under 4 years. Hours and pay rates stay. A lawyer should confirm this period."),
     );
     warning.id = "retention-warning";
     warning.setAttribute("role", "status");
@@ -2513,6 +2560,20 @@ function bind() {
             companyId: data.companyId,
             hourlyRate: data.hourlyRate,
             active: data.active === "yes",
+            phone: data.phone,
+            email: data.email,
+            address1: data.address1,
+            address2: data.address2,
+            city: data.city,
+            state: data.state,
+            zip: data.zip,
+            trade: data.trade,
+            tin: data.tin,
+            businessName: data.businessName,
+            taxClass: data.taxClass,
+            emergencyName: data.emergencyName,
+            emergencyRelationship: data.emergencyRelationship,
+            emergencyPhone: data.emergencyPhone,
           },
         });
         state.workerId = null;

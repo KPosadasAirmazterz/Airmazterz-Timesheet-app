@@ -44,17 +44,10 @@ function packet(overrides = {}) {
     state: "TX",
     zip: "75201",
     ssn: "123-45-6789",
-    w4: {
-      exempt: false,
-      filingStatus: "single",
-      step2: "none",
-      claimDependents: false,
-      qualifyingChildren: 0,
-      otherDependents: 0,
-      otherCredits: "0",
-      otherIncome: "0",
-      deductions: "0",
-      extraWithholding: "0",
+    w9: {
+      businessName: "",
+      taxClass: "individual",
+      certified: true,
     },
     i9: {
       dateOfBirth: "1990-04-02",
@@ -383,18 +376,19 @@ test("an existing employee W-9 is encrypted and only an admin can open the TIN",
     assert.equal(finished.response.status, 201, finished.data.error);
     assert.equal(finished.data.w9.legalName, "Casey Nguyen");
     assert.equal(finished.data.w9.city, "Dallas");
+    assert.equal(finished.data.w9Complete, true);
     const badTin = await request(harness.base, "/api/existing-employee/w9", {
       method: "POST",
       body: w9(created.data.statusToken, { tin: "1234" }),
     });
-    assert.equal(badTin.response.status, 400);
-    assert.equal(badTin.data.error, "TIN must be 9 numbers.");
+    assert.equal(badTin.response.status, 409);
+    assert.equal(badTin.data.error, "This 1099 form was already sent.");
     assert.equal(JSON.stringify(badTin.data).includes("1234"), false);
     const saved = await request(harness.base, "/api/existing-employee/w9", {
       method: "POST",
       body: w9(created.data.statusToken, { tin: "123-45-6789" }),
     });
-    assert.equal(saved.response.status, 201, saved.data.error);
+    assert.equal(saved.response.status, 409);
     assert.equal(JSON.stringify(saved.data).includes("123456789"), false);
     assert.equal(JSON.stringify(saved.data).includes("6789"), false);
     const row = harness.db.prepare("SELECT id FROM employees WHERE username = ?").get("w9.worker");
@@ -540,7 +534,7 @@ test("signup and the W-9 notify admins, and the pending count drops after approv
       method: "POST",
       body: w9(created.data.statusToken),
     });
-    assert.equal(saved.response.status, 201, saved.data.error);
+    assert.equal(saved.response.status, 409);
     const afterW9 = await request(harness.base, "/api/admin/mailbox", { token: admin.data.token });
     const w9Notice = afterW9.data.items.find((item) => item.kind === "signup" && item.stage === "w9");
     assert.ok(w9Notice);

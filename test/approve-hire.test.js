@@ -59,17 +59,10 @@ function packet(overrides = {}) {
     state: "TX",
     zip: "75201",
     ssn: SSN,
-    w4: {
-      exempt: false,
-      filingStatus: "single",
-      step2: "none",
-      claimDependents: false,
-      qualifyingChildren: 0,
-      otherDependents: 0,
-      otherCredits: "0",
-      otherIncome: "0",
-      deductions: "0",
-      extraWithholding: "0",
+    w9: {
+      businessName: "",
+      taxClass: "individual",
+      certified: true,
     },
     i9: {
       dateOfBirth: "1990-04-02",
@@ -283,9 +276,11 @@ test("approving a completed packet adds one roster worker, assigns company and s
     assert.equal(JSON.stringify(row).includes(SSN), false);
     assert.equal(JSON.stringify(row).includes("123456789"), false);
     const employeeColumns = db.prepare("PRAGMA table_info(employees)").all().map((column) => column.name);
-    for (const name of ["ssn", "ssn_ciphertext", "phone", "email", "trade", "pay_method"]) {
+    for (const name of ["ssn", "ssn_ciphertext", "pay_method"]) {
       assert.equal(employeeColumns.includes(name), false, name);
     }
+    assert.equal(row.tin_ciphertext, null);
+    assert.equal(JSON.stringify(row).includes(SSN), false);
 
     const linked = db
       .prepare("SELECT employee_id, ssn_ciphertext, pay_method FROM new_hire_packets WHERE application_id = ?")
@@ -320,7 +315,8 @@ test("approving a completed packet adds one roster worker, assigns company and s
     const packetView = await request(base, `/api/admin/applicants/${applicationId}/packet`, { token: adminToken });
     assert.equal(packetView.data.hired, true);
     assert.equal(packetView.data.employeeId, worker.id);
-    assert.equal(packetView.data.w4.ssnMasked.includes(SSN), false);
+    assert.equal(packetView.data.w9.tinMasked.includes(SSN), false);
+    assert.equal(packetView.data.w9.taxClass, "individual");
     const people = await request(base, "/api/admin/applicants", { token: adminToken });
     const person = people.data.applicants.find((item) => item.id === applicationId);
     assert.equal(person.hired, true);

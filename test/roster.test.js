@@ -1,3 +1,5 @@
+process.env.FIELD_ENCRYPTION_KEY = "cd".repeat(32);
+
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -9,6 +11,7 @@ import { createEmployee, createProject } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
+import { decryptString } from "../server/field-crypto.js";
 import { addDays, chicagoDate } from "../server/time.js";
 
 const PIN = "918273";
@@ -524,10 +527,121 @@ test("roster is the admin path for workers, profiles, job history, and append-on
     assert.match(script, /worker\.employeeId/);
     assert.match(script, /activityWorkerId/);
     const companiesFn = script.slice(script.indexOf("function renderCompanies"), script.indexOf("function statusLabel"));
-    assert.doesNotMatch(companiesFn, /\/api\/admin\/employees|Add worker|hourlyRate/);
+    assert.doesNotMatch(companiesFn, /\/api\/admin\/employees|Add employee|Add worker|hourlyRate/);
     const weekReview = fs.readFileSync(path.join("public", "admin.js"), "utf8");
     assert.match(weekReview, /\/admin#worker=/);
     assert.equal(fs.readFileSync(path.join("server", "companies.js"), "utf8").includes("worker_notes"), false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an admin can add an employee with only a name", async () => {
+  const harness = await start();
+  try {
+    await createEmployee(harness.db, { username: "name.admin", name: "Name Admin", pin: "correct-horse", role: "admin" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      body: { username: "name.admin", pin: "correct-horse" },
+    });
+    const created = await request(harness.base, "/api/admin/employees", {
+      method: "POST",
+      token: login.data.token,
+      body: { name: "Only Name" },
+    });
+    assert.equal(created.response.status, 201, created.data?.error || created.text);
+    assert.equal(created.data.name, "Only Name");
+    assert.match(created.data.username, /^[a-z0-9][a-z0-9._-]+[a-z0-9]$/);
+    assert.equal(created.data.companyId, null);
+    assert.equal(created.data.hourlyRate, null);
+    assert.equal(created.data.active, true);
+    assert.equal(created.data.w9, null);
+    const row = harness.db.prepare("SELECT pin_ciphertext, tin_ciphertext FROM employees WHERE id = ?").get(created.data.id);
+    assert.ok(row.pin_ciphertext);
+    assert.equal(row.tin_ciphertext, null);
+    const revealed = await request(harness.base, `/api/admin/employees/${created.data.id}/pin/reveal`, {
+      method: "POST",
+      token: login.data.token,
+      body: {},
+    });
+    assert.equal(revealed.response.status, 200);
+    assert.match(revealed.data.pin, /^\d{6,8}$/);
+    const loginWorker = await request(harness.base, "/api/login", {
+      method: "POST",
+      body: { username: created.data.username, pin: revealed.data.pin },
+    });
+    assert.equal(loginWorker.response.status, 200, loginWorker.data?.error || loginWorker.text);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an admin can add an employee with optional fields and an encrypted TIN", async () => {
+  const harness = await start();
+  try {
+    await createEmployee(harness.db, { username: "full.admin", name: "Full Admin", pin: "correct-horse", role: "admin" });
+    await createEmployee(harness.db, { username: "full.crew", name: "Full Crew", pin: "246810" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      body: { username: "full.admin", pin: "correct-horse" },
+    });
+    const crew = await request(harness.base, "/api/login", {
+      method: "POST",
+      body: { username: "full.crew", pin: "246810" },
+    });
+    const tin = "912-70-1234";
+    const created = await request(harness.base, "/api/admin/employees", {
+      method: "POST",
+      token: login.data.token,
+      body: {
+        name: "Casey Contractor",
+        username: "casey.contractor",
+        pin: "246813",
+        phone: "214-555-0148",
+        email: "casey.fake@example.com",
+        address1: "9 Fake Street",
+        city: "Dallas",
+        state: "TX",
+        zip: "75201",
+        trade: "Welding",
+        tin,
+        businessName: "Casey LLC",
+        taxClass: "llc",
+        emergencyName: "Pat Example",
+        emergencyRelationship: "Sibling",
+        emergencyPhone: "214-555-0198",
+      },
+    });
+    assert.equal(created.response.status, 201, created.data?.error || created.text);
+    assert.equal(created.data.phone, "214-555-0148");
+    assert.equal(created.data.trade, "Welding");
+    assert.equal(created.data.w9.businessName, "Casey LLC");
+    assert.equal(created.data.w9.tinOnFile, true);
+    assert.equal(created.data.w9.tin, undefined);
+    assert.equal(JSON.stringify(created.data).includes("912701234"), false);
+    assert.equal(JSON.stringify(created.data).includes(tin), false);
+    const row = harness.db.prepare("SELECT tin_ciphertext, ssn_last4_ciphertext FROM employees WHERE id = ?").get(created.data.id);
+    assert.equal(row.tin_ciphertext.includes("912701234"), false);
+    assert.equal(decryptString(row.tin_ciphertext), "912701234");
+    assert.equal(decryptString(row.ssn_last4_ciphertext), "1234");
+    const crewReveal = await request(harness.base, `/api/admin/employees/${created.data.id}/w9-tin/reveal`, {
+      method: "POST",
+      token: crew.data.token,
+      body: {},
+    });
+    assert.equal(crewReveal.response.status, 403);
+    const revealed = await request(harness.base, `/api/admin/employees/${created.data.id}/w9-tin/reveal`, {
+      method: "POST",
+      token: login.data.token,
+      body: {},
+    });
+    assert.equal(revealed.response.status, 200);
+    assert.equal(revealed.data.tin, "912-70-1234");
+    const audit = harness.db
+      .prepare("SELECT after_json FROM admin_audit WHERE action = 'w9.reveal' AND target_id = ?")
+      .get(created.data.id);
+    assert.equal(audit.after_json.includes("912701234"), false);
+    assert.equal(audit.after_json.includes("912-70-1234"), false);
   } finally {
     await harness.close();
   }

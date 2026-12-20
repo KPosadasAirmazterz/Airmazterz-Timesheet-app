@@ -57,17 +57,10 @@ function packet(overrides = {}) {
     state: "TX",
     zip: "75201",
     ssn: "123-45-6789",
-    w4: {
-      exempt: false,
-      filingStatus: "single",
-      step2: "none",
-      claimDependents: false,
-      qualifyingChildren: 0,
-      otherDependents: 0,
-      otherCredits: "0",
-      otherIncome: "0",
-      deductions: "0",
-      extraWithholding: "0",
+    w9: {
+      businessName: "",
+      taxClass: "individual",
+      certified: true,
     },
     i9: {
       dateOfBirth: "1990-04-02",
@@ -208,6 +201,8 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     const hirePage = await request(base, `/hire/${"b".repeat(43)}`);
     assert.equal(hirePage.response.status, 200);
     assert.match(hirePage.text, /name="ssn"/);
+    assert.match(hirePage.text, /1099 \/ W-9/);
+    assert.doesNotMatch(hirePage.text, /Form W-4/);
     assert.match(hirePage.text, /Section 2/);
     assert.doesNotMatch(hirePage.text, /123-45-6789/);
 
@@ -284,20 +279,20 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
 
     const badSsn = await request(base, `/api/hire/${live}`, { method: "POST", body: packet({ ssn: "000-00-0000" }) });
     assert.equal(badSsn.response.status, 400);
-    assert.match(badSsn.data.error, /Social Security number/);
+    assert.match(badSsn.data.error, /TIN must be 9 numbers/);
     assert.equal(JSON.stringify(badSsn.data).includes("000-00-0000"), false);
 
-    const noFiling = packet();
-    noFiling.w4.filingStatus = "";
-    const filing = await request(base, `/api/hire/${live}`, { method: "POST", body: noFiling });
-    assert.equal(filing.response.status, 400);
-    assert.match(filing.data.error, /filing status/i);
+    const noClass = packet();
+    noClass.w9.taxClass = "";
+    const taxClass = await request(base, `/api/hire/${live}`, { method: "POST", body: noClass });
+    assert.equal(taxClass.response.status, 400);
+    assert.match(taxClass.data.error, /tax classification/i);
 
-    const exemptBody = packet();
-    exemptBody.w4 = { ...exemptBody.w4, exempt: true, filingStatus: "single", qualifyingChildren: 1 };
-    const exempted = await request(base, `/api/hire/${live}`, { method: "POST", body: exemptBody });
-    assert.equal(exempted.response.status, 400);
-    assert.match(exempted.data.error, /Steps 2, 3, and 4/);
+    const uncertified = packet();
+    uncertified.w9.certified = false;
+    const certified = await request(base, `/api/hire/${live}`, { method: "POST", body: uncertified });
+    assert.equal(certified.response.status, 400);
+    assert.match(certified.data.error, /W-9 certification/);
 
     const noType = packet();
     noType.directDeposit.accountType = "money-market";
@@ -339,8 +334,9 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(row.ack_handbook, 0);
     assert.equal(decryptString(row.signature_png_ciphertext), SIGNATURE_PNG);
     assert.equal(raw.includes(Buffer.from("data:image/png;base64,")), false);
-    assert.equal(row.w4_revision, "2026");
-    assert.equal(row.step3_total_cents, 0);
+    assert.equal(row.tax_form, "w9");
+    assert.equal(row.w9_tax_class, "individual");
+    assert.equal(row.w9_certified, 1);
     assert.notEqual(row.signed_at, "");
 
     const anon = await request(base, `/api/admin/applicants/${submitted.data.id}/packet`);
@@ -362,7 +358,9 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
 
     const viewed = await request(base, `/api/admin/applicants/${submitted.data.id}/packet`, { token });
     assert.equal(viewed.response.status, 200);
-    assert.equal(viewed.data.w4.ssnMasked, "***-**-6789");
+    assert.equal(viewed.data.w9.tinMasked, "***-**-6789");
+    assert.equal(viewed.data.w9.taxClass, "individual");
+    assert.equal(viewed.data.w4, null);
     assert.equal(viewed.data.directDeposit.accountMasked.endsWith("3210"), true);
     assert.equal(JSON.stringify(viewed.data).includes("123-45-6789"), false);
     assert.equal(JSON.stringify(viewed.data).includes("123456789"), false);
@@ -393,7 +391,7 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     assert.equal(JSON.stringify(audits).includes("123-45-6789"), false);
     assert.equal(JSON.stringify(audits).includes("123456789"), false);
     assert.equal(JSON.stringify(audits).includes("9876543210"), false);
-    assert.match(audits.find((entry) => entry.action === "new_hire.reveal").after_json, /Social Security number/);
+    assert.match(audits.find((entry) => entry.action === "new_hire.reveal").after_json, /Social Security number, ITIN, or EIN/);
 
     const attached = await request(base, `/api/admin/applicants/${submitted.data.id}/packet/worker`, {
       method: "POST",
@@ -405,7 +403,7 @@ test("a packet needs a live link, stores ciphertext, and stays admin-only", asyn
     const workerPacket = await request(base, `/api/admin/workers/${workerId}/packet`, { token });
     assert.equal(workerPacket.response.status, 200);
     assert.equal(workerPacket.data.worker.name, "Hire Worker");
-    assert.equal(workerPacket.data.packet.w4.ssnMasked, "***-**-6789");
+    assert.equal(workerPacket.data.packet.w9.tinMasked, "***-**-6789");
     assert.equal(JSON.stringify(workerPacket.data).includes("123456789"), false);
 
     const shell = await request(base, `/admin/workers/${workerId}`);
@@ -472,16 +470,19 @@ test("apply and admin packet screens have Spanish for every visible string", () 
   assert.doesNotMatch(source, /PLACEHOLDER:|TEXTO PROVISIONAL/);
 });
 
-test("a direct-deposit step 3 total uses the 2026 Form W-4 amounts", async () => {
+test("a new-hire packet stores the 1099 / W-9 and leaves a blank tax number optional", async () => {
   const harness = await start();
   try {
+    const applyPage = await request(harness.base, "/apply");
+    assert.equal(applyPage.response.status, 200);
+    assert.doesNotMatch(applyPage.text, /name="ssn"/);
     const submitted = await request(harness.base, "/api/apply", { method: "POST", ip: "203.0.113.60", body: application() });
     assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
-    await createEmployee(harness.db, { username: "math.admin", name: "Math Admin", pin: "correct-horse", role: "admin" });
+    await createEmployee(harness.db, { username: "blank.admin", name: "Blank Admin", pin: "correct-horse", role: "admin" });
     const login = await request(harness.base, "/api/login", {
       method: "POST",
       ip: "203.0.113.61",
-      body: { username: "math.admin", pin: "correct-horse" },
+      body: { username: "blank.admin", pin: "correct-horse" },
     });
     const sent = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
       method: "POST",
@@ -490,27 +491,75 @@ test("a direct-deposit step 3 total uses the 2026 Form W-4 amounts", async () =>
     });
     const hired = await request(harness.base, `/api/hire/${hireToken(sent.data.url)}`, {
       method: "POST",
-      body: packet({
-        w4: {
-          exempt: false,
-          filingStatus: "married_joint",
-          step2: "two_jobs",
-          claimDependents: true,
-          qualifyingChildren: 2,
-          otherDependents: 1,
-          otherCredits: "25.50",
-          otherIncome: "100",
-          deductions: "0",
-          extraWithholding: "10",
-        },
-      }),
+      body: packet({ ssn: "" }),
     });
     assert.equal(hired.response.status, 201, hired.data?.error || hired.text);
-    const row = harness.db.prepare("SELECT step3_total_cents, step4a_cents, step4c_cents, step2 FROM new_hire_packets").get();
-    assert.equal(row.step3_total_cents, 2 * 220000 + 50000 + 2550);
-    assert.equal(row.step4a_cents, 10000);
-    assert.equal(row.step4c_cents, 1000);
-    assert.equal(row.step2, "two_jobs");
+    const row = harness.db.prepare("SELECT tax_form, w9_tax_class, ssn_ciphertext FROM new_hire_packets").get();
+    assert.equal(row.tax_form, "w9");
+    assert.equal(row.w9_tax_class, "individual");
+    assert.equal(row.ssn_ciphertext, null);
+    const viewed = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet`, { token: login.data.token });
+    assert.equal(viewed.response.status, 200);
+    assert.equal(viewed.data.w9.tinOnFile, false);
+    assert.equal(viewed.data.w9.tinMasked, "");
+    const revealed = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet/reveal`, {
+      method: "POST",
+      token: login.data.token,
+      body: { field: "ssn" },
+    });
+    assert.equal(revealed.response.status, 404);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an entered ITIN is encrypted and only an admin can open it", async () => {
+  const harness = await start();
+  try {
+    const submitted = await request(harness.base, "/api/apply", {
+      method: "POST",
+      ip: "203.0.113.62",
+      body: application({ email: "itin.fake@example.com" }),
+    });
+    assert.equal(submitted.response.status, 201, submitted.data?.error || submitted.text);
+    await createEmployee(harness.db, { username: "itin.admin", name: "ITIN Admin", pin: "correct-horse", role: "admin" });
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.63",
+      body: { username: "itin.admin", pin: "correct-horse" },
+    });
+    const sent = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/hire-link`, {
+      method: "POST",
+      token: login.data.token,
+      body: {},
+    });
+    const itin = "912-70-1234";
+    const hired = await request(harness.base, `/api/hire/${hireToken(sent.data.url)}`, {
+      method: "POST",
+      body: packet({ ssn: itin, w9: { businessName: "Fake LLC", taxClass: "llc", certified: true } }),
+    });
+    assert.equal(hired.response.status, 201, hired.data?.error || hired.text);
+    assert.equal(JSON.stringify(hired.data).includes("912701234"), false);
+    const raw = fs.readFileSync(harness.dbPath);
+    assert.equal(raw.includes(Buffer.from("912701234")), false);
+    assert.equal(raw.includes(Buffer.from(itin)), false);
+    const row = harness.db.prepare("SELECT ssn_ciphertext, w9_business_name, w9_tax_class FROM new_hire_packets").get();
+    assert.equal(decryptString(row.ssn_ciphertext), "912701234");
+    assert.equal(row.w9_business_name, "Fake LLC");
+    assert.equal(row.w9_tax_class, "llc");
+    const viewed = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet`, { token: login.data.token });
+    assert.equal(viewed.data.w9.tinMasked, "***-**-1234");
+    assert.equal(JSON.stringify(viewed.data).includes("912701234"), false);
+    const revealed = await request(harness.base, `/api/admin/applicants/${submitted.data.id}/packet/reveal`, {
+      method: "POST",
+      token: login.data.token,
+      body: { field: "ssn" },
+    });
+    assert.equal(revealed.response.status, 200);
+    assert.equal(revealed.data.value, "912-70-1234");
+    const audit = harness.db.prepare("SELECT after_json FROM admin_audit WHERE action = 'new_hire.reveal'").get();
+    assert.equal(audit.after_json.includes("912701234"), false);
+    assert.equal(audit.after_json.includes("912-70-1234"), false);
   } finally {
     await harness.close();
   }
@@ -522,12 +571,12 @@ test("new-hire form wording renders from the content file", async () => {
     const page = await request(harness.base, `/hire/${"c".repeat(43)}`);
     assert.equal(page.response.status, 200);
     assert.match(page.text, /name="ssn"/);
+    assert.match(page.text, /1099 \/ W-9/);
+    assert.doesNotMatch(page.text, /Form W-4/);
     assert.match(page.text, /Section 2/);
     for (const sentence of [
-      HIRE_COPY.w4.nameHelp,
-      HIRE_COPY.w4.perjury,
-      HIRE_COPY.w4.exemption,
-      HIRE_COPY.w4.signatureLine,
+      HIRE_COPY.w9.nameHelp,
+      HIRE_COPY.w9.certification,
       HIRE_COPY.i9.attestation,
       HIRE_COPY.i9.sectionHelp,
       HIRE_COPY.deposit.authorization,
@@ -538,7 +587,7 @@ test("new-hire form wording renders from the content file", async () => {
     }
     assert.match(page.text, /Last Name \(Family Name\)/);
     assert.match(page.text, /U\.S\. Social Security Number/);
-    assert.match(page.text, /Employee's signature \(This form is not valid unless you sign it\.\)/);
+    assert.match(page.text, /Social Security number, ITIN, or EIN \(optional\)/);
     assert.match(page.text, /id="signature-pad"/);
     assert.equal(page.text.includes('id="signature"'), false);
     assert.doesNotMatch(page.text, /Placeholder\.|PLACEHOLDER:|LEGAL REVIEW NEEDED|employee handbook/i);

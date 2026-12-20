@@ -443,6 +443,21 @@ const es = {
   "Refresh the page and try again.": "Actualiza la página e inténtalo otra vez.",
   "No last 4 is on file.": "No hay últimos 4 guardados.",
   "Show last 4": "Ver últimos 4",
+  "The office offered you work. This packet is the 1099 / W-9, Form I-9 Section 1, direct deposit, and your signature. It is not a new application.":
+    "La oficina te ofreció trabajo. Estos documentos son el 1099 / W-9, la Sección 1 del I-9, el depósito directo y tu firma. No es una solicitud nueva.",
+  "This packet does not ask you to upload a photo of an ID. The office reviews those documents after you start.":
+    "Estos documentos no piden una foto de una identificación. La oficina revisa esos documentos después de que empieces.",
+  "This is the tax form for contract work. Name and address come from the employment application.":
+    "Este es el formulario de impuestos para trabajo por contrato. El nombre y la dirección salen de la solicitud.",
+  "Social Security number, ITIN, or EIN (optional)": "Número de seguro social, ITIN o EIN (opcional)",
+  "You can leave this blank and continue. If you enter a number, it is stored encrypted.":
+    "Puedes dejarlo en blanco y continuar. Si escribes un número, se guarda cifrado.",
+  "This signature covers the 1099 / W-9, Form I-9 Section 1, direct deposit, and the acknowledgements.":
+    "Esta firma cubre el 1099 / W-9, la Sección 1 del I-9, el depósito directo y los acuses de recibo.",
+  "W-9 certification": "Certificación del W-9",
+  "Social Security number, ITIN, or EIN": "Número de seguro social, ITIN o EIN",
+  "Social Security number, ITIN, or EIN: not entered": "Número de seguro social, ITIN o EIN: no se anotó",
+  "No TIN is on file.": "No hay un número de impuestos guardado.",
   "1099 / W-9": "1099 / W-9",
   "This is the tax form for contract work. Your name and address are filled in from the packet. The tax number is not saved on this phone.":
     "Este es el formulario de impuestos para trabajo por contrato. Tu nombre y dirección vienen de los documentos. El número de impuestos no se guarda en este teléfono.",

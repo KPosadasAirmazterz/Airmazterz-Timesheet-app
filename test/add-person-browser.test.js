@@ -72,12 +72,14 @@ test("admin can see and use Add worker and Add foreman on a phone and a desktop"
 
     await page.locator("#tab-roster").click();
     await page.locator("#create-worker button[type=submit]").waitFor();
-    await scrollToHeading(page, "New worker");
-    assertOnScreen(await buttonBox(page, "#create-worker button[type=submit]"), "Add worker");
+    await scrollToHeading(page, "Add employee");
+    await page.locator("#create-worker button[type=submit]").scrollIntoViewIfNeeded();
+    assertOnScreen(await buttonBox(page, "#create-worker button[type=submit]"), "Add employee");
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await scrollToHeading(page, "New worker");
-    assertOnScreen(await buttonBox(page, "#create-worker button[type=submit]"), "Add worker");
+    await scrollToHeading(page, "Add employee");
+    await page.locator("#create-worker button[type=submit]").scrollIntoViewIfNeeded();
+    assertOnScreen(await buttonBox(page, "#create-worker button[type=submit]"), "Add employee");
 
     await page.setViewportSize({ width: 360, height: 700 });
     await page.locator("#create-worker [name=name]").fill("Fake Worker");

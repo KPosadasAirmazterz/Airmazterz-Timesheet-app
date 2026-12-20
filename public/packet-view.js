@@ -109,9 +109,8 @@ export function renderPacket(parent, packet, { onReveal }) {
   card.append(el(
     "p",
     "hint",
-    t("This signature covers Form W-4 Step 5, Form I-9 Section 1, direct deposit, and the acknowledgements."),
+    t("This signature covers the 1099 / W-9, Form I-9 Section 1, direct deposit, and the acknowledgements."),
   ));
-  card.append(el("p", null, t("Texas has no state income-tax withholding form.")));
   card.append(el(
     "p",
     null,
@@ -131,22 +130,36 @@ export function renderPacket(parent, packet, { onReveal }) {
   );
   card.append(facts);
 
-  card.append(el("h3", null, t("Form W-4 ({revision})", { revision: packet.w4.revision })));
-  const w4 = el("dl", "detail-list");
-  w4.append(
-    term("Filing status", packet.w4.filingStatus ? t(FILING[packet.w4.filingStatus] || packet.w4.filingStatus) : t("Not entered")),
-    term("Exempt from withholding", packet.w4.exempt ? t("Yes") : t("No")),
-    term("Step 2", t(STEP2[packet.w4.step2] || packet.w4.step2)),
-    term("Qualifying children under age 17", String(packet.w4.qualifyingChildren)),
-    term("Other dependents", String(packet.w4.otherDependents)),
-    term("Other credits", money(packet.w4.otherCreditsCents)),
-    term("Step 3 total", money(packet.w4.step3TotalCents)),
-    term("Other income", money(packet.w4.otherIncomeCents)),
-    term("Deductions", money(packet.w4.deductionsCents)),
-    term("Extra withholding", money(packet.w4.extraWithholdingCents)),
-  );
-  card.append(w4);
-  addSecret(card, "Social Security number", packet.w4.ssnMasked, "ssn", onReveal);
+  if (packet.w9) {
+    card.append(el("h3", null, t("1099 / W-9")));
+    const w9 = el("dl", "detail-list");
+    w9.append(
+      term("Legal name", packet.w9.legalName),
+      term("Business name", packet.w9.businessName),
+      term("Tax classification", t(packet.w9.taxClassLabel || packet.w9.taxClass || "Not entered")),
+      term("W-9 certification", packet.w9.certified ? t("Yes") : t("No")),
+    );
+    card.append(w9);
+    if (packet.w9.tinMasked) addSecret(card, "Social Security number, ITIN, or EIN", packet.w9.tinMasked, "ssn", onReveal);
+    else card.append(el("p", "hint", t("Social Security number, ITIN, or EIN: not entered")));
+  } else if (packet.w4) {
+    card.append(el("h3", null, t("Form W-4 ({revision})", { revision: packet.w4.revision })));
+    const w4 = el("dl", "detail-list");
+    w4.append(
+      term("Filing status", packet.w4.filingStatus ? t(FILING[packet.w4.filingStatus] || packet.w4.filingStatus) : t("Not entered")),
+      term("Exempt from withholding", packet.w4.exempt ? t("Yes") : t("No")),
+      term("Step 2", t(STEP2[packet.w4.step2] || packet.w4.step2)),
+      term("Qualifying children under age 17", String(packet.w4.qualifyingChildren)),
+      term("Other dependents", String(packet.w4.otherDependents)),
+      term("Other credits", money(packet.w4.otherCreditsCents)),
+      term("Step 3 total", money(packet.w4.step3TotalCents)),
+      term("Other income", money(packet.w4.otherIncomeCents)),
+      term("Deductions", money(packet.w4.deductionsCents)),
+      term("Extra withholding", money(packet.w4.extraWithholdingCents)),
+    );
+    card.append(w4);
+    addSecret(card, "Social Security number", packet.w4.ssnMasked, "ssn", onReveal);
+  }
 
   card.append(el("h3", null, t("Form I-9, Section {section} ({revision})", {
     section: packet.i9.section,

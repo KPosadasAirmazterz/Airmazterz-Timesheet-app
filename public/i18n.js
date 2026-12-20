@@ -98,6 +98,8 @@ const spanish = {
   "Partnership": "Sociedad",
   "Mailing address": "Dirección postal",
   "TIN": "Número de impuestos",
+  "Not entered": "No se anotó",
+  "Social Security number, ITIN, or EIN: not entered": "Número de seguro social, ITIN o EIN: no se anotó",
   "Finish 1099 / W-9": "Terminar 1099 / W-9",
   "Last 4 of SSN": "Últimos 4 del seguro social",
   "Existing employee packet": "Documentos de empleado actual",
@@ -629,8 +631,8 @@ const spanish = {
     "Por cuánto tiempo se guardan los datos personales de solicitantes y trabajadores anteriores.",
   "Nothing is deleted on its own. Use Delete expired records when you are ready.":
     "Nada se borra solo. Usa Eliminar registros vencidos cuando estés listo.",
-  "Tax records such as Form W-4 and pay data are normally kept 4 years. This period is under 4 years. Hours and pay rates stay. A lawyer should confirm this period.":
-    "Los registros de impuestos, como el formulario W-4 y los datos de pago, normalmente se guardan 4 años. Este plazo es menor de 4 años. Las horas y las tarifas de pago se quedan. Un abogado debe confirmar este plazo.",
+  "Tax records such as the 1099 / W-9 and pay data are normally kept 4 years. This period is under 4 years. Hours and pay rates stay. A lawyer should confirm this period.":
+    "Los registros de impuestos, como el 1099 / W-9 y los datos de pago, normalmente se guardan 4 años. Este plazo es menor de 4 años. Las horas y las tarifas de pago se quedan. Un abogado debe confirmar este plazo.",
   "Saved the retention period.": "Se guardó el plazo de conservación.",
   "Records past retention": "Registros fuera del plazo",
   "No records are past the retention period.": "Ningún registro pasó el plazo de conservación.",
@@ -642,8 +644,8 @@ const spanish = {
   "Eligible since {date}": "Se puede borrar desde el {date}",
   "Form I-9 is kept until {date}. That is the later of 3 years after the hire date or 1 year after the worker left.":
     "El formulario I-9 se conserva hasta el {date}. Es lo que ocurra más tarde: 3 años después de la contratación o 1 año después de que el trabajador salió.",
-  "Removes the application and the new-hire packet: W-4, I-9, direct deposit, and signature.":
-    "Quita la solicitud y los documentos de nuevo ingreso: W-4, I-9, depósito directo y firma.",
+  "Removes the application and the new-hire packet: 1099 / W-9, I-9, direct deposit, and signature.":
+    "Quita la solicitud y los documentos de nuevo ingreso: 1099 / W-9, I-9, depósito directo y firma.",
   "Removes the application.": "Quita la solicitud.",
   "Removes the name, sign-in, and new-hire packet. Hours and pay rates stay.":
     "Quita el nombre, el acceso y los documentos de nuevo ingreso. Las horas y las tarifas de pago se quedan.",
