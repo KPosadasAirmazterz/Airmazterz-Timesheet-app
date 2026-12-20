@@ -121,8 +121,12 @@ function readSignup(body) {
   }
   const pinError = newPinError(pin);
   if (pinError) throw fail(400, pinError);
-  const last4 = typeof body.last4 === "string" ? body.last4.trim() : "";
-  if (!/^\d{4}$/.test(last4)) throw fail(400, "Last 4 must be 4 numbers.");
+  let last4 = "";
+  if (body.last4 != null && body.last4 !== "") {
+    if (typeof body.last4 !== "string") throw fail(400, "Last 4 must be 4 numbers.");
+    last4 = body.last4.trim();
+    if (last4 && !/^\d{4}$/.test(last4)) throw fail(400, "Last 4 must be 4 numbers.");
+  }
   let phone = "";
   if (typeof body.phone === "string" && body.phone.trim()) phone = normalizePhone(body.phone, "Phone");
   else if (body.phone != null && typeof body.phone !== "string") throw fail(400, "Phone is invalid.");
@@ -151,7 +155,7 @@ async function createPending(db, body, origin, now) {
   if (taken) throw fail(409, "Username is taken, try another.");
   const passwordHash = await bcrypt.hash(signup.pin, BCRYPT_COST);
   const pinCiphertext = sealPin(signup.pin);
-  const last4Cipher = encryptString(signup.last4);
+  const last4Cipher = signup.last4 ? encryptString(signup.last4) : null;
   const statusToken = crypto.randomBytes(32).toString("base64url");
   const employeeId = crypto.randomUUID();
   const applicationId = crypto.randomUUID();

@@ -338,6 +338,11 @@ function existingValue(id) {
   return document.querySelector(id).value.trim();
 }
 
+function last4Problem(value) {
+  if (!value) return "";
+  return /^\d{4}$/.test(value) ? "" : "Last 4 must be 4 numbers.";
+}
+
 function phoneProblem(value) {
   if (!value) return "";
   const digits = value.replace(/\D/g, "");
@@ -361,7 +366,7 @@ function fieldProblems() {
     username: usernameProblem(existingValue("#existing-username")),
     pin: newPinError(pin) || "",
     confirm: pin !== confirmPin ? "PIN and confirmation do not match." : "",
-    last4: /^\d{4}$/.test(existingValue("#existing-last4")) ? "" : "Last 4 must be 4 numbers.",
+    last4: last4Problem(existingValue("#existing-last4")),
     phone: phoneProblem(existingValue("#existing-phone")),
   };
 }

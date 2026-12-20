@@ -296,14 +296,159 @@ test("signing in before approval does not open the timesheet", async () => {
   }
 });
 
+test("an existing employee can sign up with last 4 left blank and still get approved", async () => {
+  const harness = await start();
+  try {
+    const applyPage = await request(harness.base, "/apply");
+    assert.match(applyPage.text, />Last 4 of SSN</);
+    assert.doesNotMatch(applyPage.text, /Last 4 of SSN \(optional\)/);
+    assert.doesNotMatch(applyPage.text, /id="existing-last4"[^>]*required/);
+    await createEmployee(harness.db, { username: "office.admin", name: "Office Admin", pin: "correct-horse", role: "admin" });
+    const omitted = signup({ username: "blank.last4", firstName: "Riley", lastName: "Blank" });
+    delete omitted.last4;
+    const created = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.41",
+      body: omitted,
+    });
+    assert.equal(created.response.status, 201, created.data.error);
+    assert.equal(created.data.last4, undefined);
+
+    const blank = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.42",
+      body: signup({ last4: "   ", username: "spaces.last4", firstName: "Sam", lastName: "Space" }),
+    });
+    assert.equal(blank.response.status, 201, blank.data.error);
+
+    const row = harness.db.prepare("SELECT * FROM employees WHERE username = ?").get("blank.last4");
+    assert.equal(row.ssn_last4_ciphertext, null);
+    assert.equal(row.pending_approval, 1);
+    assert.equal(row.active, 0);
+
+    const waiting = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.43",
+      body: { username: "blank.last4", pin: "135792" },
+    });
+    assert.equal(waiting.response.status, 403);
+    assert.equal(waiting.data.error, "Your account is waiting for office approval.");
+
+    const finished = await request(harness.base, `/api/hire/${hireToken(created.data.hireUrl)}`, {
+      method: "POST",
+      ip: "203.0.113.44",
+      body: packet({ firstName: "Riley", lastName: "Blank" }),
+    });
+    assert.equal(finished.response.status, 201, finished.data.error);
+
+    const admin = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.45",
+      body: { username: "office.admin", pin: "correct-horse" },
+    });
+    const people = await request(harness.base, "/api/admin/applicants", { token: admin.data.token });
+    const person = people.data.applicants.find((item) => item.username === "blank.last4" || item.fullName === "Riley Blank");
+    assert.ok(person);
+    const detail = await request(harness.base, `/api/admin/applicants/${person.id}`, { token: admin.data.token });
+    assert.equal(detail.data.source, "existing");
+    assert.equal(detail.data.username, "blank.last4");
+    assert.equal(detail.data.hasLast4, false);
+    assert.equal(detail.data.last4, undefined);
+
+    const revealed = await request(harness.base, `/api/admin/employees/${row.id}/ssn-last4/reveal`, {
+      method: "POST",
+      token: admin.data.token,
+      body: {},
+    });
+    assert.equal(revealed.response.status, 200);
+    assert.equal(revealed.data.viewable, false);
+    assert.equal(revealed.data.message, "No last 4 is on file.");
+    assert.equal(revealed.data.last4, undefined);
+
+    const approved = await request(harness.base, `/api/admin/applicants/${person.id}/approve`, {
+      method: "POST",
+      token: admin.data.token,
+      body: {},
+    });
+    assert.equal(approved.response.status, 201, approved.data.error);
+    assert.equal(approved.data.worker.keptLogin, true);
+    assert.equal(approved.data.worker.username, "blank.last4");
+
+    const after = harness.db.prepare("SELECT * FROM employees WHERE id = ?").get(row.id);
+    assert.equal(after.active, 1);
+    assert.equal(after.pending_approval, 0);
+    assert.equal(after.ssn_last4_ciphertext, null);
+
+    const roster = await request(harness.base, "/api/admin/roster", { token: admin.data.token });
+    const worker = roster.data.workers.find((item) => item.username === "blank.last4");
+    assert.ok(worker);
+    assert.equal(worker.hasLast4, false);
+    assert.equal(worker.last4, undefined);
+
+    const login = await request(harness.base, "/api/login", {
+      method: "POST",
+      ip: "203.0.113.46",
+      body: { username: "blank.last4", pin: "135792" },
+    });
+    assert.equal(login.response.status, 200);
+    assert.equal(login.data.employee.username, "blank.last4");
+    assert.equal(login.data.employee.last4, undefined);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a blank SSN, ITIN, or EIN does not block the packet or the standalone W-9", async () => {
+  const harness = await start();
+  try {
+    const hirePage = await request(harness.base, `/hire/${"c".repeat(43)}`);
+    assert.match(hirePage.text, />SSN, ITIN, or EIN</);
+    assert.doesNotMatch(hirePage.text, /ITIN, or EIN \(optional\)/);
+    assert.doesNotMatch(hirePage.text, /You can leave this blank and continue/);
+    const created = await request(harness.base, "/api/existing-employee", {
+      method: "POST",
+      ip: "203.0.113.47",
+      body: signup({ last4: "", username: "blank.tin", firstName: "Riley", lastName: "Blank" }),
+    });
+    assert.equal(created.response.status, 201, created.data.error);
+    const finished = await request(harness.base, `/api/hire/${hireToken(created.data.hireUrl)}`, {
+      method: "POST",
+      ip: "203.0.113.48",
+      body: packet({ firstName: "Riley", lastName: "Blank", ssn: "" }),
+    });
+    assert.equal(finished.response.status, 201, finished.data.error);
+    const row = harness.db.prepare("SELECT id FROM employees WHERE username = ?").get("blank.tin");
+    const packetRow = harness.db.prepare("SELECT ssn_ciphertext FROM new_hire_packets").get();
+    assert.equal(packetRow.ssn_ciphertext, null);
+    const stored = harness.db.prepare("SELECT tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(row.id);
+    assert.equal(stored.tin_ciphertext, null);
+
+    harness.db.prepare("DELETE FROM contractor_w9 WHERE employee_id = ?").run(row.id);
+    const saved = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(created.data.statusToken, { tin: "" }),
+    });
+    assert.equal(saved.response.status, 201, saved.data.error);
+    const standalone = harness.db.prepare("SELECT tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(row.id);
+    assert.equal(standalone.tin_ciphertext, null);
+    const badTin = await request(harness.base, "/api/existing-employee/w9", {
+      method: "POST",
+      body: w9(created.data.statusToken, { tin: "12" }),
+    });
+    assert.equal(badTin.response.status, 409);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a bad last 4 is rejected and never stored", async () => {
   const harness = await start();
   try {
-    for (const [index, last4] of ["123", "12345", "12a4", "12 4", ""].entries()) {
+    for (const [index, last4] of ["123", "12345", "12a4", "12 4"].entries()) {
       const result = await request(harness.base, "/api/existing-employee", {
         method: "POST",
         ip: `203.0.113.${40 + index}`,
-        body: signup({ last4, username: `bad.${last4.length}.${last4.replace(/\W/g, "x") || "blank"}` }),
+        body: signup({ last4, username: `bad.${last4.length}.${last4.replace(/\W/g, "x")}` }),
       });
       assert.equal(result.response.status, 400, last4);
       assert.equal(result.data.error, "Last 4 must be 4 numbers.");
