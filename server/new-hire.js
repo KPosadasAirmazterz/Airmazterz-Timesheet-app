@@ -6,7 +6,6 @@ import { randomPin } from "./pin-store.js";
 import {
   decryptString,
   encryptString,
-  formatSsn,
   MASKED_DATE,
   maskSsn,
   maskTail,
@@ -35,6 +34,14 @@ export const W4_REVISION = "2026";
 export const I9_REVISION = "01/20/25";
 export const CHILD_CREDIT_CENTS = 220_000;
 export const OTHER_DEPENDENT_CENTS = 50_000;
+const TAX_CLASSES = new Set(["individual", "llc", "c_corp", "s_corp", "partnership"]);
+const TAX_LABELS = {
+  individual: "Individual / sole proprietor",
+  llc: "LLC",
+  c_corp: "C Corporation",
+  s_corp: "S Corporation",
+  partnership: "Partnership",
+};
 
 const STATES = [
   "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL",
@@ -56,7 +63,7 @@ const PACKET_FIELDS = [
   "state",
   "zip",
   "ssn",
-  "w4",
+  "w9",
   "i9",
   "directDeposit",
   "emergency",
@@ -64,18 +71,7 @@ const PACKET_FIELDS = [
   "signaturePng",
 ];
 
-const W4_FIELDS = [
-  "exempt",
-  "filingStatus",
-  "step2",
-  "claimDependents",
-  "qualifyingChildren",
-  "otherDependents",
-  "otherCredits",
-  "otherIncome",
-  "deductions",
-  "extraWithholding",
-];
+const W9_FIELDS = ["businessName", "taxClass", "certified"];
 
 const I9_FIELDS = [
   "dateOfBirth",
@@ -109,7 +105,7 @@ const CITIZENSHIP = new Set(["citizen", "noncitizen_national", "permanent_reside
 const DOCUMENTS = new Set(["none", "a_number", "i94", "passport"]);
 
 const REVEAL_FIELDS = {
-  ssn: { column: "ssn_ciphertext", label: "Social Security number", format: "ssn" },
+  ssn: { column: "ssn_ciphertext", label: "Social Security number, ITIN, or EIN", format: "tin" },
   dateOfBirth: { column: "dob_ciphertext", label: "Date of birth", format: "date" },
   routingNumber: { column: "routing_ciphertext", label: "Routing number", format: "text" },
   accountNumber: { column: "account_ciphertext", label: "Account number", format: "text" },
@@ -226,17 +222,19 @@ function wholeCount(value, label) {
   return value;
 }
 
-function normalizeSsn(value) {
-  if (typeof value !== "string") fail(400, "Enter a 9-digit Social Security number.");
+function normalizeTin(value) {
+  if (value == null || value === "") return "";
+  if (typeof value !== "string") fail(400, "TIN must be 9 numbers.");
   const digits = value.replace(/\D/g, "");
-  if (!/^\d{9}$/.test(digits)) fail(400, "Enter a 9-digit Social Security number.");
-  const area = digits.slice(0, 3);
-  const group = digits.slice(3, 5);
-  const serial = digits.slice(5);
-  if (area === "000" || area === "666" || area.startsWith("9") || group === "00" || serial === "0000") {
-    fail(400, "Enter a valid Social Security number.");
-  }
+  if (!digits) return "";
+  if (!/^\d{9}$/.test(digits) || /^0+$/.test(digits)) fail(400, "TIN must be 9 numbers.");
   return digits;
+}
+
+function formatTin(digits) {
+  const d = String(digits).replace(/\D/g, "");
+  if (d.length !== 9) return d;
+  return `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}`;
 }
 
 function normalizeRouting(value) {
@@ -281,70 +279,18 @@ function optionalBlank(value, label, max, pattern) {
   return cleaned;
 }
 
-function readW4(body) {
-  const w4 = plainObject(body.w4, "Form W-4");
-  assertFields(w4, W4_FIELDS);
-  const exempt = flag(w4.exempt, "Exemption from withholding");
-  const filingStatus = w4.filingStatus == null || w4.filingStatus === "" ? "" : w4.filingStatus;
-  if (filingStatus !== "" && (typeof filingStatus !== "string" || !FILING.has(filingStatus))) {
-    fail(400, "Choose a filing status.");
+function readW9(body) {
+  const w9 = plainObject(body.w9, "1099 / W-9");
+  assertFields(w9, W9_FIELDS);
+  const businessName = cleanText(w9.businessName ?? "", "Business name", 80, { required: false });
+  if (typeof w9.taxClass !== "string" || !TAX_CLASSES.has(w9.taxClass)) {
+    fail(400, "Choose a tax classification.");
   }
-  const step2 = w4.step2 == null || w4.step2 === "" ? "" : w4.step2;
-  if (step2 !== "" && (typeof step2 !== "string" || !STEP2.has(step2))) fail(400, "Choose one option for Step 2.");
-  const claimDependents = flag(w4.claimDependents, "Step 3");
-  const qualifyingChildren = wholeCount(w4.qualifyingChildren, "Qualifying children");
-  const otherDependents = wholeCount(w4.otherDependents, "Other dependents");
-  const otherCredits = moneyToCents(w4.otherCredits, "Other credits");
-  const otherIncome = moneyToCents(w4.otherIncome, "Other income");
-  const deductions = moneyToCents(w4.deductions, "Deductions");
-  const extraWithholding = moneyToCents(w4.extraWithholding, "Extra withholding");
-
-  if (exempt) {
-    const blank = filingStatus === ""
-      && (step2 === "" || step2 === "none")
-      && claimDependents === false
-      && qualifyingChildren === 0
-      && otherDependents === 0
-      && otherCredits === 0
-      && otherIncome === 0
-      && deductions === 0
-      && extraWithholding === 0;
-    if (!blank) fail(400, "Exemption from withholding leaves Steps 2, 3, and 4 blank.");
-    return {
-      exempt: true,
-      filingStatus: "",
-      step2: "none",
-      claimDependents: false,
-      qualifyingChildren: 0,
-      otherDependents: 0,
-      otherCredits: 0,
-      step3Total: 0,
-      otherIncome: 0,
-      deductions: 0,
-      extraWithholding: 0,
-    };
-  }
-
-  if (!FILING.has(filingStatus)) fail(400, "Choose a filing status.");
-  if (!STEP2.has(step2)) fail(400, "Choose one option for Step 2.");
-  if (!claimDependents && (qualifyingChildren || otherDependents || otherCredits)) {
-    fail(400, "Step 3 amounts must be zero when you are not claiming Step 3.");
-  }
-  const step3Total = claimDependents
-    ? qualifyingChildren * CHILD_CREDIT_CENTS + otherDependents * OTHER_DEPENDENT_CENTS + otherCredits
-    : 0;
+  if (w9.certified !== true) fail(400, "Check the W-9 certification.");
   return {
-    exempt: false,
-    filingStatus,
-    step2,
-    claimDependents,
-    qualifyingChildren,
-    otherDependents,
-    otherCredits,
-    step3Total,
-    otherIncome,
-    deductions,
-    extraWithholding,
+    businessName,
+    taxClass: w9.taxClass,
+    certified: true,
   };
 }
 
@@ -526,8 +472,8 @@ export function readPacket(packet, application, now = new Date()) {
   }
   if (state !== application.state) fail(400, "State on the tax form must match the application.");
   const zip = readZip(body.zip, "ZIP code");
-  const ssn = normalizeSsn(body.ssn);
-  const w4 = readW4(body);
+  const ssn = normalizeTin(body.ssn);
+  const w9 = readW9(body);
   const i9 = readI9(body, now);
   const deposit = readDeposit(body);
   const bankName = deposit.bankName;
@@ -559,7 +505,7 @@ export function readPacket(packet, application, now = new Date()) {
     state,
     zip,
     ssn,
-    w4,
+    w9,
     i9,
     payMethod: deposit.payMethod,
     bankName,
@@ -594,7 +540,8 @@ export function insertPacket(db, applicationId, packet) {
        preparer_city, preparer_state, preparer_zip, preparer_signature,
        bank_name, routing_ciphertext, account_ciphertext, account_type, deposit_ack, pay_method, packet_ack,
        ack_at_will, ack_handbook, ack_truthful, ack_version,
-       emergency_name, emergency_relationship, emergency_phone, w4_revision, i9_revision
+       emergency_name, emergency_relationship, emergency_phone, w4_revision, i9_revision,
+       tax_form, w9_business_name, w9_tax_class, w9_certified
      ) VALUES (
        ?, ?, NULL, ?, ?, ?, ?,
        ?, ?, ?, ?,
@@ -607,7 +554,8 @@ export function insertPacket(db, applicationId, packet) {
        ?, ?, ?, ?, ?,
        ?, ?, ?, ?,
        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-       ?, ?, ?, ?, ?
+       ?, ?, ?, ?, ?,
+       ?, ?, ?, ?
      )`,
   ).run(
     crypto.randomUUID(),
@@ -625,18 +573,18 @@ export function insertPacket(db, applicationId, packet) {
     packet.city,
     packet.state,
     packet.zip,
-    encryptString(packet.ssn),
+    packet.ssn ? encryptString(packet.ssn) : null,
     encryptString(packet.i9.dateOfBirth),
-    packet.w4.filingStatus,
-    packet.w4.exempt ? 1 : 0,
-    packet.w4.step2,
-    packet.w4.qualifyingChildren,
-    packet.w4.otherDependents,
-    packet.w4.otherCredits,
-    packet.w4.step3Total,
-    packet.w4.otherIncome,
-    packet.w4.deductions,
-    packet.w4.extraWithholding,
+    "",
+    0,
+    "none",
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
     packet.i9.citizenship,
     packet.i9.workAuthorizationUntil,
     packet.i9.document,
@@ -667,8 +615,66 @@ export function insertPacket(db, applicationId, packet) {
     packet.emergencyName,
     packet.emergencyRelationship,
     packet.emergencyPhone,
-    W4_REVISION,
+    "",
     I9_REVISION,
+    "w9",
+    packet.w9.businessName,
+    packet.w9.taxClass,
+    1,
+  );
+}
+
+function copyPacketW9ToEmployee(db, applicationId, employeeId) {
+  const row = db.prepare("SELECT * FROM new_hire_packets WHERE application_id = ?").get(applicationId);
+  if (!row || row.tax_form !== "w9") return;
+  const signaturePng = openSecret(row.signature_png_ciphertext);
+  const tin = openSecret(row.ssn_ciphertext);
+  savePacketContractorW9(db, employeeId, applicationId, {
+    firstName: row.first_name,
+    middleInitial: row.middle_initial,
+    lastName: row.last_name,
+    address1: row.address1,
+    address2: row.address2,
+    city: row.postal_city,
+    state: row.postal_state,
+    zip: row.postal_zip,
+    ssn: tin,
+    signaturePng,
+    signedAt: row.signed_at,
+    w9: {
+      businessName: row.w9_business_name || "",
+      taxClass: row.w9_tax_class || "individual",
+    },
+  });
+}
+
+function savePacketContractorW9(db, employeeId, applicationId, packet) {
+  if (!employeeId) return;
+  if (db.prepare("SELECT id FROM contractor_w9 WHERE employee_id = ?").get(employeeId)) return;
+  const legalName = [packet.firstName, packet.middleInitial, packet.lastName].filter(Boolean).join(" ");
+  const signedDate = chicagoDate(new Date(packet.signedAt));
+  db.prepare(
+    `INSERT INTO contractor_w9 (
+       id, employee_id, application_id, legal_name, business_name, tax_class,
+       address1, address2, city, state, postal_zip, tin_ciphertext, signature_png_ciphertext,
+       certified, signed_at, signed_date
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+  ).run(
+    crypto.randomUUID(),
+    employeeId,
+    applicationId,
+    legalName,
+    packet.w9.businessName,
+    packet.w9.taxClass,
+    packet.address1,
+    packet.address2,
+    packet.city,
+    packet.state,
+    packet.zip,
+    packet.ssn ? encryptString(packet.ssn) : null,
+    encryptString(packet.signaturePng),
+    packet.signedAt,
+    signedDate,
   );
 }
 
@@ -702,6 +708,7 @@ function openSecret(payload) {
 
 function maskedPacket(row) {
   const ssn = openSecret(row.ssn_ciphertext);
+  const tinMasked = ssn ? maskSsn(ssn) : "";
   const routing = openSecret(row.routing_ciphertext);
   const account = openSecret(row.account_ciphertext);
   const aNumber = openSecret(row.a_number_ciphertext);
@@ -729,20 +736,34 @@ function maskedPacket(row) {
     },
     phone: row.application_phone,
     email: row.application_email,
-    w4: {
-      revision: row.w4_revision,
-      filingStatus: row.filing_status,
-      exempt: row.w4_exempt === 1,
-      step2: row.step2,
-      qualifyingChildren: row.step3_children,
-      otherDependents: row.step3_other_dependents,
-      otherCreditsCents: row.step3_other_credits_cents,
-      step3TotalCents: row.step3_total_cents,
-      otherIncomeCents: row.step4a_cents,
-      deductionsCents: row.step4b_cents,
-      extraWithholdingCents: row.step4c_cents,
-      ssnMasked: maskSsn(ssn),
-    },
+    taxForm: row.tax_form === "w9" ? "w9" : "w4",
+    w4: row.tax_form === "w9"
+      ? null
+      : {
+          revision: row.w4_revision,
+          filingStatus: row.filing_status,
+          exempt: row.w4_exempt === 1,
+          step2: row.step2,
+          qualifyingChildren: row.step3_children,
+          otherDependents: row.step3_other_dependents,
+          otherCreditsCents: row.step3_other_credits_cents,
+          step3TotalCents: row.step3_total_cents,
+          otherIncomeCents: row.step4a_cents,
+          deductionsCents: row.step4b_cents,
+          extraWithholdingCents: row.step4c_cents,
+          ssnMasked: tinMasked,
+        },
+    w9: row.tax_form === "w9"
+      ? {
+          legalName,
+          businessName: row.w9_business_name || "",
+          taxClass: row.w9_tax_class || "",
+          taxClassLabel: TAX_LABELS[row.w9_tax_class] || row.w9_tax_class || "",
+          certified: row.w9_certified === 1,
+          tinMasked,
+          tinOnFile: Boolean(ssn),
+        }
+      : null,
     i9: {
       revision: row.i9_revision,
       section: 1,
@@ -795,7 +816,7 @@ export function viewPacket(db, applicationId, viewer, surface = "Applicant recor
 }
 
 function presentRevealed(spec, plaintext) {
-  if (spec.format === "ssn") return formatSsn(plaintext);
+  if (spec.format === "ssn" || spec.format === "tin") return formatTin(plaintext);
   if (spec.format === "date") return plaintext;
   return plaintext;
 }
@@ -806,11 +827,13 @@ export function revealField(db, applicationId, viewer, field, surface = "Applica
   const row = loadPacket(db, applicationId);
   if (!row) fail(404, "No new-hire packet was submitted.");
   if (!row[spec.column]) fail(404, "That number is not on this packet.");
+  const plaintext = decryptString(row[spec.column]);
+  if (!plaintext) fail(404, "That number is not on this packet.");
   logView(db, row, viewer, surface, { field: spec.label }, now);
   return {
     field,
     label: spec.label,
-    value: presentRevealed(spec, decryptString(row[spec.column])),
+    value: presentRevealed(spec, plaintext),
   };
 }
 
@@ -1019,6 +1042,7 @@ async function approvePendingEmployee(db, application, packet, pending, viewer, 
       );
     if (activated.changes !== 1) fail(409, "This applicant is already on the roster.");
     db.prepare("UPDATE new_hire_packets SET employee_id = ? WHERE application_id = ?").run(pending.id, application.id);
+    copyPacketW9ToEmployee(db, application.id, pending.id);
     const marked = db
       .prepare("UPDATE applications SET hired_at = ?, hired_employee_id = ?, full_name = ? WHERE id = ? AND hired_at IS NULL")
       .run(hiredAt, pending.id, name, application.id);
@@ -1143,6 +1167,7 @@ export async function approveApplicant(db, applicationId, viewer, body, now = ne
       )
       .run(prepared.id, application.id);
     if (linked.changes !== 1) fail(409, "This applicant is already on the roster.");
+    copyPacketW9ToEmployee(db, application.id, prepared.id);
     const marked = db
       .prepare(
         "UPDATE applications SET hired_at = ?, hired_employee_id = ? WHERE id = ? AND hired_at IS NULL",
@@ -1366,6 +1391,7 @@ export function submitHireLink(db, token, body, now = new Date()) {
       now,
     );
     insertPacket(db, working.id, packet);
+    if (working.pending_employee_id) savePacketContractorW9(db, working.pending_employee_id, working.id, packet);
     const legalName = [packet.firstName, packet.middleInitial, packet.lastName].filter(Boolean).join(" ");
     db.prepare(
       `UPDATE applications SET
@@ -1405,6 +1431,15 @@ export function submitHireLink(db, token, body, now = new Date()) {
           applicationId: working.id,
           createdAt: now.toISOString(),
         });
+        addSignupNotice(db, {
+          name: legalName || worker.display_name,
+          phone: working.phone || "",
+          username: worker.username,
+          employeeId: working.pending_employee_id,
+          applicationId: working.id,
+          createdAt: now.toISOString(),
+          stage: "w9",
+        });
       }
     }
     db.prepare("UPDATE new_hire_links SET used_at = ? WHERE id = ?").run(now.toISOString(), link.id);
@@ -1425,6 +1460,7 @@ export function submitHireLink(db, token, body, now = new Date()) {
     signedAt: saved.signedAt,
     signedCentral: centralStamp(now),
     existingEmployee: Boolean(saved.existingEmployee),
+    w9Complete: Boolean(saved.existingEmployee),
     w9: saved.existingEmployee
       ? {
           legalName: [saved.firstName, saved.middleInitial, saved.lastName].filter(Boolean).join(" "),

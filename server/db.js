@@ -433,7 +433,7 @@ function migrate(db) {
       postal_city TEXT NOT NULL,
       postal_state TEXT NOT NULL,
       postal_zip TEXT NOT NULL,
-      ssn_ciphertext TEXT NOT NULL,
+      ssn_ciphertext TEXT,
       dob_ciphertext TEXT NOT NULL,
       filing_status TEXT NOT NULL DEFAULT '' CHECK (filing_status IN ('', 'single', 'married_joint', 'head')),
       w4_exempt INTEGER NOT NULL CHECK (w4_exempt IN (0, 1)),
@@ -553,6 +553,10 @@ function migrate(db) {
   ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_truthful", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "new_hire_packets", "tax_form", "TEXT NOT NULL DEFAULT 'w4'");
+  ensureColumn(db, "new_hire_packets", "w9_business_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "new_hire_packets", "w9_tax_class", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "new_hire_packets", "w9_certified", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "employees", "pin_ciphertext", "TEXT");
   ensureColumn(db, "companies", "portal_pin_ciphertext", "TEXT");
   ensureColumn(db, "company_foremen", "pin_ciphertext", "TEXT");
@@ -611,7 +615,7 @@ function migrate(db) {
       city TEXT NOT NULL,
       state TEXT NOT NULL,
       postal_zip TEXT NOT NULL,
-      tin_ciphertext TEXT NOT NULL,
+      tin_ciphertext TEXT,
       signature_png_ciphertext TEXT NOT NULL,
       certified INTEGER NOT NULL CHECK (certified = 1),
       signed_at TEXT NOT NULL,
@@ -619,6 +623,55 @@ function migrate(db) {
     );
   `);
   ensureColumn(db, "signup_notices", "stage", "TEXT NOT NULL DEFAULT 'packet'");
+  ensureColumn(db, "employees", "phone", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "email", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "address1", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "address2", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "city", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "state", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "postal_zip", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "trade", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "emergency_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "emergency_relationship", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "emergency_phone", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "tin_ciphertext", "TEXT");
+  ensureColumn(db, "employees", "w9_business_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "employees", "w9_tax_class", "TEXT NOT NULL DEFAULT ''");
+  relaxNotNull(db, "new_hire_packets", "ssn_ciphertext");
+  relaxNotNull(db, "contractor_w9", "tin_ciphertext");
+}
+
+function relaxNotNull(db, table, column) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  const target = columns.find((item) => item.name === column);
+  if (!target || target.notnull === 0) return;
+  const master = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  const original = String(master?.sql || "");
+  const nextSql = original
+    .replace(new RegExp(`CREATE TABLE(?: IF NOT EXISTS)? "?${table}"?`), `CREATE TABLE ${table}_next`)
+    .replace(new RegExp(`${column}\\s+TEXT\\s+NOT NULL`), `${column} TEXT`);
+  if (!nextSql.includes(`${table}_next`) || new RegExp(`${column}\\s+TEXT\\s+NOT NULL`).test(nextSql)) {
+    throw new Error(`Could not make ${table}.${column} optional.`);
+  }
+  const names = columns.map((item) => item.name).join(", ");
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      db.exec(nextSql);
+      db.exec(`INSERT INTO ${table}_next (${names}) SELECT ${names} FROM ${table}`);
+      db.exec(`DROP TABLE ${table}`);
+      db.exec(`ALTER TABLE ${table}_next RENAME TO ${table}`);
+      if (table === "new_hire_packets") {
+        db.exec(`
+          CREATE UNIQUE INDEX IF NOT EXISTS new_hire_packets_employee
+            ON new_hire_packets (employee_id)
+            WHERE employee_id IS NOT NULL
+        `);
+      }
+    })();
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
 }
 
 function relaxPacketPayMethod(db) {

@@ -159,21 +159,25 @@ function renderDetail(person) {
       card.append(el("p", "detail", `${t("Tax classification")}: ${t(person.w9.taxClassLabel)}`));
       card.append(el("p", "detail", `${t("Mailing address")}: ${person.w9.address1}, ${person.w9.city}, ${person.w9.state} ${person.w9.zip}`));
       card.append(el("p", "detail", `${t("Date")}: ${person.w9.signedDate}`));
-      const showTin = el("button", "ghost", t("Show TIN"));
-      showTin.type = "button";
-      showTin.id = "show-w9-tin";
-      showTin.addEventListener("click", async () => {
-        try {
-          const result = await api(`/api/admin/employees/${encodeURIComponent(person.employeeId)}/w9-tin/reveal`, {
-            method: "POST",
-            body: {},
-          });
-          showTin.replaceWith(el("p", "detail", `${t("TIN")}: ${result.viewable ? result.tin : t(result.message || "This TIN could not be opened.")}`));
-        } catch (error) {
-          if (!error?.redirect) setError(error.message || "Could not show that number.");
-        }
-      });
-      card.append(showTin);
+      if (person.w9.tinOnFile === false) {
+        card.append(el("p", "detail", t("Social Security number, ITIN, or EIN: not entered")));
+      } else {
+        const showTin = el("button", "ghost", t("Show TIN"));
+        showTin.type = "button";
+        showTin.id = "show-w9-tin";
+        showTin.addEventListener("click", async () => {
+          try {
+            const result = await api(`/api/admin/employees/${encodeURIComponent(person.employeeId)}/w9-tin/reveal`, {
+              method: "POST",
+              body: {},
+            });
+            showTin.replaceWith(el("p", "detail", `${t("TIN")}: ${result.viewable ? result.tin : t(result.message || "This TIN could not be opened.")}`));
+          } catch (error) {
+            if (!error?.redirect) setError(error.message || "Could not show that number.");
+          }
+        });
+        card.append(showTin);
+      }
     }
   }
   const facts = el("dl", "detail-list");

@@ -75,6 +75,8 @@ const PACKET_FIELDS = [
   "emergency_name",
   "emergency_relationship",
   "emergency_phone",
+  "w9_business_name",
+  "w9_tax_class",
 ];
 
 const LOCATION_FIELDS = [

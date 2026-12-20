@@ -3,7 +3,7 @@
  * the federal attestations, and the company clauses.
  *
  * OFFICIAL FORM TEXT is copied from the public forms:
- * IRS Form W-4 (2026) and USCIS Form I-9, Edition 01/20/25 (expires 05/31/2027).
+ * The contractor 1099 / W-9 screen and USCIS Form I-9, Edition 01/20/25 (expires 05/31/2027).
  * Those sentences stay in English.
  *
  * The company clauses were approved by Patrick Mireles, per Kevin, on Dec 15, 2026.
@@ -20,30 +20,13 @@ const TRUTHFUL_ACKNOWLEDGEMENT =
   "I acknowledge that the information I gave in this new-hire packet is true.";
 
 export const HIRE_COPY = {
-  w4: {
+  w9: {
     nameHelp:
-      "Form W-4 (2026) Step 1(a) asks for your first name and middle initial, and your last name. Form I-9 Section 1 uses the same name: Last Name (Family Name), First Name (Given Name), and Middle Initial (if any). Other Last Names Used (if any) is the Form I-9 field. Use the name on your Social Security card.",
+      "Use your legal name. Form I-9 Section 1 uses the same name: Last Name (Family Name), First Name (Given Name), and Middle Initial (if any). Other Last Names Used (if any) is the Form I-9 field.",
     addressHelp:
-      "Form W-4 Step 1 asks for your address, and your city or town, state, and ZIP code. Form I-9 Section 1 calls these Address (Street Number and Name), Apt. Number (if any), City or Town, State, and ZIP Code. This packet uses the mailing address from your application.",
-    ssnHelp:
-      "Form W-4 Step 1(b), Social security number. Form I-9 Section 1 calls this U.S. Social Security Number. Does your name match the name on your Social Security card? If not, to make sure you get credit for your earnings, contact SSA at 800-772-1213 or go to www.ssa.gov.",
-    filingHelp:
-      "Step 1(c). Check only one. Head of household: check only if you are unmarried and pay more than half the costs of keeping up a home for yourself and a qualifying individual. Form W-4 (2026).",
-    exemption:
-      "I claim exemption from withholding for 2026, and I certify that I meet both of the conditions for exemption for 2026. See Exemption from withholding on page 2 of Form W-4. I understand I will need to submit a new Form W-4 for 2027.",
-    step2Help:
-      "Complete this step if you (1) hold more than one job at a time, or (2) are married filing jointly and your spouse also works. The correct amount of withholding depends on income earned from all of these jobs. Do only one of the following. Complete Steps 3 and 4(b) on Form W-4 for only one of these jobs. Leave those steps blank on the Form W-4 for the other jobs. Form W-4 (2026).",
-    step3Help:
-      "If your total income will be $200,000 or less ($400,000 or less if married filing jointly): multiply the number of qualifying children under age 17 by $2,200, multiply the number of other dependents by $500, then add the amount of any other credits. Enter that total here. Form W-4 (2026), Step 3.",
-    step4aHelp:
-      "(a) Other income (not from jobs). If you want tax withheld for other income you expect this year that will not have withholding, enter the amount here. This may include interest, dividends, and retirement income. Form W-4 (2026).",
-    step4bHelp:
-      "(b) Deductions. If you expect to claim deductions other than the standard deduction and want to reduce your withholding, use the Deductions Worksheet on page 4 of Form W-4 and enter the result here. If you skip this line, your withholding will be based on the standard deduction.",
-    step4cHelp:
-      "(c) Extra withholding. Enter any additional tax you want withheld each pay period. Form W-4 (2026).",
-    perjury:
-      "Under penalties of perjury, I declare that this certificate, to the best of my knowledge and belief, is true, correct, and complete.",
-    signatureLine: "Employee's signature (This form is not valid unless you sign it.)",
+      "This packet uses the mailing address from your application. Form I-9 Section 1 calls these Address (Street Number and Name), Apt. Number (if any), City or Town, State, and ZIP Code.",
+    certification:
+      "Under penalties of perjury, I certify that this taxpayer number is correct and that I am a U.S. person.",
   },
   i9: {
     sectionHelp:

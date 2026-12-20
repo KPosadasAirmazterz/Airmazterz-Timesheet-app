@@ -2,7 +2,7 @@ import { readDraft, writeDraft } from "./existing-draft.js";
 import { applyCopy } from "./hire-content.js";
 import { applyStatic, onLanguageChange, t, translateError } from "./packet-i18n.js";
 
-const STEPS = ["intro", "w4", "w4adjust", "i9", "deposit", "sign"];
+const STEPS = ["intro", "w9", "i9", "deposit", "sign"];
 const STATES = [
   ["AL", "Alabama"], ["AK", "Alaska"], ["AZ", "Arizona"], ["AR", "Arkansas"],
   ["CA", "California"], ["CO", "Colorado"], ["CT", "Connecticut"], ["DE", "Delaware"],
@@ -64,15 +64,11 @@ function showStep(index) {
   if (prefill?.needsContact) savePacketDraft();
 }
 
-function ssnOk(value) {
-  const ssn = String(value || "").replace(/\D/g, "");
-  if (!/^\d{9}$/.test(ssn)) return "Enter a 9-digit Social Security number.";
-  const area = ssn.slice(0, 3);
-  const group = ssn.slice(3, 5);
-  const serial = ssn.slice(5);
-  if (area === "000" || area === "666" || area.startsWith("9") || group === "00" || serial === "0000") {
-    return "Enter a valid Social Security number.";
-  }
+function tinOk(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (!/^\d{9}$/.test(digits) || /^0+$/.test(digits)) return "TIN must be 9 numbers.";
   return "";
 }
 
@@ -81,15 +77,6 @@ function routingOk(value) {
   const d = value.split("").map(Number);
   const sum = 3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + (d[2] + d[5] + d[8]);
   return sum % 10 === 0;
-}
-
-function moneyOk(value) {
-  const text = String(value ?? "").replace(/[$,\s]/g, "");
-  return text === "" || /^\d+(\.\d{1,2})?$/.test(text);
-}
-
-function exemptChecked() {
-  return document.querySelector("#w4-exempt").checked;
 }
 
 function contactNeeded() {
@@ -110,39 +97,16 @@ function validateContact() {
   return "";
 }
 
-function validateW4() {
+function validateW9() {
   const contactError = validateContact();
   if (contactError) return contactError;
   if (!valueOf("#first-name")) return "First name is required.";
   if (valueOf("#middle-initial") && !/^[A-Za-z]$/.test(valueOf("#middle-initial"))) return "Middle initial is invalid.";
   if (!valueOf("#last-name")) return "Last name is required.";
-  const ssnError = ssnOk(valueOf("#ssn"));
-  if (ssnError) return ssnError;
-  if (!exemptChecked() && !checked("filingStatus")) return "Choose a filing status.";
-  return "";
-}
-
-function validateW4Adjust() {
-  if (exemptChecked()) return "";
-  if (!checked("step2")) return "Choose one option for Step 2.";
-  const claiming = checked("claimDependents");
-  if (!claiming) return "Choose whether you are claiming Step 3.";
-  if (claiming === "yes") {
-    const children = document.querySelector("#w4-children").value;
-    const childCount = children === "" ? 0 : Number(children);
-    if (!Number.isInteger(childCount) || childCount < 0 || childCount > 15) {
-      return "Qualifying children must be a whole number from 0 to 15.";
-    }
-    const others = document.querySelector("#w4-other-dependents").value;
-    const otherCount = others === "" ? 0 : Number(others);
-    if (!Number.isInteger(otherCount) || otherCount < 0 || otherCount > 15) {
-      return "Other dependents must be a whole number from 0 to 15.";
-    }
-    if (!moneyOk(valueOf("#w4-other-credits"))) return "Other credits must be dollars and cents.";
-  }
-  if (!moneyOk(valueOf("#w4-other-income"))) return "Other income must be dollars and cents.";
-  if (!moneyOk(valueOf("#w4-deductions"))) return "Deductions must be dollars and cents.";
-  if (!moneyOk(valueOf("#w4-extra"))) return "Extra withholding must be dollars and cents.";
+  if (!document.querySelector("#w9-class").value) return "Choose a tax classification.";
+  const tinError = tinOk(valueOf("#ssn"));
+  if (tinError) return tinError;
+  if (!document.querySelector("#packet-w9-certified").checked) return "Check the W-9 certification.";
   return "";
 }
 
@@ -191,22 +155,11 @@ function validateSignature() {
 
 const validators = {
   intro: () => "",
-  w4: validateW4,
-  w4adjust: validateW4Adjust,
+  w9: validateW9,
   i9: validateI9,
   deposit: validateDeposit,
   sign: () => "",
 };
-
-function countOrZero(id) {
-  const raw = document.querySelector(id).value;
-  return raw === "" ? 0 : Number(raw);
-}
-
-function moneyOrZero(id) {
-  const text = valueOf(id).replace(/[$,\s]/g, "");
-  return text === "" ? "0" : text;
-}
 
 function payPayload() {
   const payMethod = checked("payMethod");
@@ -235,8 +188,6 @@ function syncPayMethod() {
 }
 
 function payload() {
-  const exempt = exemptChecked();
-  const claiming = checked("claimDependents") === "yes";
   const citizenship = checked("citizenship");
   const preparerUsed = checked("preparerUsed") === "yes";
   const i9 = {
@@ -288,17 +239,10 @@ function payload() {
     lastName: valueOf("#last-name"),
     otherLastNames: valueOf("#other-last-names"),
     ssn: valueOf("#ssn"),
-    w4: {
-      exempt,
-      filingStatus: exempt ? "" : checked("filingStatus"),
-      step2: exempt ? "none" : checked("step2"),
-      claimDependents: !exempt && claiming,
-      qualifyingChildren: exempt || !claiming ? 0 : countOrZero("#w4-children"),
-      otherDependents: exempt || !claiming ? 0 : countOrZero("#w4-other-dependents"),
-      otherCredits: exempt || !claiming ? "0" : moneyOrZero("#w4-other-credits"),
-      otherIncome: exempt ? "0" : moneyOrZero("#w4-other-income"),
-      deductions: exempt ? "0" : moneyOrZero("#w4-deductions"),
-      extraWithholding: exempt ? "0" : moneyOrZero("#w4-extra"),
+    w9: {
+      businessName: valueOf("#w9-business"),
+      taxClass: document.querySelector("#w9-class").value,
+      certified: document.querySelector("#packet-w9-certified").checked === true,
     },
     i9,
     directDeposit: payPayload(),
@@ -336,13 +280,13 @@ function paintIntro() {
   if (!prefill) return;
   const contact = document.querySelector("#contact-fields");
   contact.hidden = !prefill.needsContact;
-  document.querySelector("#w4-address").hidden = Boolean(prefill.needsContact);
+  document.querySelector("#w9-address").hidden = Boolean(prefill.needsContact);
   if (prefill.firstName && !valueOf("#first-name")) document.querySelector("#first-name").value = prefill.firstName;
   if (prefill.lastName && !valueOf("#last-name")) document.querySelector("#last-name").value = prefill.lastName;
   document.querySelector("#intro-name").textContent = t("For {name}.", { name: prefill.fullName });
   document.querySelector("#intro-expires").textContent = t("This link expires {when} and works once.", { when: prefill.expiresCentral });
   const line2 = prefill.address2 ? `, ${prefill.address2}` : "";
-  document.querySelector("#w4-address").textContent = t("Mailing address from your application: {address}", {
+  document.querySelector("#w9-address").textContent = t("Mailing address from your application: {address}", {
     address: `${prefill.address1}${line2}, ${prefill.city}, ${prefill.state} ${prefill.zip}`,
   });
   syncPayMethod();
@@ -367,7 +311,7 @@ function savePacketDraft() {
   const packet = {};
   for (const input of form.querySelectorAll("input, select, textarea")) {
     const key = input.name || input.id;
-    if (!key || /ssn|pin|routing|account|password/i.test(key)) continue;
+    if (!key || /ssn|tin|pin|routing|account|password/i.test(key)) continue;
     if (input.type === "radio") {
       if (input.checked) packet[key] = input.value;
       continue;
@@ -385,7 +329,7 @@ function savePacketDraft() {
 function restorePacketDraft() {
   const packet = readDraft().packet || {};
   for (const [key, value] of Object.entries(packet)) {
-    if (/ssn|pin|routing|account|password/i.test(key)) continue;
+    if (/ssn|tin|pin|routing|account|password/i.test(key)) continue;
     const named = [...form.querySelectorAll(`[name="${CSS.escape(key)}"]`)];
     if (named.length && named[0].type === "radio") {
       const match = named.find((el) => el.value === value);
@@ -397,8 +341,6 @@ function restorePacketDraft() {
     if (field.type === "checkbox") field.checked = Boolean(value);
     else if ("value" in field) field.value = value ?? "";
   }
-  syncExempt();
-  syncStep3();
   syncI9();
   syncPayMethod();
 }
@@ -495,7 +437,7 @@ function w9Problems() {
     city: w9Value("#w9-city") ? "" : "City is required.",
     state: document.querySelector("#w9-state").value ? "" : "Choose a state.",
     zip: /^\d{5}(-\d{4})?$/.test(w9Value("#w9-zip")) ? "" : "ZIP code must be a 5-digit ZIP code.",
-    tin: /^\d{9}$/.test(tin) ? "" : "TIN must be 9 numbers.",
+    tin: !tin || (/^\d{9}$/.test(tin) && !/^0+$/.test(tin)) ? "" : "TIN must be 9 numbers.",
     certified: document.querySelector("#w9-certified").checked ? "" : "Check the W-9 certification.",
     sign: w9Ink ? "" : "Signature is required.",
   };
@@ -600,8 +542,16 @@ async function submitPacket() {
     if (!response.ok) throw new Error(data.error || "Could not send the new-hire packet.");
     thanksData = data;
     if (data.existingEmployee) {
-      writeDraft({ packetSubmitted: true, submitted: false, packet: {}, step: "", w9Prefill: data.w9 || null });
-      showW9(data.w9);
+      writeDraft({
+        packetSubmitted: true,
+        submitted: Boolean(data.w9Complete),
+        w9Complete: Boolean(data.w9Complete),
+        packet: {},
+        step: "",
+        w9Prefill: data.w9 || null,
+      });
+      if (data.w9Complete) showWaiting(false);
+      else showW9(data.w9);
       return;
     }
     renderThanks();
@@ -617,26 +567,6 @@ async function submitPacket() {
     submitButton.textContent = t("Submit new-hire packet");
     syncSubmit();
   }
-}
-
-function syncExempt() {
-  const exempt = exemptChecked();
-  const filing = document.querySelector("#filing-status");
-  filing.disabled = exempt;
-  if (exempt) for (const input of filing.querySelectorAll("input")) input.checked = false;
-  document.querySelector("#exempt-note").hidden = !exempt;
-  document.querySelector("#w4-adjust-fields").hidden = exempt;
-}
-
-function syncStep3() {
-  document.querySelector("#step3-fields").hidden = checked("claimDependents") !== "yes";
-  const children = countOrZero("#w4-children");
-  const other = countOrZero("#w4-other-dependents");
-  const credits = Number(String(valueOf("#w4-other-credits")).replace(/[$,\s]/g, "")) || 0;
-  const total = (Number.isFinite(children) ? children : 0) * 2200 + (Number.isFinite(other) ? other : 0) * 500 + (Number.isFinite(credits) ? credits : 0);
-  document.querySelector("#step3-total").textContent = t("Step 3 total: {amount}", {
-    amount: total.toLocaleString(undefined, { style: "currency", currency: "USD" }),
-  });
 }
 
 function syncI9() {
@@ -659,12 +589,7 @@ for (const select of document.querySelectorAll("select[data-states]")) {
   }
 }
 
-document.querySelector("#w4-exempt").addEventListener("change", syncExempt);
-for (const id of ["#w4-children", "#w4-other-dependents", "#w4-other-credits"]) {
-  document.querySelector(id).addEventListener("input", syncStep3);
-}
 form.addEventListener("change", (event) => {
-  if (event.target.name === "claimDependents") syncStep3();
   if (event.target.name === "citizenship" || event.target.name === "i9Document" || event.target.name === "preparerUsed") syncI9();
   if (event.target.name === "payMethod") {
     syncPayMethod();
@@ -784,7 +709,6 @@ onLanguageChange(() => {
   applyCopy(document);
   paintStep(stepIndex);
   paintIntro();
-  syncStep3();
   if (errorKey) setError(errorKey);
   if (linkError.textContent) linkError.textContent = translateError(linkError.dataset.key || linkError.textContent);
   if (!sending) submitButton.textContent = t("Submit new-hire packet");
@@ -795,9 +719,7 @@ onLanguageChange(() => {
 async function boot() {
   applyStatic(document);
   applyCopy(document);
-  syncExempt();
   syncSubmit();
-  syncStep3();
   syncI9();
   document.querySelector("#link-retry").hidden = true;
   try {

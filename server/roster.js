@@ -1,8 +1,10 @@
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
-import { assertHourlyRate, createEmployee, deactivateEmployee, reactivateEmployee } from "./accounts.js";
+import { assertHourlyRate, createEmployee, deactivateEmployee, nextEmployeeUsername, reactivateEmployee } from "./accounts.js";
 import { viewW9 } from "./existing-employee.js";
+import { encryptString } from "./field-crypto.js";
 import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
+import { randomPin } from "./pin-store.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
 
 const NOTE_MAX = 2000;
@@ -21,8 +23,10 @@ function pick(body, allowed) {
 }
 
 function hourlyRateFromBody(value) {
+  if (value == null || value === "") return null;
   if (typeof value === "string") {
     const trimmed = value.trim();
+    if (!trimmed) return null;
     if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
       fail(400, "Pay rate must be a dollar amount greater than 0 and at most 500.");
     }
@@ -34,6 +38,25 @@ function hourlyRateFromBody(value) {
     fail(400, error.message);
   }
 }
+
+function optionalText(value, label, max) {
+  if (value == null || value === "") return "";
+  if (typeof value !== "string") fail(400, `${label} is invalid.`);
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (cleaned.length > max) fail(400, `${label} must be ${max} characters or fewer.`);
+  return cleaned;
+}
+
+function optionalTin(value) {
+  if (value == null || value === "") return "";
+  if (typeof value !== "string") fail(400, "TIN must be 9 numbers.");
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  if (!/^\d{9}$/.test(digits) || /^0+$/.test(digits)) fail(400, "TIN must be 9 numbers.");
+  return digits;
+}
+
+const TAX_CLASSES = new Set(["", "individual", "llc", "c_corp", "s_corp", "partnership"]);
 
 function roundHours(value) {
   return Math.round(Number(value) * 100) / 100;
@@ -136,13 +159,14 @@ function workerQuery(db) {
   return db
     .prepare(
       `SELECT e.id, e.display_name AS name, e.username, e.active, e.company_id,
-              e.ssn_last4_ciphertext,
-              (
+              e.ssn_last4_ciphertext, e.email, e.address1, e.address2, e.city, e.state, e.postal_zip,
+              e.trade, e.emergency_name, e.emergency_relationship, e.emergency_phone,
+              COALESCE(NULLIF(e.phone, ''), (
                 SELECT a.phone FROM applications a
                 WHERE a.hired_employee_id = e.id OR a.pending_employee_id = e.id
                 ORDER BY a.created_at DESC
                 LIMIT 1
-              ) AS phone,
+              )) AS phone,
               e.assigned_project_id,
               c.name AS company_name,
               p.name AS site_name,
@@ -190,6 +214,16 @@ function mapWorker(row, counts) {
     active: row.active === 1,
     jobCount: counts.get(row.id) || 0,
     phone: row.phone || "",
+    email: row.email || "",
+    address1: row.address1 || "",
+    address2: row.address2 || "",
+    city: row.city || "",
+    state: row.state || "",
+    zip: row.postal_zip || "",
+    trade: row.trade || "",
+    emergencyName: row.emergency_name || "",
+    emergencyRelationship: row.emergency_relationship || "",
+    emergencyPhone: row.emergency_phone || "",
     hasLast4: Boolean(row.ssn_last4_ciphertext),
   };
 }
@@ -242,27 +276,78 @@ export function workerProfile(db, employeeId) {
 }
 
 export async function createRosterWorker(db, employee, body) {
-  const input = pick(body, ["name", "username", "pin", "companyId", "hourlyRate", "active"]);
+  const input = pick(body, [
+    "name", "username", "pin", "companyId", "hourlyRate", "active",
+    "phone", "email", "address1", "address2", "city", "state", "zip", "trade",
+    "tin", "businessName", "taxClass",
+    "emergencyName", "emergencyRelationship", "emergencyPhone",
+  ]);
   if (typeof input.name !== "string" || !input.name.trim()) fail(400, "Name is required.");
-  if (typeof input.username !== "string" || !input.username.trim()) fail(400, "Username is required.");
-  if (typeof input.pin !== "string" || !input.pin) fail(400, "PIN is required.");
-  if (typeof input.companyId !== "string" || !input.companyId.trim()) fail(400, "Company is required.");
-  if (typeof input.active !== "boolean") fail(400, "Status must be active or deactivated.");
+  const username = typeof input.username === "string" && input.username.trim()
+    ? input.username
+    : nextEmployeeUsername(db, input.name);
+  const pin = typeof input.pin === "string" && input.pin.trim() ? input.pin.trim() : randomPin();
+  const companyId = typeof input.companyId === "string" ? input.companyId.trim() : "";
+  if (companyId) {
+    const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(companyId);
+    if (!company) fail(400, "Company not found.");
+  }
+  if (input.active != null && typeof input.active !== "boolean") fail(400, "Status must be active or deactivated.");
   const hourlyRate = hourlyRateFromBody(input.hourlyRate);
-  const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(input.companyId.trim());
-  if (!company) fail(400, "Company not found.");
+  const phone = optionalText(input.phone, "Phone", 20);
+  const email = optionalText(input.email, "Email", 120);
+  const address1 = optionalText(input.address1, "Street address", 80);
+  const address2 = optionalText(input.address2, "Apartment", 40);
+  const city = optionalText(input.city, "City", 60);
+  const state = optionalText(input.state, "State", 2).toUpperCase();
+  const zip = optionalText(input.zip, "ZIP code", 10);
+  const trade = optionalText(input.trade, "Trade", 80);
+  const businessName = optionalText(input.businessName, "Business name", 80);
+  const taxClass = typeof input.taxClass === "string" ? input.taxClass.trim() : "";
+  if (!TAX_CLASSES.has(taxClass)) fail(400, "Choose a tax classification.");
+  const tin = optionalTin(input.tin);
+  const emergencyName = optionalText(input.emergencyName, "Emergency contact name", 80);
+  const emergencyRelationship = optionalText(input.emergencyRelationship, "Emergency contact relationship", 40);
+  const emergencyPhone = optionalText(input.emergencyPhone, "Emergency contact phone", 20);
+  const tinCiphertext = tin ? encryptString(tin) : null;
+  const last4Ciphertext = tin ? encryptString(tin.slice(-4)) : null;
   try {
     const created = await createEmployee(db, {
-      username: input.username,
+      username,
       name: input.name,
-      pin: input.pin,
+      pin,
       role: "employee",
       actor: adminActor(employee),
-      companyId: company.id,
+      companyId: companyId || null,
       hourlyRate,
-      effectiveDate: chicagoDate(new Date()),
-      active: input.active,
+      effectiveDate: hourlyRate == null ? null : chicagoDate(new Date()),
+      active: input.active !== false,
     });
+    db.prepare(
+      `UPDATE employees SET
+         phone = ?, email = ?, address1 = ?, address2 = ?, city = ?, state = ?, postal_zip = ?,
+         trade = ?, emergency_name = ?, emergency_relationship = ?, emergency_phone = ?,
+         tin_ciphertext = ?, w9_business_name = ?, w9_tax_class = ?,
+         ssn_last4_ciphertext = ?
+       WHERE id = ?`,
+    ).run(
+      phone,
+      email,
+      address1,
+      address2,
+      city,
+      state,
+      zip,
+      trade,
+      emergencyName,
+      emergencyRelationship,
+      emergencyPhone,
+      tinCiphertext,
+      businessName,
+      taxClass,
+      last4Ciphertext,
+      created.id,
+    );
     return workerProfile(db, created.id);
   } catch (error) {
     if (error.status) throw error;
