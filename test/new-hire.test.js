@@ -585,6 +585,11 @@ test("new-hire form wording renders from the content file", async () => {
     assert.match(page.text, /SSN, ITIN, or EIN/);
     assert.doesNotMatch(page.text, /ITIN, or EIN \(optional\)/);
     assert.doesNotMatch(page.text, /You can leave this blank and continue/);
+    assert.match(page.text, /id="packet-w9-certified"/);
+    assert.match(page.text, /id="packet-w9-business"/);
+    assert.match(page.text, /id="packet-w9-class"/);
+    assert.equal((page.text.match(/id="w9-business"/g) || []).length, 1);
+    assert.equal((page.text.match(/id="w9-class"/g) || []).length, 1);
     assert.match(page.text, /id="signature-pad"/);
     assert.equal(page.text.includes('id="signature"'), false);
     assert.doesNotMatch(page.text, /Placeholder\.|PLACEHOLDER:|LEGAL REVIEW NEEDED|employee handbook/i);

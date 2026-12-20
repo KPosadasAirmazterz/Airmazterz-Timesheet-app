@@ -103,7 +103,7 @@ function validateW9() {
   if (!valueOf("#first-name")) return "First name is required.";
   if (valueOf("#middle-initial") && !/^[A-Za-z]$/.test(valueOf("#middle-initial"))) return "Middle initial is invalid.";
   if (!valueOf("#last-name")) return "Last name is required.";
-  if (!document.querySelector("#w9-class").value) return "Choose a tax classification.";
+  if (!document.querySelector("#packet-w9-class").value) return "Choose a tax classification.";
   const tinError = tinOk(valueOf("#ssn"));
   if (tinError) return tinError;
   return "";
@@ -239,8 +239,8 @@ function payload() {
     otherLastNames: valueOf("#other-last-names"),
     ssn: valueOf("#ssn"),
     w9: {
-      businessName: valueOf("#w9-business"),
-      taxClass: document.querySelector("#w9-class").value,
+      businessName: valueOf("#packet-w9-business"),
+      taxClass: document.querySelector("#packet-w9-class").value,
       certified: document.querySelector("#packet-w9-certified").checked === true,
     },
     i9,
