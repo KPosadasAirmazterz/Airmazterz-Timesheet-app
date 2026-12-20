@@ -1,6 +1,7 @@
 import { draftId, readDraft, writeDraft } from "./existing-draft.js";
 import { applyStatic, onLanguageChange, t, translateError } from "./packet-i18n.js";
 import { newPinError } from "./shared/pin.js";
+import { applyTradeValue, bindTradeOther, fillTradeSelect } from "./shared/trades.js";
 
 const STEPS = ["welcome", "position", "questions", "application", "emergency"];
 
@@ -280,6 +281,8 @@ function bindRepeats(root, labelKey, refresh) {
 }
 
 for (const select of document.querySelectorAll("select[data-states]")) fillStates(select);
+fillTradeSelect(document.querySelector("#existing-trade"), { translate: t });
+bindTradeOther(document.querySelector("#existing-trade"), document.querySelector("#existing-trade-other-wrap"));
 addCard(references, "#reference-template", "Reference {n}");
 addCard(references, "#reference-template", "Reference {n}");
 refreshReferences();
@@ -408,7 +411,13 @@ function restoreAccountDraft() {
   const draft = readDraft();
   if (draft.username) document.querySelector("#existing-username").value = draft.username;
   if (draft.phone) document.querySelector("#existing-phone").value = draft.phone;
-  existingResume.hidden = !(draft.username || draft.phone);
+  applyTradeValue(
+    document.querySelector("#existing-trade"),
+    document.querySelector("#existing-trade-other"),
+    document.querySelector("#existing-trade-other-wrap"),
+    draft.trade === "Other" ? draft.tradeOther || "Other" : draft.trade || "",
+  );
+  existingResume.hidden = !(draft.username || draft.phone || draft.trade);
   if (draft.submitted || draft.w9Complete) showExistingWaiting("");
   else if (draft.packetSubmitted) {
     showExistingWaiting("");
@@ -433,6 +442,8 @@ function saveAccountDraft() {
   writeDraft({
     username: existingValue("#existing-username"),
     phone: existingValue("#existing-phone"),
+    trade: document.querySelector("#existing-trade").value,
+    tradeOther: existingValue("#existing-trade-other"),
   });
 }
 
@@ -474,6 +485,8 @@ async function submitExisting() {
         username: existingValue("#existing-username"),
         pin: document.querySelector("#existing-pin").value,
         confirmPin: document.querySelector("#existing-confirm").value,
+        trade: document.querySelector("#existing-trade").value,
+        tradeOther: existingValue("#existing-trade-other"),
       }),
     });
     const data = await response.json().catch(() => ({}));
@@ -517,7 +530,7 @@ const EXISTING_FIELDS = {
   "existing-phone": "phone",
 };
 existingForm.addEventListener("input", (event) => {
-  if (event.target.id === "existing-username" || event.target.id === "existing-phone") saveAccountDraft();
+  if (["existing-username", "existing-phone", "existing-trade", "existing-trade-other"].includes(event.target.id)) saveAccountDraft();
   const name = EXISTING_FIELDS[event.target.id];
   if (!name) return;
   const problems = fieldProblems();
@@ -573,6 +586,17 @@ document.querySelector("#existing-w9").addEventListener("click", () => {
 });
 
 onLanguageChange(() => {
+  const tradeSelect = document.querySelector("#existing-trade");
+  const tradeOther = document.querySelector("#existing-trade-other");
+  const keptTrade = tradeSelect.value;
+  const keptOther = tradeOther.value;
+  fillTradeSelect(tradeSelect, { translate: t });
+  applyTradeValue(
+    tradeSelect,
+    tradeOther,
+    document.querySelector("#existing-trade-other-wrap"),
+    keptTrade === "Other" ? keptOther || "Other" : keptTrade,
+  );
   paintStep(stepIndex);
   renumber(employers, "Employer {n}");
   renumber(references, "Reference {n}");

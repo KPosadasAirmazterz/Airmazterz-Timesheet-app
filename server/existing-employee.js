@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { BCRYPT_COST, assertUsername, cleanName, normalizeUsername } from "./accounts.js";
 import { normalizePhone } from "./applicants.js";
+import { resolveTrade } from "./trades.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { lockoutResult, noteCredentialAttempt, rejectIfLocked } from "./auth.js";
 import { decryptString, encryptString } from "./field-crypto.js";
@@ -14,7 +15,7 @@ import { chicagoDate } from "./time.js";
 export const SIGNUP_SCOPE = "signup";
 
 const DRAFT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELDS = ["draftId", "username", "pin", "confirmPin", "last4", "phone", "firstName", "lastName"];
+const FIELDS = ["draftId", "username", "pin", "confirmPin", "last4", "phone", "firstName", "lastName", "trade", "tradeOther"];
 const W9_FIELDS = [
   "token",
   "legalName",
@@ -137,7 +138,14 @@ function readSignup(body) {
   if (typeof body.lastName === "string" && body.lastName.trim()) lastName = cleanName(body.lastName, "Last name", 40);
   else if (body.lastName != null && typeof body.lastName !== "string") throw fail(400, "Last name is invalid.");
   const displayName = [firstName, lastName].filter(Boolean).join(" ") || username;
-  return { draftId, username, pin, last4, phone, firstName, lastName, displayName };
+  let trade = { position: "", positionOther: "", label: "" };
+  if (body.trade != null && body.trade !== "") {
+    if (typeof body.trade !== "string") throw fail(400, "Trade is invalid.");
+    trade = resolveTrade(body.trade, body.tradeOther);
+  } else if (body.tradeOther != null && body.tradeOther !== "") {
+    if (typeof body.tradeOther !== "string") throw fail(400, "Trade is invalid.");
+  }
+  return { draftId, username, pin, last4, phone, firstName, lastName, displayName, trade };
 }
 
 async function createPending(db, body, origin, now) {
@@ -169,8 +177,8 @@ async function createPending(db, body, origin, now) {
       `INSERT INTO employees (
          id, username, display_name, password_hash, role, active, created_at, hired_at,
          pin_ciphertext, pending_approval, ssn_last4_ciphertext, first_name, last_name,
-         draft_id, status_token_hash
-       ) VALUES (?, ?, ?, ?, 'employee', 0, ?, NULL, ?, 1, ?, ?, ?, ?, ?)`,
+         draft_id, status_token_hash, trade
+       ) VALUES (?, ?, ?, ?, 'employee', 0, ?, NULL, ?, 1, ?, ?, ?, ?, ?, ?)`,
     ).run(
       employeeId,
       signup.username,
@@ -183,6 +191,7 @@ async function createPending(db, body, origin, now) {
       signup.lastName || null,
       signup.draftId,
       hashToken(statusToken),
+      signup.trade.label,
     );
     db.prepare(
       `INSERT INTO applications (
@@ -192,13 +201,22 @@ async function createPending(db, body, origin, now) {
          address1, address2, postal_zip, emergency_name, emergency_relationship, emergency_phone,
          source, pending_employee_id
        ) VALUES (
-         ?, ?, 'General Labor', '', 0, 'no', 'no',
+         ?, ?, ?, ?, 0, 'no', 'no',
          '', 'no', 'english', ?, ?, '', '', '',
          ?, '[]', '[]', 1,
          '', '', '', '', '', '',
          'existing', ?
        )`,
-    ).run(applicationId, createdAt, signup.displayName, signup.phone, chicagoDate(now), employeeId);
+    ).run(
+      applicationId,
+      createdAt,
+      signup.trade.position,
+      signup.trade.positionOther,
+      signup.displayName,
+      signup.phone,
+      chicagoDate(now),
+      employeeId,
+    );
     db.prepare(
       `INSERT INTO new_hire_links (
          id, application_id, token_hash, created_at, expires_at, used_at, superseded_at, created_by

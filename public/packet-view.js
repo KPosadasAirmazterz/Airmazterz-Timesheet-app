@@ -1,4 +1,5 @@
 import { getLang, t, translateError } from "./packet-i18n.js";
+import { applyTradeValue, bindTradeOther, fillTradeSelect } from "./shared/trades.js";
 
 const FILING = {
   single: "Single or Married filing separately",
@@ -94,10 +95,63 @@ function addSecret(parent, label, masked, field, onReveal) {
   parent.append(block);
 }
 
-export function renderPacket(parent, packet, { onReveal }) {
+function field(label, control) {
+  const wrap = el("label", "packet-edit-field");
+  wrap.append(el("span", null, t(label)), control);
+  return wrap;
+}
+
+function input(name, value, extra = {}) {
+  const node = document.createElement(extra.tag || "input");
+  node.name = name;
+  node.value = value || "";
+  if (extra.maxLength) node.maxLength = extra.maxLength;
+  if (extra.type) node.type = extra.type;
+  node.autocomplete = "off";
+  return node;
+}
+
+function reviewPayload(form) {
+  const trade = form.querySelector("[name=trade]").value;
+  return {
+    firstName: form.querySelector("[name=firstName]").value.trim(),
+    middleInitial: form.querySelector("[name=middleInitial]").value.trim(),
+    lastName: form.querySelector("[name=lastName]").value.trim(),
+    otherLastNames: form.querySelector("[name=otherLastNames]").value.trim(),
+    address1: form.querySelector("[name=address1]").value.trim(),
+    address2: form.querySelector("[name=address2]").value.trim(),
+    city: form.querySelector("[name=city]").value.trim(),
+    state: form.querySelector("[name=state]").value.trim(),
+    zip: form.querySelector("[name=zip]").value.trim(),
+    phone: form.querySelector("[name=phone]").value.trim(),
+    email: form.querySelector("[name=email]").value.trim(),
+    trade,
+    tradeOther: form.querySelector("[name=tradeOther]").value.trim(),
+    businessName: form.querySelector("[name=businessName]")?.value.trim() || "",
+    taxClass: form.querySelector("[name=taxClass]")?.value || "",
+    emergencyName: form.querySelector("[name=emergencyName]").value.trim(),
+    emergencyRelationship: form.querySelector("[name=emergencyRelationship]").value.trim(),
+    emergencyPhone: form.querySelector("[name=emergencyPhone]").value.trim(),
+    markDone: true,
+  };
+}
+
+export function renderPacket(parent, packet, { onReveal, onSave } = {}) {
   parent.replaceChildren();
   const card = el("article", "card packet-card");
   card.append(el("h2", null, t("New-hire packet")));
+  if (packet.reviewed) {
+    card.append(el(
+      "p",
+      "banner success packet-status",
+      t("Finalized · Reviewed by {name} on {when}", {
+        name: packet.reviewedBy || t("the office"),
+        when: packet.reviewedCentral || "",
+      }),
+    ));
+  } else {
+    card.append(el("p", "hint packet-status", t("Waiting for office review")));
+  }
   if (packet.signaturePng) {
     const img = document.createElement("img");
     img.className = "signature-image";
@@ -127,8 +181,76 @@ export function renderPacket(parent, packet, { onReveal }) {
     term("Mailing address", address),
     term("Phone", packet.phone),
     term("Email", packet.email),
+    term("Trade / profession", packet.trade ? t(packet.trade) : ""),
   );
   card.append(facts);
+
+  if (onSave) {
+    const form = el("form", "stack packet-edit");
+    form.append(el("h3", null, t("Edit packet")));
+    const trade = document.createElement("select");
+    trade.name = "trade";
+    fillTradeSelect(trade, { translate: t });
+    const tradeOther = input("tradeOther", packet.tradeOther, { maxLength: 80 });
+    const tradeWrap = el("div");
+    tradeWrap.hidden = true;
+    tradeWrap.append(field("Other trade", tradeOther));
+    applyTradeValue(trade, tradeOther, tradeWrap, packet.tradeChoice === "Other" ? packet.tradeOther || packet.trade : packet.tradeChoice || packet.trade);
+    bindTradeOther(trade, tradeWrap);
+    const taxClass = document.createElement("select");
+    taxClass.name = "taxClass";
+    for (const [value, label] of [
+      ["individual", "Individual / sole proprietor"],
+      ["llc", "LLC"],
+      ["c_corp", "C Corporation"],
+      ["s_corp", "S Corporation"],
+      ["partnership", "Partnership"],
+    ]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = t(label);
+      taxClass.append(option);
+    }
+    taxClass.value = packet.w9?.taxClass || "individual";
+    form.append(
+      field("First name", input("firstName", packet.firstName, { maxLength: 40 })),
+      field("Middle initial", input("middleInitial", packet.middleInitial, { maxLength: 1 })),
+      field("Last name", input("lastName", packet.lastName, { maxLength: 40 })),
+      field("Other last names", input("otherLastNames", packet.otherLastNames, { maxLength: 80 })),
+      field("Street address", input("address1", packet.address.line1, { maxLength: 80 })),
+      field("Apartment", input("address2", packet.address.line2, { maxLength: 40 })),
+      field("City", input("city", packet.address.city, { maxLength: 60 })),
+      field("State", input("state", packet.address.state, { maxLength: 2 })),
+      field("ZIP code", input("zip", packet.address.zip, { maxLength: 10 })),
+      field("Phone", input("phone", packet.phone, { maxLength: 20, type: "tel" })),
+      field("Email", input("email", packet.email, { maxLength: 120, type: "email" })),
+      field("Trade / profession", trade),
+      tradeWrap,
+      field("Business name", input("businessName", packet.w9?.businessName || "", { maxLength: 80 })),
+      field("Tax classification", taxClass),
+      field("Emergency contact name", input("emergencyName", packet.emergency.name, { maxLength: 80 })),
+      field("Relationship", input("emergencyRelationship", packet.emergency.relationship, { maxLength: 40 })),
+      field("Emergency contact phone", input("emergencyPhone", packet.emergency.phone, { maxLength: 20, type: "tel" })),
+    );
+    const save = el("button", "primary-dark", t("Save & mark done"));
+    save.type = "submit";
+    const status = el("p", "hint packet-save-status");
+    form.append(save, status);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      status.textContent = t("Saving...");
+      try {
+        const saved = await onSave(reviewPayload(form));
+        status.textContent = t("Saved. This packet is marked done.");
+        if (saved) renderPacket(parent, saved, { onReveal, onSave });
+      } catch (error) {
+        status.textContent = translateError(error.message || "Could not save that packet.");
+        save.disabled = false;
+      }
+    });
+    card.append(form);
+  }
 
   if (packet.w9) {
     card.append(el("h3", null, t("1099 / W-9")));

@@ -24,6 +24,7 @@ import {
   companiesPage,
   createCompanyFromBody,
   createCompanyFromUpload,
+  createJobSiteFromBody,
   outNow,
   addCompanyProposalFromUpload,
   previewProposalFromUpload,
@@ -36,6 +37,7 @@ import {
   setProjectOwnerFromBody,
   setWorkerNoteFromBody,
   setCompanyPortalFromBody,
+  placeWorkerFromBody,
   setWorkerAssignmentFromBody,
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
@@ -49,6 +51,7 @@ import {
   deactivateRosterWorker,
   reactivateRosterWorker,
   rosterPage,
+  updateWorkerTrade,
   workerProfile,
 } from "./roster.js";
 import {
@@ -91,6 +94,8 @@ import {
   revealWorkerField,
   sendHireLink,
   submitHireLink,
+  savePacketReview,
+  saveWorkerPacketReview,
   viewPacket,
   viewWorker,
 } from "./new-hire.js";
@@ -434,6 +439,14 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post("/api/admin/employees/:id/place", requireAdmin, (req, res, next) => {
+    try {
+      res.json(placeWorkerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/api/admin/employees/:id/pay-rate", requireAdmin, (req, res, next) => {
     try {
       res.json(setWorkerPayRateFromBody(db, req.employee, req.params.id, req.body));
@@ -648,6 +661,14 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.post("/api/admin/projects", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(createJobSiteFromBody(db, req.employee, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/api/admin/projects/:id/company", requireAdmin, (req, res, next) => {
     try {
       res.json(assignProjectFromBody(db, req.employee, req.params.id, req.body));
@@ -714,6 +735,14 @@ export function createApp(db, options = {}) {
   app.get("/api/admin/employees/:id", requireAdmin, (req, res, next) => {
     try {
       res.json(workerProfile(db, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/trade", requireAdmin, (req, res, next) => {
+    try {
+      res.json(updateWorkerTrade(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }
@@ -1045,6 +1074,14 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post("/api/admin/applicants/:id/packet", requireAdmin, (req, res, next) => {
+    try {
+      res.json(savePacketReview(db, req.params.id, req.employee, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/placements", requireAdmin, (req, res, next) => {
     try {
       res.json(hirePlacements(db));
@@ -1097,6 +1134,14 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/workers/:id/packet/reveal", requireAdmin, (req, res, next) => {
     try {
       res.json(revealWorkerField(db, req.params.id, req.employee, req.body?.field));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/workers/:id/packet", requireAdmin, (req, res, next) => {
+    try {
+      res.json(saveWorkerPacketReview(db, req.params.id, req.employee, req.body));
     } catch (error) {
       next(error);
     }

@@ -640,6 +640,40 @@ function migrate(db) {
   relaxNotNull(db, "new_hire_packets", "ssn_ciphertext");
   relaxNotNull(db, "contractor_w9", "tin_ciphertext");
   relaxW9Certified(db);
+  relaxApplicationPosition(db);
+  ensureColumn(db, "new_hire_packets", "reviewed_at", "TEXT");
+  ensureColumn(db, "new_hire_packets", "reviewed_by", "TEXT NOT NULL DEFAULT ''");
+}
+
+function relaxApplicationPosition(db) {
+  const master = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'").get();
+  const original = String(master?.sql || "");
+  if (!original || original.includes("position = '' OR position IN")) return;
+  if (!original.includes("CHECK (position IN")) return;
+  const columns = db.prepare("PRAGMA table_info(applications)").all();
+  const nextSql = original
+    .replace(/CREATE TABLE(?: IF NOT EXISTS)? "?applications"?/, "CREATE TABLE applications_next")
+    .replace(
+      /position TEXT NOT NULL CHECK \(position IN \(/,
+      "position TEXT NOT NULL DEFAULT '' CHECK (position = '' OR position IN (",
+    );
+  if (!nextSql.includes("applications_next") || !nextSql.includes("position = '' OR position IN")) {
+    throw new Error("Could not allow a blank trade on applications.");
+  }
+  const names = columns.map((item) => item.name).join(", ");
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      db.exec(nextSql);
+      db.exec(`INSERT INTO applications_next (${names}) SELECT ${names} FROM applications`);
+      db.exec("DROP TABLE applications");
+      db.exec("ALTER TABLE applications_next RENAME TO applications");
+      db.exec("CREATE INDEX IF NOT EXISTS applications_created ON applications (created_at DESC)");
+      db.exec("CREATE INDEX IF NOT EXISTS applications_hired_employee ON applications (hired_employee_id)");
+    })();
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
 }
 
 function relaxW9Certified(db) {

@@ -191,6 +191,14 @@
             <label for="existing-phone" data-i18n="Phone (optional)">Phone (optional)</label>
             <input id="existing-phone" name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
             <p id="existing-phone-error" class="field-error" role="alert" hidden></p>
+            <label for="existing-trade" data-i18n="Trade / profession">Trade / profession</label>
+            <select id="existing-trade" name="trade">
+              <option value="" data-i18n="Select a trade">Select a trade</option>
+            </select>
+            <div id="existing-trade-other-wrap" hidden>
+              <label for="existing-trade-other" data-i18n="Other trade">Other trade</label>
+              <input id="existing-trade-other" name="tradeOther" type="text" maxlength="80" autocomplete="off">
+            </div>
             <p id="existing-error" class="form-error" role="alert" hidden></p>
             <button id="existing-retry" type="button" class="ghost" hidden data-i18n="Try again">Try again</button>
             <button id="existing-submit" type="submit" class="primary-dark" data-i18n="Continue">Continue</button>

@@ -15,6 +15,7 @@ import {
 import { isValidISODate, snapToSunday } from "./shared/dates.js";
 import { randomPin } from "./shared/pin.js";
 import { fillBlankCompanyFields } from "./shared/proposal-fill.js";
+import { applyTradeValue, bindTradeOther, fillTradeSelect, resolvedTrade } from "./shared/trades.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -57,6 +58,10 @@ const state = {
   pendingDelete: null,
   bound: false,
   passkeyReady: false,
+  companyTab: null,
+  rosterCompanies: [],
+  companiesPayload: null,
+  assignmentsPayload: null,
 };
 
 function armConfirm(button, message, nextFlag, id) {
@@ -79,6 +84,30 @@ function field(labelText, control, className) {
   const label = el("label", className);
   label.append(labelText, control);
   return label;
+}
+
+function tradePicker(stored = "") {
+  const wrap = el("div", "trade-picker");
+  const select = document.createElement("select");
+  select.name = "trade";
+  fillTradeSelect(select, { blankLabel: t("Select a trade"), translate: t });
+  const otherWrap = el("div", "trade-other");
+  const other = document.createElement("input");
+  other.name = "tradeOther";
+  other.maxLength = 80;
+  other.autocomplete = "off";
+  otherWrap.append(other);
+  wrap.append(select, otherWrap);
+  applyTradeValue(select, other, otherWrap, stored);
+  bindTradeOther(select, otherWrap);
+  return wrap;
+}
+
+function tradeFromForm(form) {
+  return {
+    trade: form.querySelector("[name=trade]")?.value || "",
+    tradeOther: form.querySelector("[name=tradeOther]")?.value.trim() || "",
+  };
 }
 
 function pinBox({ className, prefill = false, placeholder = "" } = {}) {
@@ -608,6 +637,29 @@ function renderSite(site, companyId, payload) {
   owner.append(field(t("Owner"), ownerSelect), ownerButton);
 
   block.append(move, owner);
+
+  const crew = el("div", "site-crew");
+  crew.append(el("h3", null, t("Workers on this site")));
+  const assigned = (payload.assignments?.workers || []).filter((worker) => worker.projectId === site.id);
+  if (!assigned.length) crew.append(el("p", "hint", t("No workers assigned yet.")));
+  for (const worker of assigned) {
+    const row = el("div", "site-worker");
+    const bits = [worker.name, worker.trade, worker.hourlyRate == null ? "" : `$${Number(worker.hourlyRate).toFixed(2)}`]
+      .filter(Boolean)
+      .join(" · ");
+    row.append(el("p", null, bits));
+    const edit = el("button", "ghost", t("Edit"));
+    edit.type = "button";
+    edit.dataset.editCompanyWorker = worker.id;
+    const remove = el("button", "ghost", t("Remove"));
+    remove.type = "button";
+    remove.dataset.removeCompanyWorker = worker.id;
+    remove.dataset.workerName = worker.name;
+    row.append(edit, remove);
+    crew.append(row);
+  }
+  block.append(crew);
+
   if (site.active) {
     const deactivate = el("button", "ghost", t("Deactivate"));
     deactivate.type = "button";
@@ -759,6 +811,106 @@ function renderProposals(company) {
   return block;
 }
 
+function companyWorkers(company, payload) {
+  const siteIds = new Set((company.sites || []).map((site) => site.id));
+  return (payload.assignments?.workers || []).filter(
+    (worker) => worker.companyId === company.id || siteIds.has(worker.projectId),
+  );
+}
+
+function renderCompanyCrew(company, payload) {
+  const block = el("section", "company-crew");
+  block.append(el("h3", null, t("Assigned crew")));
+  const crew = companyWorkers(company, payload);
+  if (!crew.length) block.append(el("p", "hint", t("No workers assigned yet.")));
+  for (const worker of crew) {
+    const site = (company.sites || []).find((item) => item.id === worker.projectId);
+    const row = el("div", "company-crew-row");
+    row.dataset.workerId = worker.id;
+    const bits = [
+      worker.name,
+      worker.trade || t("No trade"),
+      site ? site.label || site.name : t("No job site"),
+      worker.hourlyRate == null ? t("No pay rate") : `$${Number(worker.hourlyRate).toFixed(2)}`,
+    ];
+    row.append(el("p", null, bits.join(" · ")));
+    const edit = el("button", "ghost", t("Edit"));
+    edit.type = "button";
+    edit.dataset.editCompanyWorker = worker.id;
+    const remove = el("button", "ghost", t("Remove"));
+    remove.type = "button";
+    remove.dataset.removeCompanyWorker = worker.id;
+    remove.dataset.workerName = worker.name;
+    row.append(edit, remove);
+    block.append(row);
+  }
+
+  const form = el("form", "dash-form add-company-worker");
+  form.dataset.companyId = company.id;
+  form.append(el("h3", "span-2", t("Add employee from roster")));
+  const workerSelect = document.createElement("select");
+  workerSelect.name = "workerId";
+  workerSelect.required = true;
+  const blank = document.createElement("option");
+  blank.value = "";
+  blank.textContent = t("Choose a worker");
+  workerSelect.append(blank);
+  for (const worker of payload.assignments?.workers || []) {
+    const option = document.createElement("option");
+    option.value = worker.id;
+    option.textContent = worker.trade ? `${worker.name} · ${worker.trade}` : worker.name;
+    option.dataset.trade = worker.trade || "";
+    option.dataset.rate = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
+    option.dataset.projectId = worker.projectId || "";
+    workerSelect.append(option);
+  }
+  const tradeWrap = tradePicker();
+  const siteSelect = document.createElement("select");
+  siteSelect.name = "projectId";
+  const noSite = document.createElement("option");
+  noSite.value = "";
+  noSite.textContent = t("Choose a job site");
+  siteSelect.append(noSite);
+  for (const site of company.sites || []) {
+    if (!site.active) continue;
+    const option = document.createElement("option");
+    option.value = site.id;
+    option.textContent = site.label || site.name;
+    siteSelect.append(option);
+  }
+  const rate = document.createElement("input");
+  rate.name = "hourlyRate";
+  rate.type = "number";
+  rate.min = "0.01";
+  rate.max = "500";
+  rate.step = "0.01";
+  rate.inputMode = "decimal";
+  workerSelect.addEventListener("change", () => {
+    const chosen = workerSelect.selectedOptions[0];
+    applyTradeValue(
+      tradeWrap.querySelector("[name=trade]"),
+      tradeWrap.querySelector("[name=tradeOther]"),
+      tradeWrap.querySelector(".trade-other"),
+      chosen?.dataset.trade || "",
+    );
+    rate.value = chosen?.dataset.rate || "";
+    if (chosen?.dataset.projectId && [...siteSelect.options].some((option) => option.value === chosen.dataset.projectId)) {
+      siteSelect.value = chosen.dataset.projectId;
+    }
+  });
+  const save = el("button", "primary-dark span-2", t("Add to company / Save"));
+  save.type = "submit";
+  form.append(
+    field(t("Employee"), workerSelect, "span-2"),
+    field(t("Profession / Trade"), tradeWrap, "span-2"),
+    field(t("Site"), siteSelect),
+    field(t("Pay rate"), rate),
+    save,
+  );
+  block.append(form);
+  return block;
+}
+
 function renderCompanyCard(company, payload) {
   const card = el("article", "card company-card");
   card.dataset.companyId = company.id;
@@ -798,8 +950,20 @@ function renderCompanyCard(company, payload) {
   ownerPair.append(field(t("Change owner"), ownerSelect), ownerButton);
   view.append(ownerPair, renderPortal(company), renderForemen(company), renderAttachments(company));
 
+  view.append(renderCompanyCrew(company, payload));
   if (company.sites.length === 0) view.append(el("p", "hint", t("No job sites yet.")));
   for (const site of company.sites) view.append(renderSite(site, company.id, payload));
+  const siteForm = el("form", "dash-form add-site-form");
+  siteForm.dataset.companyId = company.id;
+  const siteName = document.createElement("input");
+  siteName.name = "name";
+  siteName.maxLength = 80;
+  siteName.autocomplete = "off";
+  siteName.required = true;
+  const addSite = el("button", "primary-dark", t("Add site / project"));
+  addSite.type = "submit";
+  siteForm.append(el("h3", "span-2", t("Add site / project")), field(t("Site name or address"), siteName, "span-2"), addSite);
+  view.append(siteForm);
 
   const form = el("form", "company-edit dash-form");
   form.hidden = true;
@@ -1000,7 +1164,7 @@ function renderAssignments(assignments) {
       flag.dataset.overtime = String(worker.weeklyOvertime);
       block.append(flag);
     }
-    const choices = assignments.projects.map((project) => ({ value: project.id, label: project.name }));
+    const choices = assignments.projects.map((project) => ({ value: project.id, label: project.label || project.name }));
     if (worker.projectId && !choices.some((choice) => choice.value === worker.projectId)) {
       choices.unshift({
         value: worker.projectId,
@@ -1113,6 +1277,7 @@ async function saveRate(block, epoch) {
 
 function renderCompanies(payload, assignments) {
   panels.companies.replaceChildren();
+  payload.assignments = assignments;
   const intro = el(
     "p",
     "hint",
@@ -1120,7 +1285,9 @@ function renderCompanies(payload, assignments) {
   );
   const columns = el("div", "dash-columns");
   const createCard = el("section", "card span-2");
-  createCard.append(el("h2", null, t("New company")));
+  createCard.id = "add-company-card";
+  createCard.append(el("h2", null, t("Add company")));
+  createCard.append(el("p", "hint", t("Company name is required. Leave any other field blank if you do not have it yet.")));
   const form = el("form", "dash-form");
   form.id = "create-company";
   const uploadRow = proposalUploadControls(form, {
@@ -1170,7 +1337,7 @@ function renderCompanies(payload, assignments) {
     "yes",
   );
   active.name = "active";
-  const submit = el("button", "primary-dark span-2", t("Save"));
+  const submit = el("button", "primary-dark span-2", t("Add company"));
   submit.type = "submit";
   submit.id = "save-company";
   form.append(
@@ -1188,12 +1355,29 @@ function renderCompanies(payload, assignments) {
   appendBillRateEditor(form, []);
   form.append(submit);
   createCard.append(form);
-  columns.append(renderAssignments(assignments), createCard);
+  columns.append(createCard);
 
   if (payload.companies.length === 0 && payload.unassigned.length === 0) {
     columns.append(el("p", "empty-copy", payload.scope === "mine" ? t("No companies in Mine.") : t("No companies yet.")));
   }
-  for (const company of payload.companies) columns.append(renderCompanyCard(company, payload));
+  if (payload.companies.length) {
+    const tabs = el("div", "company-tabs");
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", t("Companies"));
+    if (!payload.companies.some((company) => company.id === state.companyTab)) {
+      state.companyTab = payload.companies[0].id;
+    }
+    for (const company of payload.companies) {
+      const tab = el("button", null, company.name);
+      tab.type = "button";
+      tab.dataset.companyTab = company.id;
+      tab.setAttribute("aria-selected", company.id === state.companyTab ? "true" : "false");
+      tabs.append(tab);
+    }
+    columns.append(tabs);
+    const selected = payload.companies.find((company) => company.id === state.companyTab) || payload.companies[0];
+    columns.append(renderCompanyCard(selected, payload));
+  }
 
   if (payload.unassigned.length) {
     const loose = el("section", "card");
@@ -1349,8 +1533,8 @@ function renderRoster(payload) {
     field("City", textInput("city", 60)),
     field("State", textInput("state", 2)),
     field("ZIP code", textInput("zip", 10, { inputMode: "numeric" })),
-    el("h3", "span-2", "Work"),
-    field("Trade", textInput("trade", 80)),
+    el("h3", "span-2", t("Work")),
+    field(t("Trade / profession"), tradePicker(), "span-2"),
     field("Company", company),
     field("Pay rate", rate),
     el("h3", "span-2", "1099 / W-9"),
@@ -1375,7 +1559,7 @@ function renderRoster(payload) {
     table.className = "roster-table";
     const head = document.createElement("thead");
     const headRow = document.createElement("tr");
-    for (const label of ["Name", "Company", "Pay rate", "Status", "Jobs"]) {
+    for (const label of [t("Name"), t("Trade / profession"), t("Company"), t("Pay rate"), t("Status"), t("Jobs")]) {
       headRow.append(el("th", null, label));
     }
     head.append(headRow);
@@ -1387,6 +1571,7 @@ function renderRoster(payload) {
       nameCell.append(workerButton(worker.name, worker.id));
       row.append(
         nameCell,
+        el("td", null, worker.trade || "—"),
         assignmentCell(worker),
         el("td", null, formatPay(worker.hourlyRate)),
         statusCell(worker),
@@ -1428,7 +1613,66 @@ function renderProfile(worker) {
   card.append(detailLine("Username", worker.username));
   if (worker.phone) card.append(detailLine(t("Phone"), worker.phone));
   if (worker.email) card.append(detailLine("Email", worker.email));
-  if (worker.trade) card.append(detailLine("Trade", worker.trade));
+  card.append(detailLine(t("Trade / profession"), worker.trade || "—"));
+  const tradeForm = el("form", "dash-form");
+  tradeForm.id = "edit-worker-trade";
+  const saveTrade = el("button", "primary-dark", t("Save trade"));
+  saveTrade.type = "submit";
+  tradeForm.append(field(t("Trade / profession"), tradePicker(worker.trade), "span-2"), saveTrade);
+  card.append(tradeForm);
+  const assignForm = el("form", "dash-form");
+  assignForm.id = "edit-worker-assignment";
+  const companySelect = document.createElement("select");
+  companySelect.name = "companyId";
+  const noCompany = document.createElement("option");
+  noCompany.value = "";
+  noCompany.textContent = t("No company");
+  companySelect.append(noCompany);
+  for (const company of state.rosterCompanies || []) {
+    const option = document.createElement("option");
+    option.value = company.id;
+    option.textContent = company.name;
+    companySelect.append(option);
+  }
+  companySelect.value = worker.companyId || "";
+  const siteSelect = document.createElement("select");
+  siteSelect.name = "projectId";
+  const fillSites = () => {
+    siteSelect.replaceChildren();
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = t("No job site");
+    siteSelect.append(none);
+    const company = (state.rosterCompanies || []).find((item) => item.id === companySelect.value);
+    for (const site of company?.sites || []) {
+      const option = document.createElement("option");
+      option.value = site.id;
+      option.textContent = site.label || site.name;
+      siteSelect.append(option);
+    }
+    siteSelect.value = worker.projectId || "";
+    siteSelect.disabled = !companySelect.value;
+  };
+  companySelect.addEventListener("change", fillSites);
+  fillSites();
+  const saveAssign = el("button", "primary-dark", t("Save assignment"));
+  saveAssign.type = "submit";
+  assignForm.append(
+    el("h3", "span-2", t("Company and job site")),
+    field(t("Company"), companySelect),
+    field(t("Job site"), siteSelect),
+    saveAssign,
+  );
+  const rateInput = document.createElement("input");
+  rateInput.name = "hourlyRate";
+  rateInput.type = "number";
+  rateInput.min = "0.01";
+  rateInput.max = "500";
+  rateInput.step = "0.01";
+  rateInput.inputMode = "decimal";
+  rateInput.value = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
+  assignForm.append(field(t("Pay rate"), rateInput));
+  card.append(assignForm);
   const address = [worker.address1, worker.address2, [worker.city, worker.state, worker.zip].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(", ");
@@ -1872,6 +2116,8 @@ async function loadCompanies() {
     api(`/api/admin/companies?scope=${state.scope}`),
     api("/api/admin/assignments"),
   ]);
+  state.companiesPayload = payload;
+  state.assignmentsPayload = assignments;
   renderCompanies(payload, assignments);
 }
 
@@ -2023,6 +2269,7 @@ async function loadRecords() {
 
 async function loadRoster() {
   const payload = await api("/api/admin/roster");
+  state.rosterCompanies = payload.companies || [];
   renderRoster(payload);
 }
 
@@ -2038,6 +2285,10 @@ function showRosterPanel() {
 }
 
 async function openWorker(workerId, origin) {
+  if (!state.rosterCompanies.length) {
+    const roster = await api("/api/admin/roster");
+    state.rosterCompanies = roster.companies || [];
+  }
   const worker = await api(`/api/admin/employees/${workerId}`);
   state.returnTab = origin;
   state.workerId = worker.id;
@@ -2385,8 +2636,49 @@ function bind() {
         }
         proposalFiles.delete(form);
         proposalSnapshots.delete(form);
+        state.companyTab = created.id;
         await loadCompanies();
         setStatus(t("Created {name}.", { name: created.name }));
+        document.querySelector(`[data-company-id="${created.id}"]`)?.scrollIntoView({ block: "start" });
+        return;
+      }
+      if (form.classList.contains("add-site-form")) {
+        const data = formData(form);
+        if (!String(data.name || "").trim()) {
+          setError(t("Enter a site name or address."));
+          return;
+        }
+        const created = await api("/api/admin/projects", {
+          method: "POST",
+          body: { companyId: form.dataset.companyId, name: data.name },
+        });
+        await loadCompanies();
+        setStatus(t("Added site {name}.", { name: created.name }));
+        return;
+      }
+      if (form.classList.contains("add-company-worker")) {
+        const data = formData(form);
+        if (!data.workerId) {
+          setError(t("Choose a worker."));
+          return;
+        }
+        if (!data.projectId) {
+          setError(t("Choose a job site."));
+          return;
+        }
+        const trade = tradeFromForm(form);
+        await api(`/api/admin/employees/${data.workerId}/place`, {
+          method: "POST",
+          body: {
+            companyId: form.dataset.companyId,
+            projectId: data.projectId,
+            trade: trade.trade,
+            tradeOther: trade.tradeOther,
+            hourlyRate: data.hourlyRate,
+          },
+        });
+        await loadCompanies();
+        setStatus(t("Added the worker to this company."));
         return;
       }
       if (form.dataset.editCompany) {
@@ -2568,6 +2860,7 @@ function bind() {
             state: data.state,
             zip: data.zip,
             trade: data.trade,
+            tradeOther: data.tradeOther,
             tin: data.tin,
             businessName: data.businessName,
             taxClass: data.taxClass,
@@ -2589,6 +2882,30 @@ function bind() {
         });
         await loadProfile(state.workerId);
         setStatus("Added a note.");
+        return;
+      }
+      if (form.id === "edit-worker-trade" && state.workerId) {
+        const trade = tradeFromForm(form);
+        await api(`/api/admin/employees/${state.workerId}/trade`, {
+          method: "POST",
+          body: trade,
+        });
+        await loadProfile(state.workerId);
+        setStatus(t("Saved trade."));
+        return;
+      }
+      if (form.id === "edit-worker-assignment" && state.workerId) {
+        const data = formData(form);
+        await api(`/api/admin/employees/${state.workerId}/place`, {
+          method: "POST",
+          body: {
+            companyId: data.companyId || "",
+            projectId: data.projectId || "",
+            hourlyRate: data.hourlyRate,
+          },
+        });
+        await loadProfile(state.workerId);
+        setStatus(t("Saved assignment."));
       }
     });
   });
@@ -2746,8 +3063,37 @@ function bind() {
   });
 
   panels.companies.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-company-tab]");
+    if (tab) {
+      state.companyTab = tab.dataset.companyTab;
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      } else {
+        guard(async () => {
+          await loadCompanies();
+        });
+      }
+      return;
+    }
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.editCompanyWorker) {
+      guard(async () => {
+        await openWorker(button.dataset.editCompanyWorker, "companies");
+      });
+      return;
+    }
+    if (button.dataset.removeCompanyWorker) {
+      guard(async () => {
+        await api(`/api/admin/employees/${button.dataset.removeCompanyWorker}/place`, {
+          method: "POST",
+          body: { companyId: "", projectId: "" },
+        });
+        await loadCompanies();
+        setStatus(t("Removed {name} from this company.", { name: button.dataset.workerName }));
+      });
+      return;
+    }
     if (button.dataset.deactivateSite) {
       armConfirm(
         button,

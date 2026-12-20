@@ -60,6 +60,7 @@ function paint() {
   workerEl.append(link);
   const host = el("div");
   workerEl.append(host);
+  if (packet.worker.trade) workerEl.append(el("p", "detail", `${t("Trade / profession")}: ${packet.worker.trade}`));
   renderPacket(host, packet.packet, {
     onReveal: async (field) => {
       const data = await api(`/api/admin/workers/${encodeURIComponent(workerId)}/packet/reveal`, {
@@ -67,6 +68,14 @@ function paint() {
         body: { field },
       });
       return data.value;
+    },
+    onSave: async (body) => {
+      const saved = await api(`/api/admin/workers/${encodeURIComponent(workerId)}/packet`, {
+        method: "POST",
+        body,
+      });
+      packet.packet = saved;
+      return saved;
     },
   });
 }

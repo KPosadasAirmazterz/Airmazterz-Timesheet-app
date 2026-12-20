@@ -156,7 +156,7 @@ test("a valid application is stored and a bad one is rejected", async () => {
     assert.equal(detail.dateOfBirth, undefined);
 
     const other = saveApplication(db, sample({ position: "Other", positionOther: "Low voltage" }));
-    assert.equal(getApplicant(db, other.id).positionLabel, "Other: Low voltage");
+    assert.equal(getApplicant(db, other.id).positionLabel, "Low voltage");
 
     for (const position of POSITIONS) {
       if (position === "Other") continue;
