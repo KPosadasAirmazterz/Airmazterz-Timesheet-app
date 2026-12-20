@@ -440,7 +440,7 @@ export function saveW9(db, body, now = new Date()) {
   const zip = cleanLine(body.zip, "ZIP code", 10);
   if (!/^\d{5}(-\d{4})?$/.test(zip)) throw fail(400, "ZIP code must be a 5-digit ZIP code.");
   const tin = readTin(body.tin);
-  if (body.certified !== true) throw fail(400, "Check the W-9 certification.");
+  const certified = body.certified === true ? 1 : 0;
   const signature = readW9Signature(body.signaturePng);
   const signedAt = now.toISOString();
   const signedDate = chicagoDate(now);
@@ -449,7 +449,7 @@ export function saveW9(db, body, now = new Date()) {
        id, employee_id, application_id, legal_name, business_name, tax_class,
        address1, address2, city, state, postal_zip, tin_ciphertext, signature_png_ciphertext,
        certified, signed_at, signed_date
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     crypto.randomUUID(),
     employee.id,
@@ -464,6 +464,7 @@ export function saveW9(db, body, now = new Date()) {
     zip,
     tin ? encryptString(tin) : null,
     encryptString(signature),
+    certified,
     signedAt,
     signedDate,
   );

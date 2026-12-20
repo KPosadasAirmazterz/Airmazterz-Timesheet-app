@@ -286,11 +286,10 @@ function readW9(body) {
   if (typeof w9.taxClass !== "string" || !TAX_CLASSES.has(w9.taxClass)) {
     fail(400, "Choose a tax classification.");
   }
-  if (w9.certified !== true) fail(400, "Check the W-9 certification.");
   return {
     businessName,
     taxClass: w9.taxClass,
-    certified: true,
+    certified: w9.certified === true,
   };
 }
 
@@ -620,7 +619,7 @@ export function insertPacket(db, applicationId, packet) {
     "w9",
     packet.w9.businessName,
     packet.w9.taxClass,
-    1,
+    packet.w9.certified ? 1 : 0,
   );
 }
 
@@ -644,6 +643,7 @@ function copyPacketW9ToEmployee(db, applicationId, employeeId) {
     w9: {
       businessName: row.w9_business_name || "",
       taxClass: row.w9_tax_class || "individual",
+      certified: row.w9_certified === 1,
     },
   });
 }
@@ -658,7 +658,7 @@ function savePacketContractorW9(db, employeeId, applicationId, packet) {
        id, employee_id, application_id, legal_name, business_name, tax_class,
        address1, address2, city, state, postal_zip, tin_ciphertext, signature_png_ciphertext,
        certified, signed_at, signed_date
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     crypto.randomUUID(),
     employeeId,
@@ -673,6 +673,7 @@ function savePacketContractorW9(db, employeeId, applicationId, packet) {
     packet.zip,
     packet.ssn ? encryptString(packet.ssn) : null,
     encryptString(packet.signaturePng),
+    packet.w9.certified ? 1 : 0,
     packet.signedAt,
     signedDate,
   );
