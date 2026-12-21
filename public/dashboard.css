@@ -128,6 +128,39 @@ body {
   border-color: #161616;
 }
 
+.company-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  grid-column: 1 / -1;
+}
+
+.company-tabs button {
+  min-height: 44px;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid #d9d1c7;
+}
+
+.company-tabs button[aria-selected="true"] {
+  background: #161616;
+  color: #fff;
+  border-color: #161616;
+}
+
+.company-crew-row,
+.site-worker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.trade-other[hidden] {
+  display: none;
+}
+
 .dash-columns,
 .audit-json,
 .dash-form {

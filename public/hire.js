@@ -1,6 +1,7 @@
 import { readDraft, writeDraft } from "./existing-draft.js";
 import { applyCopy } from "./hire-content.js";
 import { applyStatic, onLanguageChange, t, translateError } from "./packet-i18n.js";
+import { applyTradeValue, bindTradeOther, fillTradeSelect } from "./shared/trades.js";
 
 const STEPS = ["intro", "w9", "i9", "deposit", "sign"];
 const STATES = [
@@ -250,6 +251,8 @@ function payload() {
       truthful: document.querySelector("#ack-truthful").checked === true,
     },
     signaturePng: signaturePng(),
+    trade: document.querySelector("#packet-trade").value,
+    tradeOther: valueOf("#packet-trade-other"),
   };
   if (contactNeeded()) {
     body.address1 = valueOf("#contact-address1");
@@ -282,6 +285,14 @@ function paintIntro() {
   document.querySelector("#w9-address").hidden = Boolean(prefill.needsContact);
   if (prefill.firstName && !valueOf("#first-name")) document.querySelector("#first-name").value = prefill.firstName;
   if (prefill.lastName && !valueOf("#last-name")) document.querySelector("#last-name").value = prefill.lastName;
+  if (!document.querySelector("#packet-trade").value && (prefill.tradeChoice || prefill.trade)) {
+    applyTradeValue(
+      document.querySelector("#packet-trade"),
+      document.querySelector("#packet-trade-other"),
+      document.querySelector("#packet-trade-other-wrap"),
+      prefill.tradeChoice === "Other" ? prefill.tradeOther || prefill.trade : prefill.tradeChoice || prefill.trade,
+    );
+  }
   document.querySelector("#intro-name").textContent = t("For {name}.", { name: prefill.fullName });
   document.querySelector("#intro-expires").textContent = t("This link expires {when} and works once.", { when: prefill.expiresCentral });
   const line2 = prefill.address2 ? `, ${prefill.address2}` : "";
@@ -578,6 +589,9 @@ function syncI9() {
   document.querySelector("#preparer-fields").hidden = checked("preparerUsed") !== "yes";
 }
 
+fillTradeSelect(document.querySelector("#packet-trade"), { translate: t });
+bindTradeOther(document.querySelector("#packet-trade"), document.querySelector("#packet-trade-other-wrap"));
+
 for (const select of document.querySelectorAll("select[data-states]")) {
   for (const [code, name] of STATES) {
     const option = document.createElement("option");
@@ -704,6 +718,17 @@ clearButton.addEventListener("click", () => {
 });
 
 onLanguageChange(() => {
+  const tradeSelect = document.querySelector("#packet-trade");
+  const tradeOther = document.querySelector("#packet-trade-other");
+  const keptTrade = tradeSelect.value;
+  const keptOther = tradeOther.value;
+  fillTradeSelect(tradeSelect, { translate: t });
+  applyTradeValue(
+    tradeSelect,
+    tradeOther,
+    document.querySelector("#packet-trade-other-wrap"),
+    keptTrade === "Other" ? keptOther || "Other" : keptTrade,
+  );
   applyCopy(document);
   paintStep(stepIndex);
   paintIntro();
@@ -726,7 +751,25 @@ async function boot() {
     if (!response.ok) throw new Error(data.error || "This link is not valid.");
     prefill = data;
     paintIntro();
-    if (prefill.needsContact) restorePacketDraft();
+    if (prefill.needsContact) {
+      restorePacketDraft();
+      applyTradeValue(
+        document.querySelector("#packet-trade"),
+        document.querySelector("#packet-trade-other"),
+        document.querySelector("#packet-trade-other-wrap"),
+        document.querySelector("#packet-trade").value === "Other"
+          ? document.querySelector("#packet-trade-other").value || "Other"
+          : document.querySelector("#packet-trade").value,
+      );
+    }
+    if (!document.querySelector("#packet-trade").value && (prefill.tradeChoice || prefill.trade)) {
+      applyTradeValue(
+        document.querySelector("#packet-trade"),
+        document.querySelector("#packet-trade-other"),
+        document.querySelector("#packet-trade-other-wrap"),
+        prefill.tradeChoice === "Other" ? prefill.tradeOther || prefill.trade : prefill.tradeChoice || prefill.trade,
+      );
+    }
     form.hidden = false;
     linkError.hidden = true;
     const savedStep = prefill.needsContact ? STEPS.indexOf(readDraft().step) : 0;

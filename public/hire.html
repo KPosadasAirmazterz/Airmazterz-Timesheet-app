@@ -66,6 +66,14 @@
             <input id="contact-emergency-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
           </div>
           <p id="w9-address" class="hint"></p>
+          <label for="packet-trade" data-i18n="Trade / profession">Trade / profession</label>
+          <select id="packet-trade" name="trade">
+            <option value="" data-i18n="Select a trade">Select a trade</option>
+          </select>
+          <div id="packet-trade-other-wrap" hidden>
+            <label for="packet-trade-other" data-i18n="Other trade">Other trade</label>
+            <input id="packet-trade-other" name="tradeOther" type="text" maxlength="80" autocomplete="off">
+          </div>
           <label for="first-name" data-i18n="First name (Given Name)">First name (Given Name)</label>
           <input id="first-name" name="firstName" type="text" maxlength="40" autocomplete="given-name">
           <label for="middle-initial" data-i18n="Middle initial (if any)">Middle initial (if any)</label>

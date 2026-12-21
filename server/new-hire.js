@@ -12,6 +12,7 @@ import {
   routingChecksumOk,
 } from "./field-crypto.js";
 import { isValidISODate } from "./time.js";
+import { resolveTrade, splitTrade, workerTradeFromApplication } from "./trades.js";
 
 /**
  * New-hire packet saved with a public application.
@@ -69,6 +70,8 @@ const PACKET_FIELDS = [
   "emergency",
   "acknowledgements",
   "signaturePng",
+  "trade",
+  "tradeOther",
 ];
 
 const W9_FIELDS = ["businessName", "taxClass", "certified"];
@@ -118,7 +121,7 @@ const PACKET_SQL = `
   SELECT p.*, a.full_name, a.phone AS application_phone, a.email AS application_email,
          a.hired_at, a.position AS application_position, a.position_other AS application_position_other,
          a.source AS application_source,
-         e.display_name AS employee_name, e.pending_approval AS employee_pending
+         e.display_name AS employee_name, e.pending_approval AS employee_pending, e.trade AS employee_trade
   FROM new_hire_packets p
   JOIN applications a ON a.id = p.application_id
   LEFT JOIN employees e ON e.id = p.employee_id
@@ -483,6 +486,7 @@ export function readPacket(packet, application, now = new Date()) {
   if (acknowledgements.atWill !== true) fail(400, "Check the at-will acknowledgement.");
   if (acknowledgements.truthful !== true) fail(400, "Check the acknowledgement that your information is true.");
   const signaturePng = readSignaturePng(body.signaturePng);
+  const trade = readOptionalTrade(body.trade, body.tradeOther);
   const emergency = plainObject(body.emergency, "Emergency contact");
   assertFields(emergency, EMERGENCY_FIELDS);
   const emergencyName = personName(emergency.name, "Emergency contact name", 80);
@@ -517,7 +521,17 @@ export function readPacket(packet, application, now = new Date()) {
     emergencyName,
     emergencyRelationship,
     emergencyPhone,
+    trade,
   };
+}
+
+function readOptionalTrade(trade, tradeOther) {
+  if (trade == null || trade === "") {
+    if (tradeOther != null && tradeOther !== "" && typeof tradeOther !== "string") fail(400, "Trade is invalid.");
+    return { position: "", positionOther: "", label: "" };
+  }
+  if (typeof trade !== "string") fail(400, "Trade is invalid.");
+  return resolveTrade(trade, tradeOther);
 }
 
 function encryptOrNull(value) {
@@ -806,6 +820,20 @@ function maskedPacket(row) {
     texasStateWithholding: false,
     pendingApproval: row.employee_pending === 1,
     source: row.application_source || "applicant",
+    trade: workerTradeFromApplication(row.application_position, row.application_position_other) || row.employee_trade || "",
+    tradeChoice: splitTrade(
+      workerTradeFromApplication(row.application_position, row.application_position_other) || row.employee_trade || "",
+    ).trade,
+    tradeOther: splitTrade(
+      workerTradeFromApplication(row.application_position, row.application_position_other) || row.employee_trade || "",
+    ).tradeOther,
+    firstName: row.first_name,
+    middleInitial: row.middle_initial,
+    lastName: row.last_name,
+    reviewed: Boolean(row.reviewed_at),
+    reviewedAt: row.reviewed_at || "",
+    reviewedBy: row.reviewed_by || "",
+    reviewedCentral: row.reviewed_at ? centralStamp(new Date(row.reviewed_at)) : "",
   };
 }
 
@@ -877,8 +905,7 @@ const PAY_LABELS = {
 };
 
 function positionLabel(position, other) {
-  if (position === "Other" && other) return `Other: ${other}`;
-  return position || "";
+  return workerTradeFromApplication(position, other);
 }
 
 function optionalId(value, label) {
@@ -1005,9 +1032,7 @@ async function approvePendingEmployee(db, application, packet, pending, viewer, 
   const legalName = [packet.first_name, packet.middle_initial, packet.last_name].filter(Boolean).join(" ");
   const name = legalName || pending.display_name;
   const hiredAt = now.toISOString();
-  const trade = application.source === "existing"
-    ? "Existing employee"
-    : positionLabel(application.position, application.position_other);
+  const trade = positionLabel(application.position, application.position_other) || pending.trade || "";
   const payMethod = packet.pay_method || "direct_deposit";
   const phone = application.phone || "";
   const write = db.transaction(() => {
@@ -1030,7 +1055,8 @@ async function approvePendingEmployee(db, application, packet, pending, viewer, 
            display_name = ?,
            first_name = ?,
            last_name = ?,
-           hired_at = ?
+           hired_at = ?,
+           trade = ?
          WHERE id = ? AND pending_approval = 1 AND role = 'employee'`,
       )
       .run(
@@ -1039,6 +1065,7 @@ async function approvePendingEmployee(db, application, packet, pending, viewer, 
         packet.first_name,
         packet.last_name,
         hiredAt,
+        trade,
         pending.id,
       );
     if (activated.changes !== 1) fail(409, "This applicant is already on the roster.");
@@ -1162,6 +1189,7 @@ export async function approveApplicant(db, applicationId, viewer, body, now = ne
     const freshCompany = placementCompany(db, company?.id || null);
     const freshProject = placementSite(db, project?.id || null, freshCompany);
     commitNewEmployee(db, prepared);
+    db.prepare("UPDATE employees SET trade = ? WHERE id = ?").run(trade, prepared.id);
     const linked = db
       .prepare(
         "UPDATE new_hire_packets SET employee_id = ? WHERE application_id = ? AND employee_id IS NULL",
@@ -1257,12 +1285,12 @@ export function listWorkers(db) {
 export function viewWorker(db, employeeId, viewer, now = new Date()) {
   if (!uuidOk(employeeId)) fail(404, "Worker not found.");
   const worker = db
-    .prepare("SELECT id, display_name AS name, username, role FROM employees WHERE id = ?")
+    .prepare("SELECT id, display_name AS name, username, role, trade FROM employees WHERE id = ?")
     .get(employeeId);
   if (!worker || worker.role !== "employee") fail(404, "Worker not found.");
   const row = db.prepare(`${PACKET_SQL} WHERE p.employee_id = ?`).get(employeeId);
   return {
-    worker: { id: worker.id, name: worker.name, username: worker.username },
+    worker: { id: worker.id, name: worker.name, username: worker.username, trade: worker.trade || "" },
     packet: row ? viewPacket(db, row.application_id, viewer, "Worker record", now) : null,
   };
 }
@@ -1341,6 +1369,11 @@ function hirePrefill(application, link) {
     zip: application.postal_zip,
     expiresAt: link.expires_at,
     expiresCentral: centralStamp(new Date(link.expires_at)),
+    trade: workerTradeFromApplication(application.position, application.position_other),
+    tradeChoice: splitTrade(workerTradeFromApplication(application.position, application.position_other)).trade
+      || application.position
+      || "",
+    tradeOther: application.position === "Other" ? application.position_other || "" : splitTrade(application.position_other).tradeOther,
   };
 }
 
@@ -1391,6 +1424,15 @@ export function submitHireLink(db, token, body, now = new Date()) {
       { fullName: working.full_name, city: working.city, state: working.state },
       now,
     );
+    if (Object.hasOwn(incoming, "trade") || Object.hasOwn(incoming, "tradeOther")) {
+      db.prepare("UPDATE applications SET position = ?, position_other = ? WHERE id = ?").run(
+        packet.trade.position,
+        packet.trade.positionOther,
+        working.id,
+      );
+      working.position = packet.trade.position;
+      working.position_other = packet.trade.positionOther;
+    }
     insertPacket(db, working.id, packet);
     if (working.pending_employee_id) savePacketContractorW9(db, working.pending_employee_id, working.id, packet);
     const legalName = [packet.firstName, packet.middleInitial, packet.lastName].filter(Boolean).join(" ");
@@ -1413,9 +1455,15 @@ export function submitHireLink(db, token, body, now = new Date()) {
     );
     if (working.pending_employee_id) {
       db.prepare(
-        `UPDATE employees SET first_name = ?, last_name = ?, display_name = ?
+        `UPDATE employees SET first_name = ?, last_name = ?, display_name = ?, trade = ?
          WHERE id = ? AND pending_approval = 1`,
-      ).run(packet.firstName, packet.lastName, legalName || packet.firstName, working.pending_employee_id);
+      ).run(
+        packet.firstName,
+        packet.lastName,
+        legalName || packet.firstName,
+        packet.trade.label || workerTradeFromApplication(working.position, working.position_other),
+        working.pending_employee_id,
+      );
       db.prepare("UPDATE new_hire_packets SET employee_id = ? WHERE application_id = ? AND employee_id IS NULL").run(
         working.pending_employee_id,
         working.id,
@@ -1476,4 +1524,163 @@ export function submitHireLink(db, token, body, now = new Date()) {
       ? "Waiting for office approval."
       : "Thanks. We received your new-hire packet. You can close this page.",
   };
+}
+
+const REVIEW_FIELDS = [
+  "firstName",
+  "middleInitial",
+  "lastName",
+  "otherLastNames",
+  "address1",
+  "address2",
+  "city",
+  "state",
+  "zip",
+  "phone",
+  "email",
+  "trade",
+  "tradeOther",
+  "businessName",
+  "taxClass",
+  "emergencyName",
+  "emergencyRelationship",
+  "emergencyPhone",
+  "markDone",
+];
+
+export function savePacketReview(db, applicationId, viewer, body, now = new Date()) {
+  const row = loadPacket(db, applicationId);
+  if (!row) fail(404, "No new-hire packet was submitted.");
+  const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  assertFields(input, REVIEW_FIELDS);
+  const firstName = personName(input.firstName ?? row.first_name, "First name", 40);
+  const middleInitial = optionalBlank(input.middleInitial ?? row.middle_initial, "Middle initial", 1, /^[A-Za-z]$/);
+  const lastName = personName(input.lastName ?? row.last_name, "Last name", 40);
+  const otherLastNames = personName(input.otherLastNames ?? row.other_last_names, "Other last names", 80, { required: false });
+  const address1 = cleanText(input.address1 ?? row.address1, "Street address", 80);
+  const address2 = optionalBlank(input.address2 ?? row.address2, "Apartment", 40);
+  const city = personName(input.city ?? row.postal_city, "City", 60);
+  const state = readState(input.state ?? row.postal_state, "the mailing address");
+  const zip = readZip(input.zip ?? row.postal_zip, "ZIP code");
+  const phone = typeof input.phone === "string" && input.phone.trim()
+    ? normalizePhone(input.phone, "Phone")
+    : (input.phone == null || input.phone === "" ? "" : fail(400, "Phone is invalid."));
+  const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : (row.application_email || "");
+  if (email && (email.length > 120 || !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email))) {
+    fail(400, "Enter a valid email address.");
+  }
+  const trade = Object.hasOwn(input, "trade") || Object.hasOwn(input, "tradeOther")
+    ? readOptionalTrade(input.trade, input.tradeOther)
+    : {
+        position: row.application_position || "",
+        positionOther: row.application_position_other || "",
+        label: workerTradeFromApplication(row.application_position, row.application_position_other),
+      };
+  const businessName = cleanText(input.businessName ?? row.w9_business_name ?? "", "Business name", 80, { required: false });
+  const taxClass = typeof input.taxClass === "string" && input.taxClass
+    ? input.taxClass
+    : (row.w9_tax_class || "");
+  if (taxClass && !TAX_CLASSES.has(taxClass)) fail(400, "Choose a tax classification.");
+  const emergencyName = personName(input.emergencyName ?? row.emergency_name, "Emergency contact name", 80);
+  const emergencyRelationship = cleanText(input.emergencyRelationship ?? row.emergency_relationship, "Emergency contact relationship", 40);
+  const emergencyPhone = normalizePhone(input.emergencyPhone ?? row.emergency_phone, "Emergency contact phone");
+  const markDone = input.markDone !== false;
+  const reviewedAt = markDone ? now.toISOString() : row.reviewed_at;
+  const reviewedBy = markDone ? adminActor(viewer).slice(0, 200) : (row.reviewed_by || "");
+  const legalName = [firstName, middleInitial.toUpperCase(), lastName].filter(Boolean).join(" ");
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE new_hire_packets SET
+         first_name = ?, middle_initial = ?, last_name = ?, other_last_names = ?,
+         address1 = ?, address2 = ?, postal_city = ?, postal_state = ?, postal_zip = ?,
+         emergency_name = ?, emergency_relationship = ?, emergency_phone = ?,
+         w9_business_name = ?, w9_tax_class = ?,
+         reviewed_at = ?, reviewed_by = ?
+       WHERE application_id = ?`,
+    ).run(
+      firstName,
+      middleInitial.toUpperCase(),
+      lastName,
+      otherLastNames,
+      address1,
+      address2,
+      city,
+      state,
+      zip,
+      emergencyName,
+      emergencyRelationship,
+      emergencyPhone,
+      businessName,
+      taxClass,
+      reviewedAt,
+      reviewedBy,
+      applicationId,
+    );
+    db.prepare(
+      `UPDATE applications SET
+         full_name = ?, phone = ?, email = ?, address1 = ?, address2 = ?, city = ?, state = ?, postal_zip = ?,
+         emergency_name = ?, emergency_relationship = ?, emergency_phone = ?,
+         position = ?, position_other = ?
+       WHERE id = ?`,
+    ).run(
+      legalName,
+      phone,
+      email,
+      address1,
+      address2,
+      city,
+      state,
+      zip,
+      emergencyName,
+      emergencyRelationship,
+      emergencyPhone,
+      trade.position,
+      trade.positionOther,
+      applicationId,
+    );
+    const employeeId = row.employee_id
+      || db.prepare("SELECT pending_employee_id FROM applications WHERE id = ?").get(applicationId)?.pending_employee_id;
+    if (employeeId) {
+      db.prepare(
+        `UPDATE employees SET
+           display_name = ?, first_name = ?, last_name = ?, phone = ?, email = ?,
+           address1 = ?, address2 = ?, city = ?, state = ?, postal_zip = ?, trade = ?,
+           emergency_name = ?, emergency_relationship = ?, emergency_phone = ?
+         WHERE id = ?`,
+      ).run(
+        legalName,
+        firstName,
+        lastName,
+        phone,
+        email,
+        address1,
+        address2,
+        city,
+        state,
+        zip,
+        trade.label,
+        emergencyName,
+        emergencyRelationship,
+        emergencyPhone,
+        employeeId,
+      );
+    }
+    recordAdminAudit(db, {
+      actor: adminActor(viewer),
+      action: markDone ? "new_hire.review" : "new_hire.edit",
+      targetType: "application",
+      targetId: applicationId,
+      after: { name: legalName, reviewed: Boolean(reviewedAt), trade: trade.label },
+      now,
+    });
+  })();
+  return viewPacket(db, applicationId, viewer, "Applicant record", now);
+}
+
+export function saveWorkerPacketReview(db, employeeId, viewer, body, now = new Date()) {
+  if (!uuidOk(employeeId)) fail(404, "No new-hire packet was submitted.");
+  const link = db.prepare("SELECT application_id FROM new_hire_packets WHERE employee_id = ?").get(employeeId);
+  if (!link) fail(404, "No new-hire packet was submitted.");
+  return savePacketReview(db, link.application_id, viewer, body, now);
 }

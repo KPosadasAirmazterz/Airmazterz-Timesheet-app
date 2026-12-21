@@ -1,4 +1,5 @@
-import { deleteProject, setWorkerAssignment } from "./accounts.js";
+import { createProject, deleteProject, setWorkerAssignment } from "./accounts.js";
+import { resolveTrade } from "./trades.js";
 import { setPayRate } from "./agent.js";
 import { attachmentsByCompany } from "./attachments.js";
 import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
@@ -384,7 +385,30 @@ export function createCompanyFromBody(db, employee, body) {
     "overtimeTerms",
     "billRates",
   ]);
+  if (!input.ownerId) input.ownerId = employee.id;
   return createCompany(db, input, adminActor(employee));
+}
+
+export function createJobSiteFromBody(db, employee, body) {
+  const input = pick(body, ["companyId", "name", "address"]);
+  const companyId = typeof input.companyId === "string" ? input.companyId.trim() : "";
+  if (!companyId) fail(400, "Choose a company.");
+  const company = db.prepare("SELECT id, name, owner_id, active FROM companies WHERE id = ?").get(companyId);
+  if (!company) fail(400, "Company not found.");
+  const name = typeof input.name === "string" ? input.name : "";
+  const address = typeof input.address === "string" ? input.address : "";
+  const siteName = (name.trim() || address.trim());
+  if (!siteName) fail(400, "Enter a site name or address.");
+  try {
+    return createProject(db, {
+      name: siteName,
+      ownerId: company.owner_id || employee.id,
+      companyId: company.id,
+      actor: adminActor(employee),
+    });
+  } catch (error) {
+    fail(400, error.message);
+  }
 }
 
 export async function previewProposalFromUpload(db, employee, req) {
@@ -452,7 +476,7 @@ export async function createCompanyFromUpload(db, employee, req) {
       email: fields.email ?? "",
       city: fields.city ?? "",
       address: fields.address ?? "",
-      ownerId: fields.ownerId,
+      ownerId: fields.ownerId || employee.id,
       active,
       overtimeTerms: fields.overtimeTerms ?? "",
       billRates,
@@ -606,8 +630,9 @@ export function assignmentPage(db, now = new Date()) {
   const weeklyOvertime = weeklyOvertimeByEmployee(db, now);
   const workers = db
     .prepare(
-      `SELECT e.id, e.username, e.display_name AS name, e.assigned_project_id AS project_id,
-              e.assigned_foreman AS foreman, e.in_house_foreman, p.name AS project_name, p.active AS project_active,
+      `SELECT e.id, e.username, e.display_name AS name, e.assigned_project_id AS project_id, e.company_id,
+              e.assigned_foreman AS foreman, e.in_house_foreman, e.trade, p.name AS project_name, p.active AS project_active,
+              p.company_id AS project_company_id,
               (
                 SELECT r.hourly_rate FROM pay_rates r
                 WHERE r.employee_id = e.id AND r.effective_date <= ?
@@ -621,13 +646,21 @@ export function assignmentPage(db, now = new Date()) {
     )
     .all(today);
   const projects = db
-    .prepare("SELECT id, name FROM projects WHERE active = 1 ORDER BY name COLLATE NOCASE")
+    .prepare(
+      `SELECT p.id, p.name, p.company_id, c.name AS company_name, c.address AS company_address, c.city AS company_city
+       FROM projects p
+       LEFT JOIN companies c ON c.id = p.company_id
+       WHERE p.active = 1
+       ORDER BY p.name COLLATE NOCASE`,
+    )
     .all();
   return {
     workers: workers.map((worker) => ({
       id: worker.id,
       username: worker.username,
       name: worker.name,
+      trade: worker.trade || "",
+      companyId: worker.company_id || worker.project_company_id || null,
       projectId: worker.project_id,
       projectName: worker.project_name,
       projectActive: worker.project_active == null ? null : worker.project_active === 1,
@@ -636,7 +669,17 @@ export function assignmentPage(db, now = new Date()) {
       weeklyOvertime: weeklyOvertime.get(worker.id) || 0,
       inHouseForeman: worker.in_house_foreman === 1,
     })),
-    projects,
+    projects: projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      companyId: project.company_id || null,
+      label: projectLabel({
+        name: project.name,
+        companyName: project.company_name || null,
+        companyAddress: project.company_address || null,
+        companyCity: project.company_city || null,
+      }),
+    })),
   };
 }
 
@@ -650,7 +693,58 @@ export function setWorkerAssignmentFromBody(db, employee, workerId, body) {
   if (Object.hasOwn(input, "inHouseForeman") && typeof input.inHouseForeman !== "boolean") {
     fail(400, "inHouseForeman must be true or false.");
   }
-  return setWorkerAssignment(db, workerId, input, adminActor(employee));
+  const saved = setWorkerAssignment(db, workerId, input, adminActor(employee));
+  if (input.projectId) {
+    const project = db.prepare("SELECT company_id FROM projects WHERE id = ?").get(input.projectId);
+    if (project?.company_id) db.prepare("UPDATE employees SET company_id = ? WHERE id = ?").run(project.company_id, workerId);
+  }
+  return saved;
+}
+
+export function placeWorkerFromBody(db, employee, workerId, body, now = new Date()) {
+  const input = pick(body, ["companyId", "projectId", "trade", "tradeOther", "hourlyRate", "foreman", "inHouseForeman"]);
+  const worker = db
+    .prepare("SELECT id, display_name, role, active, assigned_foreman, in_house_foreman, trade FROM employees WHERE id = ?")
+    .get(workerId);
+  if (!worker || worker.role !== "employee" || worker.active !== 1) fail(404, "Worker not found.");
+  const companyId = typeof input.companyId === "string" ? input.companyId.trim() : "";
+  if (companyId) {
+    const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(companyId);
+    if (!company) fail(400, "Company not found.");
+  }
+  let projectId = typeof input.projectId === "string" ? input.projectId.trim() : "";
+  if (projectId) {
+    const project = db.prepare("SELECT id, company_id, active FROM projects WHERE id = ?").get(projectId);
+    if (!project || project.active !== 1) fail(400, "Choose an active job site.");
+    if (companyId && project.company_id !== companyId) fail(400, "Choose a job site for that company.");
+  } else {
+    projectId = null;
+  }
+  if (Object.hasOwn(input, "trade") || Object.hasOwn(input, "tradeOther")) {
+    const trade = input.trade ? resolveTrade(input.trade, input.tradeOther).label : "";
+    db.prepare("UPDATE employees SET trade = ? WHERE id = ?").run(trade, workerId);
+  }
+  db.prepare("UPDATE employees SET company_id = ? WHERE id = ?").run(companyId || null, workerId);
+  const assignment = setWorkerAssignment(
+    db,
+    workerId,
+    {
+      projectId,
+      foreman: typeof input.foreman === "string" ? input.foreman : worker.assigned_foreman || "",
+      inHouseForeman: typeof input.inHouseForeman === "boolean" ? input.inHouseForeman : worker.in_house_foreman === 1,
+    },
+    adminActor(employee),
+  );
+  let hourlyRate = null;
+  if (input.hourlyRate != null && input.hourlyRate !== "") {
+    hourlyRate = setWorkerPayRateFromBody(db, employee, workerId, { hourlyRate: input.hourlyRate }, now).hourlyRate;
+  }
+  return {
+    ...assignment,
+    companyId: companyId || null,
+    trade: db.prepare("SELECT trade FROM employees WHERE id = ?").get(workerId)?.trade || "",
+    hourlyRate,
+  };
 }
 
 export function setWorkerPayRateFromBody(db, employee, workerId, body, now = new Date()) {

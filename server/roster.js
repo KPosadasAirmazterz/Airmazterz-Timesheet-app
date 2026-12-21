@@ -4,6 +4,7 @@ import { viewW9 } from "./existing-employee.js";
 import { encryptString } from "./field-crypto.js";
 import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
+import { cleanTradeText, resolveTrade } from "./trades.js";
 import { randomPin } from "./pin-store.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
 
@@ -37,6 +38,35 @@ function hourlyRateFromBody(value) {
   } catch (error) {
     fail(400, error.message);
   }
+}
+
+function resolvedRosterTrade(trade, tradeOther) {
+  if (trade == null || trade === "") {
+    if (tradeOther != null && tradeOther !== "" && typeof tradeOther !== "string") fail(400, "Trade is invalid.");
+    return "";
+  }
+  if (typeof trade !== "string") fail(400, "Trade is invalid.");
+  if (trade.trim() === "Other" || tradeOther) {
+    return resolveTrade(trade, tradeOther).label;
+  }
+  return cleanTradeText(trade);
+}
+
+export function updateWorkerTrade(db, employee, employeeId, body) {
+  const input = pick(body, ["trade", "tradeOther"]);
+  const worker = workerById(db, employeeId);
+  const before = db.prepare("SELECT trade FROM employees WHERE id = ?").get(worker.id);
+  const trade = resolvedRosterTrade(input.trade, input.tradeOther);
+  db.prepare("UPDATE employees SET trade = ? WHERE id = ?").run(trade, worker.id);
+  recordAdminAudit(db, {
+    actor: adminActor(employee),
+    action: "employee.trade",
+    targetType: "employee",
+    targetId: worker.id,
+    before: { name: worker.display_name, trade: before?.trade || "" },
+    after: { name: worker.display_name, trade },
+  });
+  return workerProfile(db, worker.id);
 }
 
 function optionalText(value, label, max) {
@@ -249,12 +279,25 @@ function notesFor(db, employeeId) {
 export function rosterPage(db) {
   const counts = jobCounts(db);
   const companies = db
-    .prepare("SELECT id, name, active FROM companies ORDER BY name COLLATE NOCASE")
+    .prepare("SELECT id, name, active, address, city FROM companies ORDER BY name COLLATE NOCASE")
     .all()
     .map((company) => ({
       id: company.id,
       name: company.name,
       active: company.active === 1,
+      sites: db
+        .prepare("SELECT id, name, active FROM projects WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE")
+        .all(company.id)
+        .map((site) => ({
+          id: site.id,
+          name: site.name,
+          label: mailboxJobLabel({
+            name: site.name,
+            companyName: company.name,
+            companyAddress: company.address || "",
+            companyCity: company.city || "",
+          }),
+        })),
     }));
   return {
     workers: workerQuery(db).map((row) => mapWorker(row, counts)),
@@ -278,7 +321,7 @@ export function workerProfile(db, employeeId) {
 export async function createRosterWorker(db, employee, body) {
   const input = pick(body, [
     "name", "username", "pin", "companyId", "hourlyRate", "active",
-    "phone", "email", "address1", "address2", "city", "state", "zip", "trade",
+    "phone", "email", "address1", "address2", "city", "state", "zip", "trade", "tradeOther",
     "tin", "businessName", "taxClass",
     "emergencyName", "emergencyRelationship", "emergencyPhone",
   ]);
@@ -301,7 +344,7 @@ export async function createRosterWorker(db, employee, body) {
   const city = optionalText(input.city, "City", 60);
   const state = optionalText(input.state, "State", 2).toUpperCase();
   const zip = optionalText(input.zip, "ZIP code", 10);
-  const trade = optionalText(input.trade, "Trade", 80);
+  const trade = resolvedRosterTrade(input.trade, input.tradeOther);
   const businessName = optionalText(input.businessName, "Business name", 80);
   const taxClass = typeof input.taxClass === "string" ? input.taxClass.trim() : "";
   if (!TAX_CLASSES.has(taxClass)) fail(400, "Choose a tax classification.");

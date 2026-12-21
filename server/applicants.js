@@ -4,28 +4,14 @@ import { clientKeyFromRequest } from "./auth.js";
 import { viewW9 } from "./existing-employee.js";
 import { applicationHasPacket } from "./new-hire.js";
 import { isValidISODate } from "./time.js";
+import { POSITIONS, tradeLabel } from "./trades.js";
 
 /** Public applications. No login is created. The application row has no SSN or bank number; those live only in the encrypted new-hire packet. */
 
 export const APPLY_LIMIT = 8;
 export const APPLY_WINDOW_MS = 15 * 60 * 1000;
 
-export const POSITIONS = [
-  "Commercial HVAC",
-  "Sheet Metal",
-  "Pipefitting",
-  "Plumbing",
-  "Electrical",
-  "Welding",
-  "Concrete",
-  "Carpentry",
-  "Drywall",
-  "Masonry",
-  "Class A CDL Driver",
-  "Heavy Equipment Operator",
-  "General Labor",
-  "Other",
-];
+export { POSITIONS };
 
 export const STATES = [
   "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL",
@@ -183,7 +169,8 @@ function normalizeEmail(value) {
 }
 
 function positionLabel(position, other) {
-  if (position === "Other" && other) return `Other: ${other}`;
+  if (!position) return "";
+  if (position === "Other" && other) return tradeLabel(position, other);
   return position;
 }
 
@@ -369,6 +356,7 @@ function listItem(row) {
     hasPacket: row.has_packet === 1,
     hired: Boolean(row.hired_at),
     source: row.source || "applicant",
+    packetReviewed: Boolean(row.reviewed_at),
   };
 }
 
@@ -378,7 +366,8 @@ export function listApplicants(db, limit = 200) {
     .prepare(
       `SELECT a.id, a.created_at, a.position, a.position_other, a.years_experience, a.full_name, a.phone,
               a.hired_at, a.source,
-              CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS has_packet
+              CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS has_packet,
+              p.reviewed_at
        FROM applications a
        LEFT JOIN new_hire_packets p ON p.application_id = a.id
        ORDER BY a.created_at DESC, a.id DESC

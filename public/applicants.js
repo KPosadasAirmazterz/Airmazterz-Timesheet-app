@@ -95,7 +95,8 @@ function renderList(applicants) {
     const meta = el("p", "hint", `${person.phone} · ${person.submittedCentral}`);
     button.append(meta);
     if (person.hired) button.append(el("p", "hint", t("Hired")));
-    else if (person.hasPacket) button.append(el("p", "hint", t("New-hire packet")));
+    else if (person.hasPacket && person.packetReviewed) button.append(el("p", "hint", t("Packet done")));
+    else if (person.hasPacket) button.append(el("p", "hint", t("Waiting for office review")));
     button.addEventListener("click", () => {
       showDetail(person.id).catch((error) => {
         if (!error?.redirect) setError(error.message || "Could not open that application.");
@@ -457,6 +458,15 @@ async function openPacket(id, packetCard) {
         body: { field },
       });
       return data.value;
+    },
+    onSave: async (body) => {
+      const saved = await api(`/api/admin/applicants/${encodeURIComponent(id)}/packet`, {
+        method: "POST",
+        body,
+      });
+      const listed = await api("/api/admin/applicants");
+      state.applicants = listed.applicants || [];
+      return saved;
     },
   });
 }
