@@ -550,7 +550,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.match(page.text, /Roster/);
     assert.match(page.text, /Activity Log/);
     assert.match(page.text, /dashboard\.js/);
-    assert.match(page.text, /Logs & Notes/);
+    assert.match(page.text, />Logs</);
     assert.match(page.text, /Settings/);
     assert.doesNotMatch(page.text, /Payroll|Reports/);
     const script = await request(base, "/dashboard.js");
