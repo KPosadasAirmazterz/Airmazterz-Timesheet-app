@@ -203,6 +203,14 @@ function punchCorrect(db, args) {
        corrected_at = ?
      WHERE id = ?`,
   ).run(clockInAt, clockOutAt, hours, punch.clock_in_at, punch.clock_out_at, reason, correctedAt, punch.id);
+  if (!punch.clock_out_at && clockOutAt) {
+    db.prepare(
+      `UPDATE punches
+       SET out_status = COALESCE(out_status, 'no_location'),
+           out_reason = COALESCE(out_reason, 'Clocked out by the office.')
+       WHERE id = ?`,
+    ).run(punch.id);
+  }
   const weekEnding = snapToSunday(chicagoDate(clockInAt));
   const punches = db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(punch.employee_id);
   const summary = summarizePunches(punches, weekEnding);

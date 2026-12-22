@@ -559,6 +559,16 @@ body:has(#dash:not([hidden])) .lang-bar {
   font-weight: 650;
 }
 
+.worker .map-preview,
+.punch .map-preview {
+  margin-top: 8px;
+}
+
+.worker .punch-edit,
+.punch .punch-edit {
+  margin-top: 10px;
+}
+
 .hours {
   font-variant-numeric: tabular-nums;
   font-weight: 750;

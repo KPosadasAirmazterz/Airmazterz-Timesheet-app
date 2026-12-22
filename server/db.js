@@ -530,6 +530,9 @@ function migrate(db) {
   `);
   ensureColumn(db, "companies", "overtime_terms", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "companies", "email", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "companies", "site_lat", "REAL");
+  ensureColumn(db, "companies", "site_lng", "REAL");
+  ensureColumn(db, "companies", "geofence_radius_ft", "REAL");
   db.exec(`
     CREATE TABLE IF NOT EXISTS company_bill_rates (
       company_id TEXT NOT NULL REFERENCES companies(id),

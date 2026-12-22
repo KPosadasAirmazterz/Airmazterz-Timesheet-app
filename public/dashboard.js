@@ -1,4 +1,5 @@
-import { chicagoWallToIso, overtimeBadgeLabel } from "./admin.js";
+import { chicagoWallToIso, overtimeBadgeLabel, punchEditForm, punchWallToIso } from "./admin.js";
+import { renderMapPreview } from "./map-preview.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
 import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
 import { deletionBody } from "./retention-confirm.js";
@@ -538,7 +539,7 @@ function armTimer() {
   }, REFRESH_MS);
 }
 
-function renderOut(payload) {
+function renderOut(payload, week, assignments) {
   panels.out.replaceChildren();
   const meta = el("p", "hint");
   const bits = [
@@ -564,6 +565,7 @@ function renderOut(payload) {
       for (const worker of site.workers) {
         const person = el("article", worker.longShift ? "worker long-shift" : "worker");
         person.dataset.workerName = worker.name;
+        person.dataset.punchId = worker.punchId;
         if (worker.longShift) person.dataset.longShift = "true";
         const heading = el("h3");
         heading.append(workerButton(worker.name, worker.employeeId));
@@ -577,22 +579,141 @@ function renderOut(payload) {
         person.append(el("p", null, t("In {time}", { time: translateClockLabel(worker.clockInCentral) })));
         person.append(el("p", "hours", t("{hours} hours so far", { hours: formatHours(worker.hoursSoFar) })));
         if (worker.longShift) person.append(el("p", "shift-flag", t("Open more than 12 hours")));
-        if (worker.location?.mapUrl) {
-          const link = el("a", "map-link", t("Map"));
-          link.href = worker.location.mapUrl;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          person.append(link);
-        } else {
-          person.append(el("p", "no-location", t("no location")));
-        }
+        person.append(
+          renderMapPreview(worker.location, {
+            label: "Clock in",
+            siteCheck: worker.siteCheck,
+          }),
+        );
+        person.append(
+          punchEditForm(
+            {
+              id: worker.punchId,
+              clockInAt: worker.clockInAt,
+              clockOutAt: null,
+            },
+            { openOut: true },
+          ),
+        );
         block.append(person);
       }
       card.append(block);
     }
     columns.append(card);
   }
-  panels.out.append(meta, columns);
+  panels.out.append(meta, columns, renderMissedPunchForm(assignments), renderWeekPunches(week));
+}
+
+function renderMissedPunchForm(assignments) {
+  const card = el("section", "card");
+  card.append(el("h2", null, t("Add missed punch")));
+  card.append(el("p", "hint", t("Use this when a worker forgot to clock in. Hours update as soon as you save.")));
+  const form = el("form", "dash-form");
+  form.id = "add-missed-punch";
+  const worker = document.createElement("select");
+  worker.name = "employeeId";
+  worker.required = true;
+  const blank = document.createElement("option");
+  blank.value = "";
+  blank.textContent = t("Choose a worker");
+  worker.append(blank);
+  for (const person of assignments?.workers || []) {
+    const option = document.createElement("option");
+    option.value = person.id;
+    option.textContent = person.projectName ? `${person.name} · ${person.projectName}` : person.name;
+    option.dataset.projectId = person.projectId || "";
+    worker.append(option);
+  }
+  const site = document.createElement("select");
+  site.name = "projectId";
+  const noSite = document.createElement("option");
+  noSite.value = "";
+  noSite.textContent = t("Use assigned job site");
+  site.append(noSite);
+  for (const project of assignments?.projects || []) {
+    const option = document.createElement("option");
+    option.value = project.id;
+    option.textContent = project.label || project.name;
+    site.append(option);
+  }
+  worker.addEventListener("change", () => {
+    const chosen = worker.selectedOptions[0];
+    if (chosen?.dataset.projectId) site.value = chosen.dataset.projectId;
+  });
+  const inn = document.createElement("input");
+  inn.type = "datetime-local";
+  inn.name = "clockInAt";
+  inn.required = true;
+  const out = document.createElement("input");
+  out.type = "datetime-local";
+  out.name = "clockOutAt";
+  out.required = true;
+  const note = document.createElement("input");
+  note.name = "note";
+  note.maxLength = 500;
+  note.placeholder = t("Optional note");
+  const save = el("button", "primary-dark span-2", t("Add missed punch"));
+  save.type = "submit";
+  form.append(
+    field(t("Worker"), worker, "span-2"),
+    field(t("Job site"), site, "span-2"),
+    field(t("Clock in"), inn),
+    field(t("Clock out"), out),
+    field(t("Note"), note, "span-2"),
+    save,
+  );
+  card.append(form);
+  return card;
+}
+
+function renderWeekPunches(week) {
+  const card = el("section", "card");
+  card.append(el("h2", null, t("This week's punches")));
+  card.append(
+    el("p", "hint", t("Week of {start} to {end}", {
+      start: formatCalendar(week?.weekStart),
+      end: formatCalendar(week?.weekEnding),
+    })),
+  );
+  const employees = week?.employees || [];
+  if (!employees.length) {
+    card.append(el("p", "empty-copy", t("No punches for this week.")));
+    return card;
+  }
+  for (const employee of employees) {
+    const block = el("div", "site");
+    block.append(el("h3", null, employee.name));
+    block.append(
+      el(
+        "p",
+        "hint",
+        t("This person this week: regular {regular}, overtime {overtime}, total {total}.", {
+          regular: formatHours(employee.regular),
+          overtime: formatHours(employee.overtime),
+          total: formatHours(employee.total),
+        }),
+      ),
+    );
+    for (const project of employee.projects || []) {
+      block.append(el("p", null, project.projectName));
+      const list = el("ul", "punch-log");
+      for (const punch of project.punches || []) {
+        const item = el("li", "punch");
+        item.dataset.punchId = punch.id;
+        item.append(
+          el("p", "punch-when", `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`),
+          el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
+          renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
+          renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }),
+          punchEditForm(punch),
+        );
+        list.append(item);
+      }
+      block.append(list);
+    }
+    card.append(block);
+  }
+  return card;
 }
 
 function detailLine(label, value) {
@@ -931,6 +1052,14 @@ function renderCompanyCard(company, payload) {
   view.append(detailLine(t("Email"), company.email));
   view.append(detailLine(t("City"), company.city));
   view.append(detailLine(t("Address"), company.address));
+  view.append(detailLine(t("Site latitude"), company.siteLat == null ? "" : String(company.siteLat)));
+  view.append(detailLine(t("Site longitude"), company.siteLng == null ? "" : String(company.siteLng)));
+  view.append(
+    detailLine(
+      t("Geofence radius (feet)"),
+      company.geofenceRadiusFt == null ? "" : String(company.geofenceRadiusFt),
+    ),
+  );
   view.append(detailLine(t("Owner"), ownerText(company.owner)));
   if (company.overtimeTerms) view.append(detailLine(t("Overtime terms"), company.overtimeTerms));
   if (company.billRates?.length) {
@@ -1007,6 +1136,25 @@ function renderCompanyCard(company, payload) {
   address.maxLength = 200;
   address.value = company.address;
   address.autocomplete = "off";
+  const siteLat = document.createElement("input");
+  siteLat.name = "siteLat";
+  siteLat.inputMode = "decimal";
+  siteLat.autocomplete = "off";
+  siteLat.value = company.siteLat == null ? "" : String(company.siteLat);
+  const siteLng = document.createElement("input");
+  siteLng.name = "siteLng";
+  siteLng.inputMode = "decimal";
+  siteLng.autocomplete = "off";
+  siteLng.value = company.siteLng == null ? "" : String(company.siteLng);
+  const radius = document.createElement("input");
+  radius.name = "geofenceRadiusFt";
+  radius.inputMode = "numeric";
+  radius.autocomplete = "off";
+  radius.value = company.geofenceRadiusFt == null ? "" : String(company.geofenceRadiusFt);
+  radius.placeholder = "500";
+  const findCoords = el("button", "ghost span-2", t("Find coordinates from address"));
+  findCoords.type = "button";
+  findCoords.dataset.findCoords = "1";
   const active = selectEl(
     [
       { value: "yes", label: t("Active") },
@@ -1024,6 +1172,10 @@ function renderCompanyCard(company, payload) {
     field(t("Email"), email),
     field(t("City"), city),
     field(t("Address"), address),
+    field(t("Site latitude"), siteLat),
+    field(t("Site longitude"), siteLng),
+    field(t("Geofence radius (feet)"), radius),
+    findCoords,
     field(t("Active"), active),
   );
   const overtime = appendBillRateEditor(form, company.billRates);
@@ -1332,6 +1484,22 @@ function renderCompanies(payload, assignments) {
   address.name = "address";
   address.maxLength = 200;
   address.autocomplete = "off";
+  const siteLat = document.createElement("input");
+  siteLat.name = "siteLat";
+  siteLat.inputMode = "decimal";
+  siteLat.autocomplete = "off";
+  const siteLng = document.createElement("input");
+  siteLng.name = "siteLng";
+  siteLng.inputMode = "decimal";
+  siteLng.autocomplete = "off";
+  const radius = document.createElement("input");
+  radius.name = "geofenceRadiusFt";
+  radius.inputMode = "numeric";
+  radius.autocomplete = "off";
+  radius.placeholder = "500";
+  const findCoords = el("button", "ghost span-2", t("Find coordinates from address"));
+  findCoords.type = "button";
+  findCoords.dataset.findCoords = "1";
   const owner = selectEl(ownerChoices(payload.admins, null).filter((choice) => choice.value), state.me.id);
   owner.name = "ownerId";
   owner.required = true;
@@ -1355,6 +1523,10 @@ function renderCompanies(payload, assignments) {
     field(t("Email"), email),
     field(t("City"), city),
     field(t("Address"), address),
+    field(t("Site latitude"), siteLat),
+    field(t("Site longitude"), siteLng),
+    field(t("Geofence radius (feet)"), radius),
+    findCoords,
     field(t("Owner"), owner),
     field(t("Active"), active),
   );
@@ -1885,6 +2057,8 @@ function mailboxPunch(punch) {
   item.append(
     el("p", "punch-when", `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`),
     el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
+    renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
+    renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }),
   );
   const inn = document.createElement("input");
   inn.type = "datetime-local";
@@ -2215,8 +2389,12 @@ async function loadKeys() {
 }
 
 async function loadOut() {
-  const payload = await api(`/api/admin/out?scope=${state.scope}`);
-  renderOut(payload);
+  const [payload, week, assignments] = await Promise.all([
+    api(`/api/admin/out?scope=${state.scope}`),
+    api("/api/admin/week"),
+    api("/api/admin/assignments"),
+  ]);
+  renderOut(payload, week, assignments);
 }
 
 async function loadCompanies() {
@@ -2796,6 +2974,9 @@ function bind() {
           active: data.active === "yes",
           overtimeTerms: data.overtimeTerms || "",
           billRates: readBillRates(form),
+          siteLat: data.siteLat || "",
+          siteLng: data.siteLng || "",
+          geofenceRadiusFt: data.geofenceRadiusFt || "",
         };
         const proposal = proposalFiles.get(form);
         let created;
@@ -2811,6 +2992,9 @@ function bind() {
           body.append("active", payload.active ? "yes" : "no");
           body.append("overtimeTerms", payload.overtimeTerms);
           body.append("billRates", JSON.stringify(payload.billRates));
+          body.append("siteLat", payload.siteLat);
+          body.append("siteLng", payload.siteLng);
+          body.append("geofenceRadiusFt", payload.geofenceRadiusFt);
           body.append("proposal", proposal, proposal.name);
           created = await api("/api/admin/companies", { method: "POST", form: body });
         } else {
@@ -2877,6 +3061,9 @@ function bind() {
             active: data.active === "yes",
             overtimeTerms: data.overtimeTerms || "",
             billRates: readBillRates(form),
+            siteLat: data.siteLat || "",
+            siteLng: data.siteLng || "",
+            geofenceRadiusFt: data.geofenceRadiusFt || "",
           },
         });
         const proposal = proposalFiles.get(form);
@@ -3278,6 +3465,30 @@ function bind() {
     }
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.findCoords) {
+      const form = button.closest("form");
+      guard(async () => {
+        button.disabled = true;
+        try {
+          const found = await api("/api/admin/geocode", {
+            method: "POST",
+            body: {
+              address: form.elements.address?.value || "",
+              city: form.elements.city?.value || "",
+            },
+          });
+          if (form.elements.siteLat) form.elements.siteLat.value = String(found.latitude);
+          if (form.elements.siteLng) form.elements.siteLng.value = String(found.longitude);
+          if (form.elements.geofenceRadiusFt && !String(form.elements.geofenceRadiusFt.value || "").trim()) {
+            form.elements.geofenceRadiusFt.value = "500";
+          }
+          setStatus(t("Filled the site coordinates from that address."));
+        } finally {
+          if (button.isConnected) button.disabled = false;
+        }
+      });
+      return;
+    }
     if (button.dataset.editCompanyWorker) {
       guard(async () => {
         await openWorker(button.dataset.editCompanyWorker, "companies");
@@ -3572,6 +3783,62 @@ function bind() {
         setStatus(t("Updated the job site owner."));
       });
     }
+  });
+
+  panels.out.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const box = button.closest(".punch-edit") || button.closest(".punch") || button.closest(".worker");
+    if (button.dataset.editPunch) {
+      guard(async () => {
+        await api(`/api/admin/punches/${button.dataset.editPunch}/edit`, {
+          method: "POST",
+          body: {
+            clockInAt: punchWallToIso(box.querySelector(".edit-in")),
+            clockOutAt: punchWallToIso(box.querySelector(".edit-out")),
+            note: box.querySelector(".edit-note").value.trim(),
+          },
+        });
+        await loadOut();
+        setStatus(t("Saved the time change."));
+      });
+      return;
+    }
+    if (button.dataset.clockOutPunch) {
+      guard(async () => {
+        await api(`/api/admin/punches/${button.dataset.clockOutPunch}/clock-out`, {
+          method: "POST",
+          body: {
+            clockOutAt: punchWallToIso(box.querySelector(".edit-out")),
+            note: box.querySelector(".edit-note").value.trim(),
+          },
+        });
+        await loadOut();
+        setStatus(t("Clocked the worker out."));
+        return;
+      });
+    }
+  });
+
+  panels.out.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (form.id !== "add-missed-punch") return;
+    event.preventDefault();
+    const data = formData(form);
+    guard(async () => {
+      await api("/api/admin/punches", {
+        method: "POST",
+        body: {
+          employeeId: data.employeeId,
+          projectId: data.projectId || undefined,
+          clockInAt: chicagoWallToIso(data.clockInAt),
+          clockOutAt: chicagoWallToIso(data.clockOutAt),
+          note: data.note || "",
+        },
+      });
+      await loadOut();
+      setStatus(t("Added the missed punch."));
+    });
   });
 
   panels.mailbox.addEventListener("click", (event) => {

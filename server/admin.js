@@ -1,3 +1,4 @@
+import { siteCheck } from "./geofence.js";
 import { summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
 import { mapPunch } from "./timesheet.js";
@@ -27,6 +28,7 @@ export function adminWeek(db, weekEndingInput) {
     .prepare(
       `SELECT p.*, pr.name AS project_name,
               c.name AS company_name, c.address AS company_address, c.city AS company_city,
+              c.site_lat, c.site_lng, c.geofence_radius_ft,
               e.display_name AS employee_name, e.username AS employee_username, e.in_house_foreman
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
@@ -87,7 +89,12 @@ export function adminWeek(db, weekEndingInput) {
         const projectSummary = summarizePunches(employee.punches, ending, punch.project_id);
         const projectPunches = employee.punches
           .filter((row) => row.project_id === punch.project_id)
-          .map(mapPunch);
+          .map((row) => {
+            const mapped = mapPunch(row);
+            mapped.clockInSite = siteCheck(mapped.clockInLocation, row);
+            mapped.clockOutSite = siteCheck(mapped.clockOutLocation, row);
+            return mapped;
+          });
         const key = `${employee.id}:${punch.project_id}`;
         const sheet = sheetFor.get(key);
         const flag = flagFor.get(key);

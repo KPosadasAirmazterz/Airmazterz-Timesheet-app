@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { fillHirePage } from "../public/hire-content.js";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
+import { geocodeAddress } from "./geocode.js";
+import { readMapTile } from "./map-tile.js";
+import { addMissedPunch, clockOutWorkerPunch, editWorkerPunch } from "./punch-admin.js";
 import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
@@ -829,6 +832,41 @@ export function createApp(db, options = {}) {
       next(error);
     }
   });
+
+  app.post("/api/admin/punches/:id/edit", requireAdmin, (req, res, next) => {
+    try {
+      res.json(editWorkerPunch(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/punches/:id/clock-out", requireAdmin, (req, res, next) => {
+    try {
+      res.json(clockOutWorkerPunch(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/punches", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(addMissedPunch(db, req.employee, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/geocode", requireAdmin, asyncRoute(async (req, res) => {
+    res.json(await geocodeAddress(req.body));
+  }));
+
+  app.get("/map-tile/:z/:x/:y", asyncRoute(async (req, res) => {
+    const tile = await readMapTile(req.params.z, req.params.x, req.params.y);
+    res.setHeader("Content-Type", tile.contentType);
+    res.setHeader("Cache-Control", "public, max-age=21600");
+    res.end(tile.buffer);
+  }));
 
   app.get("/api/admin/agent-tokens", requireAdmin, (req, res, next) => {
     try {
