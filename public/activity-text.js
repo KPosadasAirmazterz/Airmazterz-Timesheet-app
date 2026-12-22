@@ -26,6 +26,8 @@ const ACTION_LABELS = {
   "employee.note": "Added note",
   "employee.document": "Uploaded document",
   "admin.create": "Added admin",
+  "admin.invite": "Created set-password link",
+  "admin.setup": "Set password from invite",
   "employee.deactivate": "Deactivated worker",
   "employee.reactivate": "Reactivated worker",
   "employee.delete": "Deleted worker",

@@ -35,12 +35,13 @@ const panels = {
   activity: document.querySelector("#panel-activity"),
   notes: document.querySelector("#panel-notes"),
   password: document.querySelector("#panel-password"),
+  admins: document.querySelector("#panel-admins"),
   phones: document.querySelector("#panel-phones"),
   keys: document.querySelector("#panel-keys"),
   records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "notes", "password", "admins", "phones", "keys", "records"];
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
@@ -53,6 +54,7 @@ const state = {
   timer: null,
   busy: false,
   revealedKey: null,
+  revealedInvite: null,
   invoice: null,
   retention: null,
   pendingDelete: null,
@@ -2106,6 +2108,93 @@ async function loadKeys() {
   renderKeys(payload);
 }
 
+function renderInviteResult(invite) {
+  const box = el("section", "card");
+  box.id = "invite-result";
+  box.append(el("h2", null, t("Set-password link")));
+  box.append(el("p", "hint", t("Copy this link now. It works once and expires in 72 hours.")));
+  box.append(el("p", null, `${invite.admin.name} · ${invite.admin.username}`));
+  const value = document.createElement("input");
+  value.id = "invite-link";
+  value.readOnly = true;
+  value.value = invite.url;
+  value.spellcheck = false;
+  value.autocomplete = "off";
+  const copy = el("button", "primary-dark", t("Copy link"));
+  copy.type = "button";
+  copy.id = "copy-invite-link";
+  box.append(value, copy);
+  box.append(el("p", "hint", t("Expires {when}.", { when: invite.expiresCentral })));
+  return box;
+}
+
+function renderAdminCard(admin) {
+  const card = el("section", "card");
+  card.dataset.adminId = admin.id;
+  card.append(el("h2", null, admin.name));
+  card.append(el("p", "hint", admin.username));
+  card.append(el("p", null, admin.active ? t("Active") : t("Inactive")));
+  const button = el("button", "primary-dark", t("Create set-password link"));
+  button.type = "button";
+  button.dataset.createInvite = admin.id;
+  card.append(button);
+  return card;
+}
+
+function renderAdmins(payload) {
+  const previous = document.querySelector("#add-admin-form");
+  const draft = previous
+    ? { name: previous.name.value, username: previous.username.value }
+    : { name: "", username: "" };
+  panels.admins.replaceChildren();
+  panels.admins.append(
+    el(
+      "p",
+      "hint",
+      t("Add an admin or make a one-time link so they can set their own password. Do not send a password."),
+    ),
+  );
+  if (state.revealedInvite) panels.admins.append(renderInviteResult(state.revealedInvite));
+  const form = document.createElement("form");
+  form.id = "add-admin-form";
+  form.className = "card";
+  const name = document.createElement("input");
+  name.name = "name";
+  name.required = true;
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  name.value = draft.name;
+  const username = document.createElement("input");
+  username.name = "username";
+  username.required = true;
+  username.maxLength = 40;
+  username.autocomplete = "off";
+  username.autocapitalize = "none";
+  username.spellcheck = false;
+  username.value = draft.username;
+  const submit = el("button", "primary-dark", t("Add admin"));
+  submit.type = "submit";
+  form.append(
+    el("h2", null, t("Add admin")),
+    field(t("Display name"), name),
+    field(t("Username"), username),
+    el("p", "hint", t("No password is needed now. You will get a one-time link to share.")),
+    submit,
+  );
+  panels.admins.append(form);
+  const stack = el("div", "stack");
+  const admins = payload.admins || [];
+  if (!admins.length) stack.append(el("p", "empty-copy", t("No active admins.")));
+  for (const admin of admins) stack.append(renderAdminCard(admin));
+  panels.admins.append(stack);
+  document.querySelector("#invite-result")?.scrollIntoView({ block: "start" });
+}
+
+async function loadAdmins() {
+  const payload = await api("/api/admin/admins");
+  renderAdmins(payload);
+}
+
 async function loadOut() {
   const payload = await api(`/api/admin/out?scope=${state.scope}`);
   renderOut(payload);
@@ -2368,6 +2457,7 @@ async function showTab(tab) {
     tab === "activity" ||
     tab === "notes" ||
     tab === "password" ||
+    tab === "admins" ||
     tab === "roster" ||
     tab === "phones" ||
     tab === "keys" ||
@@ -2382,6 +2472,7 @@ async function showTab(tab) {
     await loadRoster();
   } else if (tab === "activity") await loadActivity();
   else if (tab === "notes") await loadNotes();
+  else if (tab === "admins") await loadAdmins();
   else if (tab === "phones") await loadPhones();
   else if (tab === "keys") await loadKeys();
   else if (tab === "records") {
@@ -2488,6 +2579,10 @@ async function refreshDashPasskey() {
 function bind() {
   document.querySelector("#logout").addEventListener("click", () => {
     const token = state.token;
+    state.revealedInvite = null;
+    state.revealedKey = null;
+    setStatus("");
+    setError("");
     showAdminLogin("");
     if (!token) return;
     fetch("/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
@@ -2723,6 +2818,71 @@ function bind() {
       state.revealedKey = { id: created.id, label: created.label, token: created.token };
       await loadKeys();
       setStatus(t("Key created. Copy it now. It will not be shown again."));
+    });
+  });
+
+  panels.admins.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (form.id !== "add-admin-form") return;
+    event.preventDefault();
+    const submit = form.querySelector("button[type=submit]");
+    guard(async () => {
+      submit.disabled = true;
+      const label = submit.textContent;
+      submit.textContent = t("Adding…");
+      try {
+        const created = await api("/api/admin/admins", {
+          method: "POST",
+          body: { name: form.name.value, username: form.username.value },
+        });
+        state.revealedInvite = created;
+        form.reset();
+        await loadAdmins();
+        setStatus(t("Admin added. Copy the set-password link now."));
+      } finally {
+        if (submit.isConnected) {
+          submit.disabled = false;
+          submit.textContent = label;
+        }
+      }
+    });
+  });
+
+  panels.admins.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.id === "copy-invite-link") {
+      const value = state.revealedInvite?.url || "";
+      const input = document.querySelector("#invite-link");
+      if (input) {
+        input.focus();
+        input.select();
+      }
+      if (!value || !navigator.clipboard?.writeText) {
+        setStatus(t("Select the link and copy it."));
+        return;
+      }
+      navigator.clipboard.writeText(value).then(() => {
+        setStatus(t("Link copied."));
+      }).catch(() => {
+        setStatus(t("Select the link and copy it."));
+      });
+      return;
+    }
+    if (!button.dataset.createInvite) return;
+    guard(async () => {
+      button.disabled = true;
+      try {
+        const created = await api(`/api/admin/admins/${button.dataset.createInvite}/invite`, {
+          method: "POST",
+          body: {},
+        });
+        state.revealedInvite = created;
+        await loadAdmins();
+        setStatus(t("Set-password link created. Copy it now."));
+      } finally {
+        if (button.isConnected) button.disabled = false;
+      }
     });
   });
 

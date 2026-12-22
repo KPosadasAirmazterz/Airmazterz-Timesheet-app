@@ -243,6 +243,7 @@ const spanish = {
   "Companies": "Compañías",
   "Activity Log": "Actividad",
   "Password": "Contraseña",
+  "Admins": "Administradores",
   "API keys": "Claves de API",
   "Which records": "Qué registros",
   "Mine": "Mías",
@@ -480,6 +481,8 @@ const spanish = {
   "Deactivated job site": "Desactivó la obra",
   "Deleted job site": "Eliminó la obra",
   "Changed password": "Cambió la contraseña",
+  "Created set-password link": "Creó un enlace para poner la contraseña",
+  "Set password from invite": "Puso la contraseña con el enlace",
   "Created API key": "Creó una clave de API",
   "Revoked API key": "Revocó una clave de API",
   "Updated record": "Registro actualizado",
@@ -761,6 +764,43 @@ const spanish = {
   "Company not found.": "No se encontró la compañía.",
   "Choose an active job site.": "Elige un sitio de trabajo activo.",
   "Worker not found.": "No se encontró al trabajador.",
+  "Add an admin or make a one-time link so they can set their own password. Do not send a password.":
+    "Agrega un administrador o crea un enlace de un solo uso para que ponga su propia contraseña. No envíes una contraseña.",
+  "Set-password link": "Enlace para poner la contraseña",
+  "Copy this link now. It works once and expires in 72 hours.":
+    "Copia este enlace ahora. Funciona una sola vez y vence en 72 horas.",
+  "Copy link": "Copiar enlace",
+  "Expires {when}.": "Vence {when}.",
+  "Create set-password link": "Crear enlace para poner la contraseña",
+  "Add admin": "Agregar administrador",
+  "Display name": "Nombre para mostrar",
+  "No password is needed now. You will get a one-time link to share.":
+    "Ahora no hace falta una contraseña. Vas a recibir un enlace de un solo uso para compartir.",
+  "No active admins.": "No hay administradores activos.",
+  "Adding…": "Agregando…",
+  "Admin added. Copy the set-password link now.": "Administrador agregado. Copia ahora el enlace para poner la contraseña.",
+  "Select the link and copy it.": "Selecciona el enlace y cópialo.",
+  "Link copied.": "Enlace copiado.",
+  "Set-password link created. Copy it now.": "Enlace creado. Cópialo ahora.",
+  "Set admin password": "Poner contraseña de administrador",
+  "Checking this link…": "Revisando este enlace…",
+  "At least 10 characters, including a letter. Type the password twice.":
+    "Mínimo 10 caracteres, con una letra. Escribe la contraseña dos veces.",
+  "Save password": "Guardar contraseña",
+  "Password saved. Sign in with your username and new password.":
+    "Contraseña guardada. Entra con tu usuario y la contraseña nueva.",
+  "Go to Admin Sign In": "Ir a entrar como administrador",
+  "{name} · {username}": "{name} · {username}",
+  "This link expires {when}. It works once.": "Este enlace vence {when}. Funciona una sola vez.",
+  "This link is not valid.": "Este enlace no es válido.",
+  "This link was already used.": "Este enlace ya se usó.",
+  "This link has expired.": "Este enlace venció.",
+  "Could not check this link.": "No se pudo revisar este enlace.",
+  "Could not save the password.": "No se pudo guardar la contraseña.",
+  "Saving…": "Guardando…",
+  "Admin not found.": "No se encontró al administrador.",
+  "The office cannot build that link.": "La oficina no puede armar ese enlace.",
+  "Username {name} already exists.": "El usuario {name} ya existe.",
 };
 
 export const es = spanish;
@@ -825,6 +865,12 @@ const errorPatterns = [
     re: /^Username (.+) is already used\.$/,
     toEs(match) {
       return t("Username {name} is already used.", { name: match[1] });
+    },
+  },
+  {
+    re: /^Username (.+) already exists\.$/,
+    toEs(match) {
+      return t("Username {name} already exists.", { name: match[1] });
     },
   },
   {
