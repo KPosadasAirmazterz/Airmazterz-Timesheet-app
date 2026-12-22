@@ -10,6 +10,15 @@ import { createEmployee } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { openDatabase } from "../server/db.js";
 
+async function openAdminTab(page, selector) {
+  const menu = page.locator("#admin-menu-open");
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page.locator("#admin-nav.open").waitFor();
+  }
+  await page.locator(selector).click();
+}
+
 async function sign(page, selector) {
   const canvas = page.locator(selector);
   await canvas.scrollIntoViewIfNeeded();
@@ -96,7 +105,8 @@ test("admin and onboarding flows work on desktop and a phone", { timeout: 180_00
     }
     await page.locator("#who").waitFor();
 
-    await page.locator("#tab-roster").click();
+    await openAdminTab(page, "#tab-roster");
+    await page.locator("#roster-add").click();
     await page.locator("#create-worker").waitFor();
     const workerName = `Casey Crew ${viewport.width}`;
     await page.locator("#create-worker [name=name]").fill(workerName);
@@ -112,11 +122,12 @@ test("admin and onboarding flows work on desktop and a phone", { timeout: 180_00
     await page.getByText("Low voltage").waitFor();
 
     await page.locator("#roster-back").click();
+    await page.locator("#roster-add").click();
     await page.locator("#create-worker [name=name]").fill(`Blank Trade ${viewport.width}`);
     await page.locator("#create-worker button[type=submit]").click();
     await page.getByRole("button", { name: `Blank Trade ${viewport.width}` }).waitFor();
 
-    await page.locator("#tab-companies").click();
+    await openAdminTab(page, "#tab-companies");
     await page.locator("#create-company").waitFor();
     const companyName = `Unity ${viewport.width}`;
     await page.locator("#create-company [name=name]").fill(companyName);
@@ -143,11 +154,11 @@ test("admin and onboarding flows work on desktop and a phone", { timeout: 180_00
       await page.locator("#admin-login-submit").click();
     }
     await page.locator("#who").waitFor();
-    await page.locator("#tab-companies").click();
+    await openAdminTab(page, "#tab-companies");
     await page.locator("[data-company-tab]").filter({ hasText: companyName }).click();
     await page.locator(".company-card").waitFor();
     await page.locator(".company-crew-row").filter({ hasText: workerName }).waitFor();
-    await page.locator("#tab-roster").click();
+    await openAdminTab(page, "#tab-roster");
     await page.getByRole("button", { name: workerName }).click();
     assert.match(await page.locator("#panel-roster").innerText(), new RegExp(`${companyName}|Welding|28\\.50|100 Main`));
 

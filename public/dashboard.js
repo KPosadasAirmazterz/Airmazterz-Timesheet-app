@@ -23,6 +23,7 @@ const REFRESH_MS = 60_000;
 const gate = document.querySelector("#gate");
 const dash = document.querySelector("#dash");
 const who = document.querySelector("#who");
+const navWho = document.querySelector("#nav-who");
 const scopeSwitch = document.querySelector("#scope-switch");
 const dashError = document.querySelector("#dash-error");
 const dashStatus = document.querySelector("#dash-status");
@@ -62,6 +63,11 @@ const state = {
   rosterCompanies: [],
   companiesPayload: null,
   assignmentsPayload: null,
+  rosterPayload: null,
+  rosterQuery: "",
+  rosterStatus: "all",
+  rosterCompany: "",
+  rosterView: "list",
 };
 
 function armConfirm(button, message, nextFlag, id) {
@@ -1450,109 +1456,90 @@ function activityWorkerId(entry) {
   return null;
 }
 
-function renderRoster(payload) {
-  panels.roster.replaceChildren();
-  const intro = el("p", "hint", "Every worker. Pay rate is the latest rate effective today or earlier.");
-  const columns = el("div", "dash-columns");
-  const createCard = el("section", "card span-2");
-  createCard.append(el("h2", null, "Add employee"));
-  createCard.append(el("p", "hint", "Name is required. Leave any other field blank if you do not have it yet."));
-  const form = el("form", "dash-form");
-  form.id = "create-worker";
-  const name = document.createElement("input");
-  name.name = "name";
-  name.required = true;
-  name.maxLength = 80;
-  name.autocomplete = "off";
-  const username = document.createElement("input");
-  username.name = "username";
-  username.maxLength = 40;
-  username.autocomplete = "off";
-  username.autocapitalize = "none";
-  username.spellcheck = false;
-  username.placeholder = "Optional. Made from the name if blank.";
-  const workerPin = pinBox({ prefill: true });
-  const pin = workerPin.input;
-  pin.name = "pin";
-  pin.minLength = 6;
-  const companyOptions = payload.companies.map((company) => ({
-    value: company.id,
-    label: company.active ? company.name : `${company.name} (inactive)`,
-  }));
-  const company = selectEl([{ value: "", label: "No company yet" }, ...companyOptions], "");
-  company.name = "companyId";
-  const rate = document.createElement("input");
-  rate.name = "hourlyRate";
-  rate.type = "number";
-  rate.min = "0.01";
-  rate.max = "500";
-  rate.step = "0.01";
-  rate.inputMode = "decimal";
-  const active = selectEl(
-    [
-      { value: "yes", label: "Active" },
-      { value: "no", label: "Deactivated" },
-    ],
-    "yes",
-  );
-  active.name = "active";
-  function textInput(fieldName, max, extra = {}) {
-    const input = document.createElement("input");
-    input.name = fieldName;
-    input.maxLength = max;
-    input.autocomplete = "off";
-    if (extra.type) input.type = extra.type;
-    if (extra.inputMode) input.inputMode = extra.inputMode;
-    return input;
-  }
-  const taxClass = selectEl(
-    [
-      { value: "", label: "Not entered" },
-      { value: "individual", label: "Individual / sole proprietor" },
-      { value: "llc", label: "LLC" },
-      { value: "c_corp", label: "C Corporation" },
-      { value: "s_corp", label: "S Corporation" },
-      { value: "partnership", label: "Partnership" },
-    ],
-    "",
-  );
-  taxClass.name = "taxClass";
-  const submit = el("button", "primary-dark span-2", "Add employee");
-  submit.type = "submit";
-  form.append(
-    el("h3", "span-2", "Person"),
-    field("Name", name, "span-2"),
-    field("Username", username),
-    field("PIN", workerPin.wrap),
-    field("Status", active),
-    el("h3", "span-2", "Contact"),
-    field("Phone", textInput("phone", 20, { type: "tel", inputMode: "tel" })),
-    field("Email", textInput("email", 120, { type: "email" })),
-    field("Street address", textInput("address1", 80), "span-2"),
-    field("Apartment", textInput("address2", 40)),
-    field("City", textInput("city", 60)),
-    field("State", textInput("state", 2)),
-    field("ZIP code", textInput("zip", 10, { inputMode: "numeric" })),
-    el("h3", "span-2", t("Work")),
-    field(t("Trade / profession"), tradePicker(), "span-2"),
-    field("Company", company),
-    field("Pay rate", rate),
-    el("h3", "span-2", "1099 / W-9"),
-    field("Business name", textInput("businessName", 80)),
-    field("Tax classification", taxClass),
-    field("Social Security number, ITIN, or EIN", textInput("tin", 11, { inputMode: "numeric" }), "span-2"),
-    el("h3", "span-2", "Emergency contact"),
-    field("Emergency contact name", textInput("emergencyName", 80)),
-    field("Relationship", textInput("emergencyRelationship", 40)),
-    field("Emergency contact phone", textInput("emergencyPhone", 20, { type: "tel", inputMode: "tel" })),
-    submit,
-  );
-  createCard.append(form);
+function rosterWorkers(payload) {
+  const query = state.rosterQuery.trim().toLowerCase();
+  return (payload?.workers || []).filter((worker) => {
+    if (query) {
+      const hay = `${worker.name || ""} ${worker.trade || ""} ${worker.companyName || ""}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    if (state.rosterStatus === "active" && !worker.active) return false;
+    if (state.rosterStatus === "deactivated" && worker.active) return false;
+    if (state.rosterCompany && worker.companyId !== state.rosterCompany) return false;
+    return true;
+  });
+}
 
-  const tableCard = el("section", "card span-2");
-  tableCard.append(el("h2", null, "Workers"));
-  if (!payload.workers.length) {
-    tableCard.append(el("p", "empty-copy", "No workers yet."));
+function renderRoster(payload) {
+  state.rosterPayload = payload;
+  if (state.rosterView === "add") {
+    renderAddEmployee(payload);
+    return;
+  }
+  renderRosterList(payload);
+}
+
+function renderRosterList(payload) {
+  state.rosterView = "list";
+  panels.roster.replaceChildren();
+  const header = el("div", "roster-head");
+  const copy = el("div");
+  copy.append(el("h2", null, t("Roster")));
+  copy.append(el("p", "hint", t("Every worker. Pay rate is the latest rate effective today or earlier.")));
+  const add = el("button", "primary-dark", t("+ Add employee"));
+  add.type = "button";
+  add.id = "roster-add";
+  header.append(copy, add);
+
+  const filters = el("div", "roster-filters");
+  const search = document.createElement("input");
+  search.id = "roster-search";
+  search.type = "search";
+  search.placeholder = t("Search by name, trade, or company…");
+  search.value = state.rosterQuery;
+  search.setAttribute("aria-label", t("Search by name, trade, or company…"));
+  const status = selectEl(
+    [
+      { value: "all", label: t("All statuses") },
+      { value: "active", label: t("Active") },
+      { value: "deactivated", label: t("Deactivated") },
+    ],
+    state.rosterStatus,
+  );
+  status.id = "roster-status";
+  status.setAttribute("aria-label", t("Status"));
+  const companies = [{ value: "", label: t("All companies") }].concat(
+    (payload.companies || []).map((company) => ({
+      value: company.id,
+      label: company.active ? company.name : `${company.name} (inactive)`,
+    })),
+  );
+  const company = selectEl(companies, state.rosterCompany);
+  company.id = "roster-company";
+  company.setAttribute("aria-label", t("Company"));
+  filters.append(search, status, company);
+
+  const tableCard = el("section", "card");
+  const tableHead = el("div", "roster-table-head");
+  tableHead.append(el("h2", null, t("Workers")));
+  const workers = rosterWorkers(payload);
+  tableHead.append(
+    el(
+      "p",
+      "hint",
+      workers.length === (payload.workers || []).length
+        ? t("Showing {count} workers", { count: String(workers.length) })
+        : t("Showing {shown} of {count} workers", {
+            shown: String(workers.length),
+            count: String((payload.workers || []).length),
+          }),
+    ),
+  );
+  tableCard.append(tableHead);
+  if (!(payload.workers || []).length) {
+    tableCard.append(el("p", "empty-copy", t("No workers yet.")));
+  } else if (!workers.length) {
+    tableCard.append(el("p", "empty-copy", t("No workers match that search.")));
   } else {
     const wrap = el("div", "roster-wrap");
     const table = document.createElement("table");
@@ -1564,7 +1551,7 @@ function renderRoster(payload) {
     }
     head.append(headRow);
     const body = document.createElement("tbody");
-    for (const worker of payload.workers) {
+    for (const worker of workers) {
       const row = document.createElement("tr");
       row.dataset.workerName = worker.name;
       const nameCell = document.createElement("td");
@@ -1583,8 +1570,119 @@ function renderRoster(payload) {
     wrap.append(table);
     tableCard.append(wrap);
   }
-  columns.append(createCard, tableCard);
-  panels.roster.append(intro, columns);
+  panels.roster.append(header, filters, tableCard);
+}
+
+function renderAddEmployee(payload) {
+  state.rosterView = "add";
+  panels.roster.replaceChildren();
+  const back = el("button", "ghost roster-back", t("← Back to Roster"));
+  back.type = "button";
+  back.id = "roster-add-back";
+  const createCard = el("section", "card");
+  createCard.append(el("h2", null, t("Add employee")));
+  createCard.append(el("p", "hint", t("Name is required. Leave any other field blank if you do not have it yet.")));
+  const form = el("form", "dash-form");
+  form.id = "create-worker";
+  const name = document.createElement("input");
+  name.name = "name";
+  name.required = true;
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  name.placeholder = t("Full name");
+  const username = document.createElement("input");
+  username.name = "username";
+  username.maxLength = 40;
+  username.autocomplete = "off";
+  username.autocapitalize = "none";
+  username.spellcheck = false;
+  username.placeholder = t("Optional. Made from the name if blank.");
+  const workerPin = pinBox({ prefill: true, placeholder: t("6+ digits (auto-generated)") });
+  const pin = workerPin.input;
+  pin.name = "pin";
+  pin.minLength = 6;
+  const companyOptions = payload.companies.map((company) => ({
+    value: company.id,
+    label: company.active ? company.name : `${company.name} (inactive)`,
+  }));
+  const company = selectEl([{ value: "", label: t("No company yet") }, ...companyOptions], "");
+  company.name = "companyId";
+  const rate = document.createElement("input");
+  rate.name = "hourlyRate";
+  rate.type = "number";
+  rate.min = "0.01";
+  rate.max = "500";
+  rate.step = "0.01";
+  rate.inputMode = "decimal";
+  rate.placeholder = "$ / hr";
+  const active = selectEl(
+    [
+      { value: "yes", label: t("Active") },
+      { value: "no", label: t("Deactivated") },
+    ],
+    "yes",
+  );
+  active.name = "active";
+  function textInput(fieldName, max, extra = {}) {
+    const input = document.createElement("input");
+    input.name = fieldName;
+    input.maxLength = max;
+    input.autocomplete = "off";
+    if (extra.type) input.type = extra.type;
+    if (extra.inputMode) input.inputMode = extra.inputMode;
+    if (extra.placeholder) input.placeholder = extra.placeholder;
+    return input;
+  }
+  const taxClass = selectEl(
+    [
+      { value: "", label: t("Not entered") },
+      { value: "individual", label: t("Individual / sole proprietor") },
+      { value: "llc", label: "LLC" },
+      { value: "c_corp", label: t("C Corporation") },
+      { value: "s_corp", label: t("S Corporation") },
+      { value: "partnership", label: t("Partnership") },
+    ],
+    "",
+  );
+  taxClass.name = "taxClass";
+  const actions = el("div", "button-row span-2");
+  const submit = el("button", "primary-dark", t("Add employee"));
+  submit.type = "submit";
+  const cancel = el("button", "ghost", t("Cancel"));
+  cancel.type = "button";
+  cancel.id = "roster-add-cancel";
+  actions.append(submit, cancel);
+  const nameLabel = field(`${t("Name")} *`, name, "span-2");
+  form.append(
+    el("h3", "span-2 roster-section", t("Person")),
+    nameLabel,
+    field(t("Username"), username),
+    field(t("PIN"), workerPin.wrap),
+    field(t("Status"), active),
+    el("h3", "span-2 roster-section", t("Contact")),
+    field(t("Phone"), textInput("phone", 20, { type: "tel", inputMode: "tel", placeholder: "(555) 010-2000" })),
+    field(t("Email"), textInput("email", 120, { type: "email", placeholder: "worker@example.com" })),
+    field(t("Street address"), textInput("address1", 80, { placeholder: t("Street address") }), "span-2"),
+    field(t("Apartment"), textInput("address2", 40, { placeholder: t("Apt / Unit") })),
+    field(t("City"), textInput("city", 60, { placeholder: t("City") })),
+    field(t("State"), textInput("state", 2, { placeholder: "TX" })),
+    field(t("ZIP code"), textInput("zip", 10, { inputMode: "numeric", placeholder: "75098" })),
+    el("h3", "span-2 roster-section", t("Work")),
+    field(t("Trade / profession"), tradePicker()),
+    field(t("Company"), company),
+    field(t("Pay rate"), rate),
+    el("h3", "span-2 roster-section", t("1099 / W-9")),
+    field(t("Business name"), textInput("businessName", 80, { placeholder: t("Optional") })),
+    field(t("Tax classification"), taxClass),
+    field(t("Social Security number, ITIN, or EIN"), textInput("tin", 11, { inputMode: "numeric", placeholder: t("Optional") })),
+    el("h3", "span-2 roster-section", t("Emergency contact")),
+    field(t("Emergency contact name"), textInput("emergencyName", 80, { placeholder: t("Name") })),
+    field(t("Relationship"), textInput("emergencyRelationship", 40, { placeholder: t("Spouse / Parent / etc.") })),
+    field(t("Emergency contact phone"), textInput("emergencyPhone", 20, { type: "tel", inputMode: "tel", placeholder: "(555) 010-9999" })),
+    actions,
+  );
+  createCard.append(form);
+  panels.roster.append(back, createCard);
 }
 
 function renderProfile(worker) {
@@ -1957,7 +2055,9 @@ function renderMailbox(payload) {
 }
 
 async function loadMailbox() {
-  renderMailbox(await api("/api/admin/mailbox"));
+  const payload = await api("/api/admin/mailbox");
+  renderMailbox(payload);
+  paintMailboxBadge(payload);
   await loadPendingApprovals();
 }
 
@@ -1972,16 +2072,24 @@ function paintPendingApprovals(payload) {
   const text = document.querySelector("#pending-banner-text");
   const review = document.querySelector("#pending-review");
   const applicantsBadge = document.querySelector("#applicants-count");
-  const mailboxBadge = document.querySelector("#mailbox-count");
   banner.hidden = count < 1;
   applicantsBadge.hidden = count < 1;
-  mailboxBadge.hidden = count < 1;
   applicantsBadge.textContent = count ? String(count) : "";
-  mailboxBadge.textContent = count ? String(count) : "";
   text.textContent = count ? pendingBannerText(count) : "";
   const only = count === 1 ? payload.applicants?.[0]?.applicationId : "";
   review.href = only ? `/admin/applicants?id=${encodeURIComponent(only)}` : "/admin/applicants";
   state.pendingApprovals = payload;
+}
+
+function paintMailboxBadge(payload) {
+  const mailboxBadge = document.querySelector("#mailbox-count");
+  const count = (payload?.items || []).filter((item) => item.status === "open").length;
+  mailboxBadge.hidden = count < 1;
+  mailboxBadge.textContent = count ? String(count) : "";
+}
+
+async function loadMailboxBadge() {
+  paintMailboxBadge(await api("/api/admin/mailbox"));
 }
 
 async function loadPendingApprovals() {
@@ -2270,6 +2378,7 @@ async function loadRecords() {
 async function loadRoster() {
   const payload = await api("/api/admin/roster");
   state.rosterCompanies = payload.companies || [];
+  state.rosterPayload = payload;
   renderRoster(payload);
 }
 
@@ -2281,6 +2390,8 @@ function showRosterPanel() {
     panels[name].hidden = !on;
   }
   scopeSwitch.hidden = true;
+  syncNavGroups("roster");
+  closeNavIfMobile();
   armTimer();
 }
 
@@ -2355,6 +2466,36 @@ function setPasswordFeedback(error, success) {
   successEl.textContent = success || "";
 }
 
+function setNavOpen(open) {
+  const nav = document.querySelector("#admin-nav");
+  const backdrop = document.querySelector("#admin-nav-backdrop");
+  const button = document.querySelector("#admin-menu-open");
+  nav.classList.toggle("open", open);
+  nav.dataset.open = open ? "true" : "false";
+  backdrop.hidden = !open;
+  button.setAttribute("aria-expanded", open ? "true" : "false");
+  document.body.classList.toggle("admin-nav-open", open);
+}
+
+function setNavGroup(id, open) {
+  const button = document.querySelector(`#${id}`);
+  const items = document.querySelector(`#${id}-items`);
+  if (!button || !items) return;
+  button.setAttribute("aria-expanded", open ? "true" : "false");
+  items.hidden = !open;
+}
+
+function syncNavGroups(tab) {
+  const logs = tab === "activity" || tab === "notes" || tab === "records";
+  const settings = tab === "password" || tab === "phones" || tab === "keys";
+  if (logs) setNavGroup("nav-logs", true);
+  if (settings) setNavGroup("nav-settings", true);
+}
+
+function closeNavIfMobile() {
+  if (window.matchMedia("(max-width: 799px)").matches) setNavOpen(false);
+}
+
 async function showTab(tab) {
   state.tab = tab;
   for (const name of TABS) {
@@ -2362,6 +2503,8 @@ async function showTab(tab) {
     document.querySelector(`#tab-${name}`).setAttribute("aria-selected", on ? "true" : "false");
     panels[name].hidden = !on;
   }
+  syncNavGroups(tab);
+  closeNavIfMobile();
   scopeSwitch.hidden =
     tab === "mailbox" ||
     tab === "invoice" ||
@@ -2379,6 +2522,7 @@ async function showTab(tab) {
   else if (tab === "roster") {
     state.workerId = null;
     state.returnTab = null;
+    state.rosterView = "list";
     await loadRoster();
   } else if (tab === "activity") await loadActivity();
   else if (tab === "notes") await loadNotes();
@@ -2486,12 +2630,28 @@ async function refreshDashPasskey() {
 }
 
 function bind() {
-  document.querySelector("#logout").addEventListener("click", () => {
+  function logoutAdmin() {
     const token = state.token;
+    setNavOpen(false);
     showAdminLogin("");
     if (!token) return;
     fetch("/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  }
+  document.querySelector("#logout").addEventListener("click", logoutAdmin);
+  document.querySelector("#logout-mobile").addEventListener("click", logoutAdmin);
+
+  document.querySelector("#admin-menu-open").addEventListener("click", () => setNavOpen(true));
+  document.querySelector("#admin-menu-close").addEventListener("click", () => setNavOpen(false));
+  document.querySelector("#admin-nav-backdrop").addEventListener("click", () => setNavOpen(false));
+  document.querySelector("#nav-logs").addEventListener("click", () => {
+    const open = document.querySelector("#nav-logs").getAttribute("aria-expanded") !== "true";
+    setNavGroup("nav-logs", open);
   });
+  document.querySelector("#nav-settings").addEventListener("click", () => {
+    const open = document.querySelector("#nav-settings").getAttribute("aria-expanded") !== "true";
+    setNavGroup("nav-settings", open);
+  });
+  document.querySelector("#nav-applicants").addEventListener("click", () => closeNavIfMobile());
 
   for (const name of TABS) {
     document.querySelector(`#tab-${name}`).addEventListener("click", () => {
@@ -2501,6 +2661,28 @@ function bind() {
       });
     });
   }
+
+  panels.roster.addEventListener("input", (event) => {
+    if (event.target.id !== "roster-search" || !state.rosterPayload) return;
+    state.rosterQuery = event.target.value;
+    const start = event.target.selectionStart;
+    renderRosterList(state.rosterPayload);
+    const search = document.querySelector("#roster-search");
+    if (!search) return;
+    search.focus();
+    if (start != null) search.setSelectionRange(start, start);
+  });
+  panels.roster.addEventListener("change", (event) => {
+    if (!state.rosterPayload) return;
+    if (event.target.id === "roster-status") {
+      state.rosterStatus = event.target.value;
+      renderRosterList(state.rosterPayload);
+    }
+    if (event.target.id === "roster-company") {
+      state.rosterCompany = event.target.value;
+      renderRosterList(state.rosterPayload);
+    }
+  });
 
   panels.notes.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2870,8 +3052,9 @@ function bind() {
           },
         });
         state.workerId = null;
+        state.rosterView = "list";
         await loadRoster();
-        setStatus(`Added ${created.name}.`);
+        setStatus(t("Added {name}.", { name: created.name }));
         return;
       }
       if (form.id === "add-note" && state.workerId) {
@@ -3041,14 +3224,32 @@ function bind() {
       return;
     }
     if (button?.dataset.randomPin) return;
+    if (event.target.closest("#roster-add")) {
+      state.rosterView = "add";
+      if (state.rosterPayload) renderAddEmployee(state.rosterPayload);
+      else guard(async () => {
+        await loadRoster();
+        state.rosterView = "add";
+        renderAddEmployee(state.rosterPayload);
+      });
+      return;
+    }
+    if (event.target.closest("#roster-add-back") || event.target.closest("#roster-add-cancel")) {
+      state.rosterView = "list";
+      if (state.rosterPayload) renderRosterList(state.rosterPayload);
+      else guard(() => loadRoster());
+      return;
+    }
     if (!event.target.closest("#roster-back") || state.returnTab === "week") return;
     const tab = state.returnTab || "roster";
     guard(async () => {
       state.workerId = null;
       state.returnTab = null;
       setStatus("");
-      if (tab === "roster") await loadRoster();
-      else await showTab(tab);
+      if (tab === "roster") {
+        state.rosterView = "list";
+        await loadRoster();
+      } else await showTab(tab);
     });
   });
 
@@ -3578,7 +3779,10 @@ async function downloadCsv() {
 
 async function enterDashboard(me) {
   state.me = me;
-  who.textContent = t("Signed in as {name}", { name: me.name });
+  who.textContent = me.name;
+  if (navWho) navWho.textContent = me.name;
+  const whoMobile = document.querySelector("#who-mobile");
+  if (whoMobile) whoMobile.textContent = me.name;
   document.querySelector("#admin-login").hidden = true;
   gate.hidden = true;
   dash.hidden = false;
@@ -3587,7 +3791,10 @@ async function enterDashboard(me) {
     state.bound = true;
     onLanguageChange(() => {
       if (!state.me) return;
-      who.textContent = t("Signed in as {name}", { name: state.me.name });
+      who.textContent = state.me.name;
+      if (navWho) navWho.textContent = state.me.name;
+      const whoMobile = document.querySelector("#who-mobile");
+      if (whoMobile) whoMobile.textContent = state.me.name;
       paintPasskeyCard(document.querySelector("#dash-passkey"), { ready: state.passkeyReady });
       setStatus("");
       setError("");
@@ -3603,6 +3810,7 @@ async function enterDashboard(me) {
   try {
     await refreshDashPasskey();
     await loadPendingApprovals();
+    await loadMailboxBadge();
     if (!state.pendingTimer) {
       state.pendingTimer = setInterval(() => {
         if (dash.hidden) return;

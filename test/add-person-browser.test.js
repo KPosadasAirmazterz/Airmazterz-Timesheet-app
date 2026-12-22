@@ -26,6 +26,22 @@ async function buttonBox(page, selector) {
   });
 }
 
+async function openAdminTab(page, selector) {
+  const menu = page.locator("#admin-menu-open");
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page.locator("#admin-nav.open").waitFor();
+  }
+  const tab = page.locator(selector);
+  if (!(await tab.isVisible())) {
+    const settings = page.locator("#nav-settings");
+    if (await settings.isVisible()) await settings.click();
+    const logs = page.locator("#nav-logs");
+    if (await logs.isVisible()) await logs.click();
+  }
+  await tab.click();
+}
+
 function assertOnScreen(box, label) {
   assert.equal(box.text, label);
   assert.ok(box.width > 40 && box.height > 30, `${label} has no size`);
@@ -70,7 +86,8 @@ test("admin can see and use Add worker and Add foreman on a phone and a desktop"
     await page.locator("#admin-login-submit").click();
     await page.locator("#who").waitFor();
 
-    await page.locator("#tab-roster").click();
+    await openAdminTab(page, "#tab-roster");
+    await page.locator("#roster-add").click();
     await page.locator("#create-worker button[type=submit]").waitFor();
     await scrollToHeading(page, "Add employee");
     await page.locator("#create-worker button[type=submit]").scrollIntoViewIfNeeded();
@@ -91,7 +108,7 @@ test("admin can see and use Add worker and Add foreman on a phone and a desktop"
     await page.locator("#create-worker button[type=submit]").click();
     await page.getByRole("button", { name: "Fake Worker" }).waitFor();
 
-    await page.locator("#tab-companies").click();
+    await openAdminTab(page, "#tab-companies");
     await page.locator("[data-add-foreman]").waitFor();
     await scrollToHeading(page, "Foremen");
     assertOnScreen(await buttonBox(page, "[data-add-foreman]"), "Add foreman");
@@ -106,7 +123,7 @@ test("admin can see and use Add worker and Add foreman on a phone and a desktop"
     await page.locator("[data-add-foreman]").click();
     await page.locator(".foreman-row").filter({ hasText: "Fake Foreman" }).waitFor();
 
-    await page.locator("#tab-roster").click();
+    await openAdminTab(page, "#tab-roster");
     await page.getByRole("button", { name: "Fake Worker" }).waitFor();
     assert.deepEqual(errors, []);
   } finally {

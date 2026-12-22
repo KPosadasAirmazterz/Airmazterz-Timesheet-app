@@ -575,8 +575,15 @@ async function assertForemanPin(db, company, pin, now, req) {
   }
 }
 
+function companySignerName(company) {
+  const name = String(company?.name || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return name || "Company admin";
+}
+
 function approvalSigner(db, company, sheet) {
-  if (!company.foreman) return sheet.foreman;
+  if (!company?.foreman) return companySignerName(company);
   const row = db
     .prepare("SELECT name FROM company_foremen WHERE id = ? AND company_id = ? AND active = 1")
     .get(company.foreman.id, company.id);
@@ -584,13 +591,50 @@ function approvalSigner(db, company, sheet) {
   return row.name;
 }
 
-function requireSigningForeman(company) {
-  if (!company?.foreman) throw fail(403, "Ask the office to add you as a foreman.");
+async function assertCompanyPin(db, company, pin, now, req) {
+  const row = db
+    .prepare(
+      `SELECT id, name, portal_username, portal_pin_hash, portal_active
+       FROM companies WHERE id = ?`,
+    )
+    .get(company.id);
+  if (!row || row.portal_active !== 1 || !row.portal_username) {
+    throw fail(403, "Company login required.");
+  }
+  const locked = rejectIfLocked(db, req, row.portal_username, now, PORTAL_SCOPE);
+  if (locked) throw lockoutError(locked);
+  const supplied = typeof pin === "string" ? pin : "";
+  const stored = row.portal_pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(supplied, stored);
+  const ok = Boolean(row.portal_pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: row.portal_username,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) throw lockoutError(lockoutResult(lockedUntil, now));
+    throw fail(400, "PIN is wrong.");
+  }
+  noteCredentialAttempt(db, req, {
+    username: row.portal_username,
+    success: true,
+    now,
+    scope: PORTAL_SCOPE,
+  });
+  if (verdict.upgradeHash) {
+    db.prepare("UPDATE companies SET portal_pin_hash = ? WHERE id = ? AND portal_pin_hash = ?").run(
+      verdict.upgradeHash,
+      row.id,
+      row.portal_pin_hash,
+    );
+  }
 }
 
 async function assertActionPin(db, company, pin, now, req) {
-  requireSigningForeman(company);
-  return assertForemanPin(db, company, pin, now, req);
+  if (company?.foreman) return assertForemanPin(db, company, pin, now, req);
+  return assertCompanyPin(db, company, pin, now, req);
 }
 
 function hourEditReasons(db, employeeId, projectId, weekEnding) {
@@ -688,7 +732,6 @@ export async function approveTimesheet(db, company, timesheetId, pin, now = new 
   const sheet = loadSheet(db, timesheetId);
   assertCompanySheet(company, sheet);
   if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
-  requireSigningForeman(company);
   await assertActionPin(db, company, pin, now, req);
   const signer = approvalSigner(db, company, sheet);
   const approvedAt = now.toISOString();
@@ -714,9 +757,9 @@ export async function flagTimesheet(db, company, timesheetId, { pin, note }, now
   const sheet = loadSheet(db, timesheetId);
   assertCompanySheet(company, sheet);
   if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
-  requireSigningForeman(company);
   const cleaned = cleanNote(note);
   await assertActionPin(db, company, pin, now, req);
+  const signer = approvalSigner(db, company, sheet);
   const flaggedAt = now.toISOString();
   const flagId = crypto.randomUUID();
   db.transaction(() => {
@@ -739,7 +782,7 @@ export async function flagTimesheet(db, company, timesheetId, { pin, note }, now
       projectId: sheet.project_id,
       weekEnding: sheet.week_ending,
       actorName: company.name,
-      foremanName: company.foreman.name,
+      foremanName: signer,
       note: cleaned,
       createdAt: flaggedAt,
     });

@@ -91,7 +91,9 @@ function paintSignin() {
   signinNote.hidden = false;
   signinNote.textContent = state.foreman
     ? t("You are signing as {name}. The time is set by the server.", { name: state.foreman.name })
-    : t("Ask the office to add you as a foreman.");
+    : t("You are signing as {company}. Enter the company PIN to approve or flag. The time is set by the server.", {
+        company: state.company.name,
+      });
 }
 
 function showLogin(message) {
@@ -181,15 +183,16 @@ function renderSheet(sheet) {
     line.textContent = t("Hours were changed: {reason}", { reason: edit.reason });
     card.append(line);
   }
-  if (!state.foreman) return card;
   const pinLabel = document.createElement("label");
-  pinLabel.textContent = t("PIN");
+  pinLabel.textContent = state.foreman ? t("Foreman PIN") : t("Company PIN");
   const pin = document.createElement("input");
   pin.type = "password";
   pin.inputMode = "numeric";
   pin.maxLength = 8;
   pin.autocomplete = "current-password";
   pin.className = "sheet-pin";
+  pin.placeholder = state.foreman ? t("Enter your foreman PIN") : t("Enter the company PIN");
+  pin.setAttribute("aria-label", pin.placeholder);
   const noteLabel = document.createElement("label");
   noteLabel.textContent = t("Note");
   const note = document.createElement("textarea");
