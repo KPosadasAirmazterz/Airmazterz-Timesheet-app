@@ -326,7 +326,7 @@ test("five wrong portal PINs lock that company for 15 minutes and do not lock th
   }
 });
 
-test("a legacy company PIN upgrades on login, cannot approve, and a foreman's wrong action PINs share that lockout", async () => {
+test("a legacy company PIN upgrades on login, a wrong company PIN cannot approve, and a foreman's wrong action PINs share that lockout", async () => {
   const harness = await start();
   const { db, base } = harness;
   try {
@@ -378,19 +378,19 @@ test("a legacy company PIN upgrades on login, cannot approve, and a foreman's wr
     const viewing = await request(base, "/api/portal/timesheets", { token: portal.data.token });
     assert.equal(viewing.response.status, 200);
     assert.equal(viewing.data.timesheets.length, 1);
-    const companyDenied = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
+    const companyWrongPin = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
       method: "POST",
       token: portal.data.token,
-      body: { pin: "135790" },
+      body: { pin: "000000" },
     });
-    assert.equal(companyDenied.response.status, 403);
-    assert.equal(companyDenied.data.error, "Ask the office to add you as a foreman.");
-    const companyFlag = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
+    assert.equal(companyWrongPin.response.status, 400);
+    assert.equal(companyWrongPin.data.error, "PIN is wrong.");
+    const companyFlagWrongPin = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
       method: "POST",
       token: portal.data.token,
-      body: { pin: "135790", note: "Hours look short." },
+      body: { pin: "000000", note: "Hours look short." },
     });
-    assert.equal(companyFlag.response.status, 403);
+    assert.equal(companyFlagWrongPin.response.status, 400);
     assert.equal(
       db.prepare("SELECT approved_at FROM timesheets WHERE id = ?").get(submitted.data.id).approved_at,
       null,

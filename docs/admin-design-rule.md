@@ -10,4 +10,4 @@ Turning off a phone's fingerprint or face login is the **Revoke this phone** but
 
 In-house foreman approval is the **Approve** button on that same week review, and only for those sheets.
 
-A company foreman is added with **Add foreman** and removed with **Remove** on that company's card. He then signs in at `/portal` with the company username, his name, and his PIN. The company PIN can view the queue. Approve and Flag require that foreman login.
+A company foreman is added with **Add foreman** and removed with **Remove** on that company's card. He then signs in at `/portal` with the company username, his name, and his PIN. The main company login uses the company PIN, can view every submitted timesheet for that company, and can Approve or Flag with the company PIN. A foreman still uses his own PIN and can Approve or Flag only his own crew.

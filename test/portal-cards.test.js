@@ -71,7 +71,8 @@ async function office(base, db) {
 
 test("portal cards render the server weekly split and the prior-flag sentence", () => {
   const portalScript = fs.readFileSync(new URL("../public/portal.js", import.meta.url), "utf8");
-  assert.match(portalScript, /Ask the office to add you as a foreman\./);
+  assert.match(portalScript, /Enter the company PIN/);
+  assert.match(portalScript, /Enter your foreman PIN/);
   assert.match(portalScript, /weekTotals\(sheet\)/);
   assert.match(portalScript, /sheet\.priorFlags/);
   assert.match(portalScript, /Total \{total\} h · Regular \{regular\} · Overtime \{overtime\}/);

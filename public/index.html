@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#f6f3ef">
     <title>Airmazterz Weekly Timesheet</title>
+    <script src="/theme-boot.js"></script>
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body data-title="Airmazterz Weekly Timesheet">
     <div id="login-view" class="login-screen">
       <main class="login-card">
+        <div class="theme-switch" data-theme-switch></div>
         <button type="button" class="lang-toggle ghost">Español</button>
         <p class="brand">Airmazterz LLC</p>
         <h1 data-i18n="Weekly Timesheet">Weekly Timesheet</h1>
@@ -96,6 +98,7 @@
           <p id="session-name" class="session-name" data-i18n="Signed in">Signed in</p>
         </div>
         <div class="top-actions">
+          <div class="theme-switch" data-theme-switch></div>
           <button type="button" class="lang-toggle ghost">Español</button>
           <button id="logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
         </div>
@@ -210,6 +213,7 @@
           <a class="text-button" href="/admin/applicants" data-i18n="Applicants">Applicants</a>
         </div>
         <div class="top-actions">
+          <div class="theme-switch" data-theme-switch></div>
           <button type="button" class="lang-toggle ghost">Español</button>
           <button id="admin-logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
         </div>
@@ -232,6 +236,7 @@
     <noscript>
       <p class="noscript">Turn on JavaScript to use the timesheet. Activa JavaScript para usar la hoja de horas.</p>
     </noscript>
+    <script type="module" src="/theme.js"></script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
