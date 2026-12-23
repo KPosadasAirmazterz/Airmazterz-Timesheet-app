@@ -17,6 +17,7 @@ import { isValidISODate, snapToSunday } from "./shared/dates.js";
 import { randomPin } from "./shared/pin.js";
 import { fillBlankCompanyFields } from "./shared/proposal-fill.js";
 import { applyTradeValue, bindTradeOther, fillTradeSelect, resolvedTrade } from "./shared/trades.js";
+import { isOfficeAdmin, isSuperAdmin } from "./shared/roles.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -35,14 +36,13 @@ const panels = {
   companies: document.querySelector("#panel-companies"),
   roster: document.querySelector("#panel-roster"),
   activity: document.querySelector("#panel-activity"),
-  notes: document.querySelector("#panel-notes"),
   password: document.querySelector("#panel-password"),
   phones: document.querySelector("#panel-phones"),
   keys: document.querySelector("#panel-keys"),
   records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "password", "phones", "keys", "records"];
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
@@ -58,6 +58,7 @@ const state = {
   invoice: null,
   retention: null,
   pendingDelete: null,
+  pendingCompanyDelete: null,
   bound: false,
   passkeyReady: false,
   companyTab: null,
@@ -78,6 +79,10 @@ function armConfirm(button, message, nextFlag, id) {
   delete button.dataset.deactivateWorker;
   delete button.dataset.reactivateWorker;
   delete button.dataset.deactivateSite;
+}
+
+function canEditRates() {
+  return isSuperAdmin(state.me?.role);
 }
 
 function el(tag, className, text) {
@@ -302,11 +307,17 @@ function restoreCompanyFields(form, saved) {
   for (const rate of saved.billRates) list.append(billRateRow(rate));
 }
 
-function appendBillRateEditor(form, rates) {
+function appendOvertimeOnly(form) {
   const overtime = document.createElement("textarea");
   overtime.name = "overtimeTerms";
   overtime.maxLength = 500;
   overtime.value = "";
+  form.append(field(t("Overtime terms"), overtime, "span-2"));
+  return overtime;
+}
+
+function appendBillRateEditor(form, rates) {
+  const overtime = appendOvertimeOnly(form);
   const list = el("div", "bill-rates span-2");
   for (const rate of rates || []) list.append(billRateRow(rate));
   const add = el("button", "ghost", t("Add bill rate"));
@@ -314,7 +325,7 @@ function appendBillRateEditor(form, rates) {
   add.dataset.addRate = "1";
   const addWrap = el("div", "span-2");
   addWrap.append(add);
-  form.append(field(t("Overtime terms"), overtime, "span-2"), list, addWrap);
+  form.append(list, addWrap);
   return overtime;
 }
 
@@ -422,6 +433,9 @@ async function api(path, { method = "GET", body, form } = {}) {
     throw error;
   }
   if (response.status === 403) {
+    if (data.error === "Super admin access required.") {
+      throw new Error(data.error);
+    }
     goCrew();
     const error = new Error(data.error || "Not allowed.");
     error.redirect = true;
@@ -585,6 +599,9 @@ function renderOut(payload, week, assignments) {
             siteCheck: worker.siteCheck,
           }),
         );
+        if (worker.clockInAddress) {
+          person.append(el("p", "loc-line", t("Work site: {address}", { address: worker.clockInAddress })));
+        }
         person.append(
           punchEditForm(
             {
@@ -705,6 +722,11 @@ function renderWeekPunches(week) {
           el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
           renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
           renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }),
+        );
+        if (punch.clockInAddress) {
+          item.append(el("p", "loc-line", t("Work site: {address}", { address: punch.clockInAddress })));
+        }
+        item.append(
           punchEditForm(punch),
         );
         list.append(item);
@@ -958,8 +980,8 @@ function renderCompanyCrew(company, payload) {
       worker.name,
       worker.trade || t("No trade"),
       site ? site.label || site.name : t("No job site"),
-      worker.hourlyRate == null ? t("No pay rate") : `$${Number(worker.hourlyRate).toFixed(2)}`,
-    ];
+      canEditRates() ? (worker.hourlyRate == null ? t("No pay rate") : `$${Number(worker.hourlyRate).toFixed(2)}`) : "",
+    ].filter(Boolean);
     row.append(el("p", null, bits.join(" · ")));
     const edit = el("button", "ghost", t("Edit"));
     edit.type = "button";
@@ -1031,9 +1053,9 @@ function renderCompanyCrew(company, payload) {
     field(t("Employee"), workerSelect, "span-2"),
     field(t("Profession / Trade"), tradeWrap, "span-2"),
     field(t("Site"), siteSelect),
-    field(t("Pay rate"), rate),
-    save,
   );
+  if (canEditRates()) form.append(field(t("Pay rate"), rate));
+  form.append(save);
   block.append(form);
   return block;
 }
@@ -1099,6 +1121,7 @@ function renderCompanyCard(company, payload) {
   addSite.type = "submit";
   siteForm.append(el("h3", "span-2", t("Add site / project")), field(t("Site name or address"), siteName, "span-2"), addSite);
   view.append(siteForm);
+  view.append(renderCompanyDelete(company, payload));
 
   const form = el("form", "company-edit dash-form");
   form.hidden = true;
@@ -1178,7 +1201,9 @@ function renderCompanyCard(company, payload) {
     findCoords,
     field(t("Active"), active),
   );
-  const overtime = appendBillRateEditor(form, company.billRates);
+  const overtime = canEditRates()
+    ? appendBillRateEditor(form, company.billRates)
+    : appendOvertimeOnly(form);
   overtime.value = company.overtimeTerms || "";
   const actions = el("div", "dash-actions span-2");
   const save = el("button", "primary-dark", t("Save changes"));
@@ -1191,6 +1216,76 @@ function renderCompanyCard(company, payload) {
 
   card.append(view, form);
   return card;
+}
+
+function companyDeleteCounts(company, payload) {
+  return {
+    sites: (company.sites || []).length,
+    crew: companyWorkers(company, payload).length,
+    foremen: (company.foremen || []).length + (company.inactiveForemen || []).length,
+    files: (company.attachments || []).length + (company.proposals || []).length,
+    login: company.portalUsername ? 1 : 0,
+  };
+}
+
+function renderCompanyDelete(company, payload) {
+  const block = el("section", "company-delete");
+  block.append(el("h3", null, t("Delete company")));
+  block.append(el("p", "hint", t("This permanently removes the company from the site.")));
+  const pending = state.pendingCompanyDelete;
+  if (!pending || pending.id !== company.id) {
+    const button = el("button", "primary-red", t("Delete company"));
+    button.type = "button";
+    button.dataset.deleteCompany = company.id;
+    button.dataset.companyName = company.name;
+    block.append(button);
+    return block;
+  }
+  const counts = companyDeleteCounts(company, payload);
+  const box = el("div", "banner failure company-delete-box");
+  box.setAttribute("role", "alert");
+  if (pending.step === 1) {
+    box.id = "company-delete-step1";
+    box.append(el("p", null, t("Permanently delete {name}?", { name: company.name })));
+    box.append(
+      el(
+        "p",
+        null,
+        t("This removes the company from the site. Partner login and foremen are removed. Job sites with no hours are deleted. Job sites with hours stay as unassigned. Workers stay on the roster. Hours and timesheets stay."),
+      ),
+    );
+    box.append(
+      el(
+        "p",
+        "hint",
+        t("This company has {sites} job sites, {crew} assigned workers, {foremen} foremen, {login} partner login, and {files} files.", counts),
+      ),
+    );
+    const row = el("div", "button-row");
+    const confirm = el("button", "primary-dark", t("Confirm"));
+    confirm.type = "button";
+    confirm.dataset.confirmCompanyDelete = company.id;
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.type = "button";
+    cancel.dataset.cancelCompanyDelete = "1";
+    row.append(confirm, cancel);
+    box.append(row);
+  } else {
+    box.id = "company-delete-step2";
+    box.append(el("p", null, t("Last chance: permanently delete {name}? This cannot be undone.", { name: company.name })));
+    const row = el("div", "button-row");
+    const wipe = el("button", "primary-dark", t("Permanently delete"));
+    wipe.type = "button";
+    wipe.dataset.permanentDeleteCompany = company.id;
+    wipe.dataset.companyName = company.name;
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.type = "button";
+    cancel.dataset.cancelCompanyDelete = "1";
+    row.append(wipe, cancel);
+    box.append(row);
+  }
+  block.append(box);
+  return block;
 }
 
 function renderPortal(company) {
@@ -1359,14 +1454,17 @@ function renderAssignments(assignments) {
     rate.value = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
     rate.dataset.saved = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
     const rateStatus = el("span", "hint assign-rate-status", "");
-    const ratePair = el("div", "dash-pair");
-    ratePair.append(field(t("Hourly rate"), rate), rateStatus);
-    rate.addEventListener("input", () => scheduleRateSave(block));
-    rate.addEventListener("blur", () => {
-      clearTimeout(rateTimers.get(block.dataset.workerId));
-      saveRate(block, rateEpoch.get(block.dataset.workerId));
-    });
-    block.append(pair, ratePair);
+    block.append(pair);
+    if (canEditRates()) {
+      const ratePair = el("div", "dash-pair");
+      ratePair.append(field(t("Hourly rate"), rate), rateStatus);
+      rate.addEventListener("input", () => scheduleRateSave(block));
+      rate.addEventListener("blur", () => {
+        clearTimeout(rateTimers.get(block.dataset.workerId));
+        saveRate(block, rateEpoch.get(block.dataset.workerId));
+      });
+      block.append(ratePair);
+    }
     card.append(block);
   }
   return card;
@@ -1530,7 +1628,8 @@ function renderCompanies(payload, assignments) {
     field(t("Owner"), owner),
     field(t("Active"), active),
   );
-  appendBillRateEditor(form, []);
+  if (canEditRates()) appendBillRateEditor(form, []);
+  else appendOvertimeOnly(form);
   form.append(submit);
   createCard.append(form);
   columns.append(createCard);
@@ -1621,7 +1720,7 @@ function workerButton(name, id) {
 function activityWorkerId(entry) {
   if (entry?.targetType !== "employee" || !entry.targetId) return null;
   const role = entry.after?.role || entry.before?.role;
-  if (role === "admin") return null;
+  if (isOfficeAdmin(role)) return null;
   if (role === "employee" || entry.action === "employee.note" || entry.action === "employee.document") {
     return entry.targetId;
   }
@@ -1842,7 +1941,9 @@ function renderAddEmployee(payload) {
     el("h3", "span-2 roster-section", t("Work")),
     field(t("Trade / profession"), tradePicker()),
     field(t("Company"), company),
-    field(t("Pay rate"), rate),
+  );
+  if (canEditRates()) form.append(field(t("Pay rate"), rate));
+  form.append(
     el("h3", "span-2 roster-section", t("1099 / W-9")),
     field(t("Business name"), textInput("businessName", 80, { placeholder: t("Optional") })),
     field(t("Tax classification"), taxClass),
@@ -1933,15 +2034,17 @@ function renderProfile(worker) {
     field(t("Job site"), siteSelect),
     saveAssign,
   );
-  const rateInput = document.createElement("input");
-  rateInput.name = "hourlyRate";
-  rateInput.type = "number";
-  rateInput.min = "0.01";
-  rateInput.max = "500";
-  rateInput.step = "0.01";
-  rateInput.inputMode = "decimal";
-  rateInput.value = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
-  assignForm.append(field(t("Pay rate"), rateInput));
+  if (canEditRates()) {
+    const rateInput = document.createElement("input");
+    rateInput.name = "hourlyRate";
+    rateInput.type = "number";
+    rateInput.min = "0.01";
+    rateInput.max = "500";
+    rateInput.step = "0.01";
+    rateInput.inputMode = "decimal";
+    rateInput.value = worker.hourlyRate == null ? "" : String(worker.hourlyRate);
+    assignForm.append(field(t("Pay rate"), rateInput));
+  }
   card.append(assignForm);
   const address = [worker.address1, worker.address2, [worker.city, worker.state, worker.zip].filter(Boolean).join(" ")]
     .filter(Boolean)
@@ -2049,7 +2152,21 @@ function renderProfile(worker) {
   save.type = "submit";
   form.append(field("Note", body, "span-2"), save);
   notes.append(form);
-  panels.roster.append(back, card, documents, notes);
+  const officeNote = el("section", "card worker-note");
+  officeNote.append(el("h2", null, "Office note"));
+  officeNote.append(el("p", "hint", "One note per worker. The crew cannot see or submit these."));
+  const officeForm = el("form", "dash-form");
+  officeForm.id = "worker-office-note";
+  const officeArea = document.createElement("textarea");
+  officeArea.name = "note";
+  officeArea.maxLength = 2000;
+  officeArea.value = worker.note || "";
+  const officeSave = el("button", "primary-dark", "Save note");
+  officeSave.type = "submit";
+  officeForm.append(field("Note", officeArea, "span-2"), officeSave);
+  officeNote.append(officeForm);
+
+  panels.roster.append(back, card, officeNote, documents, notes);
 }
 
 function mailboxPunch(punch) {
@@ -2060,6 +2177,9 @@ function mailboxPunch(punch) {
     renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
     renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }),
   );
+  if (punch.clockInAddress) {
+    item.append(el("p", "loc-line", t("Work site: {address}", { address: punch.clockInAddress })));
+  }
   const inn = document.createElement("input");
   inn.type = "datetime-local";
   inn.className = "correct-in";
@@ -2591,39 +2711,6 @@ async function loadProfile(workerId) {
   renderProfile(worker);
 }
 
-function renderNotes(payload) {
-  panels.notes.replaceChildren();
-  const intro = el("p", "hint", "One note per worker. The crew cannot see or submit these.");
-  const stack = el("div", "dash-columns");
-  const workers = payload?.workers || [];
-  if (!workers.length) {
-    stack.append(el("p", "empty-copy", "No workers yet."));
-  }
-  for (const worker of workers) {
-    const form = el("form", "card worker-note");
-    form.dataset.workerId = worker.id;
-    const title = el("h2", null, worker.name);
-    const meta = el("p", "hint", worker.active ? worker.username : `${worker.username} · inactive`);
-    const label = el("label", null, "Note");
-    const area = document.createElement("textarea");
-    area.id = `worker-note-${worker.id}`;
-    area.name = "note";
-    area.maxLength = 2000;
-    area.value = worker.note || "";
-    label.htmlFor = area.id;
-    const button = el("button", "primary-dark", "Save note");
-    button.type = "submit";
-    form.append(title, meta, label, area, button);
-    stack.append(form);
-  }
-  panels.notes.append(intro, stack);
-}
-
-async function loadNotes() {
-  const payload = await api("/api/admin/workers");
-  renderNotes(payload);
-}
-
 async function loadActivity() {
   const payload = await api("/api/admin/activity?limit=100");
   let directory = { admins: [], companies: [], unassigned: [], allCompanies: [] };
@@ -2664,7 +2751,7 @@ function setNavGroup(id, open) {
 }
 
 function syncNavGroups(tab) {
-  const logs = tab === "activity" || tab === "notes" || tab === "records";
+  const logs = tab === "activity" || tab === "records";
   const settings = tab === "password" || tab === "phones" || tab === "keys";
   if (logs) setNavGroup("nav-logs", true);
   if (settings) setNavGroup("nav-settings", true);
@@ -2674,7 +2761,19 @@ function closeNavIfMobile() {
   if (window.matchMedia("(max-width: 799px)").matches) setNavOpen(false);
 }
 
+function applyRoleNav() {
+  const invoiceTab = document.querySelector("#tab-invoice");
+  if (!invoiceTab) return;
+  const allowed = canEditRates();
+  invoiceTab.hidden = !allowed;
+  if (!allowed && (state.tab === "invoice" || location.hash === "#invoice")) {
+    state.tab = "out";
+    if (location.hash === "#invoice") history.replaceState(null, "", `${location.pathname}${location.search}`);
+  }
+}
+
 async function showTab(tab) {
+  if (tab === "invoice" && !canEditRates()) tab = "out";
   state.tab = tab;
   for (const name of TABS) {
     const on = name === tab;
@@ -2687,7 +2786,6 @@ async function showTab(tab) {
     tab === "mailbox" ||
     tab === "invoice" ||
     tab === "activity" ||
-    tab === "notes" ||
     tab === "password" ||
     tab === "roster" ||
     tab === "phones" ||
@@ -2696,6 +2794,7 @@ async function showTab(tab) {
   armTimer();
   if (tab === "out") await loadOut();
   else if (tab === "mailbox") await loadMailbox();
+  else if (tab === "invoice") await loadInvoice();
   else if (tab === "companies") await loadCompanies();
   else if (tab === "roster") {
     state.workerId = null;
@@ -2703,7 +2802,6 @@ async function showTab(tab) {
     state.rosterView = "list";
     await loadRoster();
   } else if (tab === "activity") await loadActivity();
-  else if (tab === "notes") await loadNotes();
   else if (tab === "phones") await loadPhones();
   else if (tab === "keys") await loadKeys();
   else if (tab === "records") {
@@ -2751,7 +2849,7 @@ function renderPhones(payload) {
   }
   for (const person of people.values()) {
     const card = el("section", "card");
-    const role = person.role === "admin" ? t("Admin") : t("Worker");
+    const role = isOfficeAdmin(person.role) ? t("Admin") : t("Worker");
     card.append(el("h2", null, `${person.name} (${person.username})`));
     card.append(el("p", "detail", role));
     if (!person.active) {
@@ -2862,31 +2960,6 @@ function bind() {
     }
   });
 
-  panels.notes.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.target;
-    const workerId = form.dataset.workerId;
-    const submit = form.querySelector("button");
-    guard(async () => {
-      submit.disabled = true;
-      const label = submit.textContent;
-      submit.textContent = "Saving…";
-      try {
-        const saved = await api(`/api/admin/workers/${workerId}/note`, {
-          method: "POST",
-          body: { note: form.note.value },
-        });
-        await loadNotes();
-        setStatus(`Saved the note for ${saved.name}.`);
-      } finally {
-        if (submit.isConnected) {
-          submit.disabled = false;
-          submit.textContent = label;
-        }
-      }
-    });
-  });
-
   document.querySelector("#password-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target;
@@ -2973,11 +3046,11 @@ function bind() {
           ownerId: data.ownerId,
           active: data.active === "yes",
           overtimeTerms: data.overtimeTerms || "",
-          billRates: readBillRates(form),
           siteLat: data.siteLat || "",
           siteLng: data.siteLng || "",
           geofenceRadiusFt: data.geofenceRadiusFt || "",
         };
+        if (canEditRates()) payload.billRates = readBillRates(form);
         const proposal = proposalFiles.get(form);
         let created;
         if (proposal) {
@@ -2991,7 +3064,7 @@ function bind() {
           body.append("ownerId", payload.ownerId);
           body.append("active", payload.active ? "yes" : "no");
           body.append("overtimeTerms", payload.overtimeTerms);
-          body.append("billRates", JSON.stringify(payload.billRates));
+          if (canEditRates()) body.append("billRates", JSON.stringify(payload.billRates));
           body.append("siteLat", payload.siteLat);
           body.append("siteLng", payload.siteLng);
           body.append("geofenceRadiusFt", payload.geofenceRadiusFt);
@@ -3033,15 +3106,16 @@ function bind() {
           return;
         }
         const trade = tradeFromForm(form);
+        const placeBody = {
+          companyId: form.dataset.companyId,
+          projectId: data.projectId,
+          trade: trade.trade,
+          tradeOther: trade.tradeOther,
+        };
+        if (canEditRates()) placeBody.hourlyRate = data.hourlyRate;
         await api(`/api/admin/employees/${data.workerId}/place`, {
           method: "POST",
-          body: {
-            companyId: form.dataset.companyId,
-            projectId: data.projectId,
-            trade: trade.trade,
-            tradeOther: trade.tradeOther,
-            hourlyRate: data.hourlyRate,
-          },
+          body: placeBody,
         });
         await loadCompanies();
         setStatus(t("Added the worker to this company."));
@@ -3060,10 +3134,10 @@ function bind() {
             address: data.address,
             active: data.active === "yes",
             overtimeTerms: data.overtimeTerms || "",
-            billRates: readBillRates(form),
             siteLat: data.siteLat || "",
             siteLng: data.siteLng || "",
             geofenceRadiusFt: data.geofenceRadiusFt || "",
+            ...(canEditRates() ? { billRates: readBillRates(form) } : {}),
           },
         });
         const proposal = proposalFiles.get(form);
@@ -3212,36 +3286,46 @@ function bind() {
     guard(async () => {
       if (form.id === "create-worker") {
         const data = formData(form);
+        const workerBody = {
+          name: data.name,
+          username: data.username,
+          pin: data.pin,
+          companyId: data.companyId,
+          active: data.active === "yes",
+          phone: data.phone,
+          email: data.email,
+          address1: data.address1,
+          address2: data.address2,
+          city: data.city,
+          state: data.state,
+          zip: data.zip,
+          trade: data.trade,
+          tradeOther: data.tradeOther,
+          tin: data.tin,
+          businessName: data.businessName,
+          taxClass: data.taxClass,
+          emergencyName: data.emergencyName,
+          emergencyRelationship: data.emergencyRelationship,
+          emergencyPhone: data.emergencyPhone,
+        };
+        if (canEditRates()) workerBody.hourlyRate = data.hourlyRate;
         const created = await api("/api/admin/employees", {
           method: "POST",
-          body: {
-            name: data.name,
-            username: data.username,
-            pin: data.pin,
-            companyId: data.companyId,
-            hourlyRate: data.hourlyRate,
-            active: data.active === "yes",
-            phone: data.phone,
-            email: data.email,
-            address1: data.address1,
-            address2: data.address2,
-            city: data.city,
-            state: data.state,
-            zip: data.zip,
-            trade: data.trade,
-            tradeOther: data.tradeOther,
-            tin: data.tin,
-            businessName: data.businessName,
-            taxClass: data.taxClass,
-            emergencyName: data.emergencyName,
-            emergencyRelationship: data.emergencyRelationship,
-            emergencyPhone: data.emergencyPhone,
-          },
+          body: workerBody,
         });
         state.workerId = null;
         state.rosterView = "list";
         await loadRoster();
         setStatus(t("Added {name}.", { name: created.name }));
+        return;
+      }
+      if (form.id === "worker-office-note" && state.workerId) {
+        const saved = await api(`/api/admin/workers/${state.workerId}/note`, {
+          method: "POST",
+          body: { note: form.note.value },
+        });
+        await loadProfile(state.workerId);
+        setStatus(`Saved the note for ${saved.name}.`);
         return;
       }
       if (form.id === "add-note" && state.workerId) {
@@ -3266,13 +3350,14 @@ function bind() {
       }
       if (form.id === "edit-worker-assignment" && state.workerId) {
         const data = formData(form);
+        const placeBody = {
+          companyId: data.companyId || "",
+          projectId: data.projectId || "",
+        };
+        if (canEditRates()) placeBody.hourlyRate = data.hourlyRate;
         await api(`/api/admin/employees/${state.workerId}/place`, {
           method: "POST",
-          body: {
-            companyId: data.companyId || "",
-            projectId: data.projectId || "",
-            hourlyRate: data.hourlyRate,
-          },
+          body: placeBody,
         });
         await loadProfile(state.workerId);
         setStatus(t("Saved assignment."));
@@ -3454,6 +3539,7 @@ function bind() {
     const tab = event.target.closest("[data-company-tab]");
     if (tab) {
       state.companyTab = tab.dataset.companyTab;
+      state.pendingCompanyDelete = null;
       if (state.companiesPayload && state.assignmentsPayload) {
         renderCompanies(state.companiesPayload, state.assignmentsPayload);
       } else {
@@ -3486,6 +3572,39 @@ function bind() {
         } finally {
           if (button.isConnected) button.disabled = false;
         }
+      });
+      return;
+    }
+    if (button.dataset.deleteCompany) {
+      state.pendingCompanyDelete = { id: button.dataset.deleteCompany, step: 1 };
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.cancelCompanyDelete) {
+      state.pendingCompanyDelete = null;
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.confirmCompanyDelete) {
+      state.pendingCompanyDelete = { id: button.dataset.confirmCompanyDelete, step: 2 };
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.permanentDeleteCompany) {
+      const id = button.dataset.permanentDeleteCompany;
+      const name = button.dataset.companyName;
+      guard(async () => {
+        await api(`/api/admin/companies/${id}/delete`, { method: "POST", body: { confirm: true } });
+        state.pendingCompanyDelete = null;
+        if (state.companyTab === id) state.companyTab = null;
+        await loadCompanies();
+        setStatus(t("Deleted {name}.", { name }));
       });
       return;
     }
@@ -4021,6 +4140,10 @@ async function downloadCsv() {
     throw error;
   }
   if (response.status === 403) {
+    const data = await response.json().catch(() => ({}));
+    if (data.error === "Super admin access required.") {
+      throw new Error(data.error);
+    }
     goCrew();
     const error = new Error(t("Not allowed."));
     error.redirect = true;
@@ -4046,6 +4169,7 @@ async function downloadCsv() {
 
 async function enterDashboard(me) {
   state.me = me;
+  applyRoleNav();
   who.textContent = me.name;
   if (navWho) navWho.textContent = me.name;
   const whoMobile = document.querySelector("#who-mobile");
@@ -4085,6 +4209,7 @@ async function enterDashboard(me) {
       }, REFRESH_MS);
     }
     if (fromHash) await openWorker(fromHash, "week");
+    else if (location.hash === "#invoice") await showTab("invoice");
     else await showTab(state.tab || "out");
   } catch (error) {
     if (!error?.redirect) {
@@ -4101,7 +4226,7 @@ async function enterDashboard(me) {
 }
 
 async function acceptAdminSession(data) {
-  if (!data?.token || data.employee?.role !== "admin") {
+  if (!data?.token || !isOfficeAdmin(data.employee?.role)) {
     if (data?.token) {
       state.token = data.token;
       sessionStorage.setItem(TOKEN_KEY, data.token);
@@ -4187,12 +4312,19 @@ async function boot() {
     if (!error?.redirect) showAdminLogin(error.message || "Login required.");
     return;
   }
-  if (!me || me.role !== "admin") {
+  if (!me || !isOfficeAdmin(me.role)) {
     goCrew();
     return;
   }
   await enterDashboard(me);
 }
+
+window.addEventListener("hashchange", () => {
+  if (!state.me || dash.hidden) return;
+  if (location.hash === "#invoice") {
+    guard(() => showTab("invoice"));
+  }
+});
 
 function workerFromHash() {
   const match = /^#worker=([^&]+)$/.exec(location.hash);

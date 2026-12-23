@@ -48,7 +48,7 @@ function fallbackAdmin(db) {
     const row = db
       .prepare(
         `SELECT display_name, username FROM employees
-         WHERE username = ? COLLATE NOCASE AND role = 'admin' AND active = 1`,
+         WHERE username = ? COLLATE NOCASE AND role IN ('admin', 'superadmin') AND active = 1`,
       )
       .get(username);
     if (row) return { name: row.display_name, username: row.username };
@@ -73,6 +73,7 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
       `SELECT p.id, p.employee_id, p.project_id, p.clock_in_at, p.clock_out_at, p.hours,
               p.in_status, p.in_reason, p.in_lat, p.in_lng, p.in_accuracy, p.in_captured_at,
               p.out_status, p.out_reason, p.out_lat, p.out_lng, p.out_accuracy, p.out_captured_at,
+              p.in_address,
               pr.name AS project_name,
               c.site_lat, c.site_lng, c.geofence_radius_ft
        FROM punches p
@@ -99,6 +100,7 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
         hours: row.hours,
         clockInLocation: mapped.clockInLocation,
         clockOutLocation: mapped.clockOutLocation,
+        clockInAddress: mapped.clockInAddress,
         clockInSite: siteCheck(mapped.clockInLocation, row),
         clockOutSite: siteCheck(mapped.clockOutLocation, row),
       };

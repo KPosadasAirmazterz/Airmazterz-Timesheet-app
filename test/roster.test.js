@@ -233,7 +233,7 @@ test("roster is the admin path for workers, profiles, job history, and append-on
       username: "fake.admin",
       name: "Fake Admin",
       pin: "correct-horse",
-      role: "admin",
+      role: "superadmin",
     });
     await createEmployee(db, { username: "crew.one", name: "Crew One", pin: "246810" });
     const company = createCompany(

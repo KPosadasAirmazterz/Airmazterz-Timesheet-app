@@ -3,6 +3,7 @@ import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18
 import { captureLocation, GPS_OPTIONS } from "./location.js";
 import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, showPasskeyLogin, signInWithPasskey } from "./passkey.js";
 import { snapToSunday, isValidISODate } from "./shared/dates.js";
+import { isOfficeAdmin } from "./shared/roles.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const PORTAL_TOKEN_KEY = "airmazterz.portal";
@@ -148,7 +149,7 @@ function showLogin(message) {
 
 function showApp() {
   loginView.hidden = true;
-  if (state.me.role === "admin") {
+  if (isOfficeAdmin(state.me.role)) {
     appView.hidden = true;
     adminView.hidden = false;
     adminSession.textContent = t("Signed in as {name}", { name: state.me.name });
@@ -282,7 +283,7 @@ function paintLocation() {
     setLocationText(described.text, described.kind);
     return;
   }
-  setLocationText(t("Location is captured on clock in and clock out. If GPS fails, the punch still saves."));
+  setLocationText(t("Clock in needs GPS. Clock out still saves if GPS fails."));
 }
 
 function mapLink(latitude, longitude) {
@@ -330,6 +331,12 @@ function renderPunches(punches) {
     hours.className = "punch-hours";
     hours.textContent = `${t("{hours} h", { hours: formatHours(punch.hours) })} · ${punch.projectName}`;
     item.append(when, hours, locationLine("In", punch.clockInLocation));
+    if (punch.clockInAddress) {
+      const site = document.createElement("p");
+      site.className = "loc-line";
+      site.textContent = t("Work site: {address}", { address: punch.clockInAddress });
+      item.append(site);
+    }
     if (punch.clockOutAt) item.append(locationLine("Out", punch.clockOutLocation));
     punchLog.append(item);
   }
@@ -413,9 +420,12 @@ function applyWeek(week) {
       project: week.openPunch.projectName,
     });
     openNote.hidden = false;
-    openNote.textContent = week.openPunch.inThisWeek
+    const hoursNote = week.openPunch.inThisWeek
       ? t("These hours are added to the week when you clock out.")
       : t("This open punch started before this week. Clock out still saves it.");
+    openNote.textContent = week.openPunch.clockInAddress
+      ? `${hoursNote} ${t("Work site: {address}", { address: week.openPunch.clockInAddress })}`
+      : hoursNote;
   }
   updateButtons();
   if (state.holdBanner) return;
@@ -586,7 +596,7 @@ async function loadWorkspace() {
   state.me = me;
   showApp();
   await refreshPasskeyCards();
-  if (me.role === "admin") {
+  if (isOfficeAdmin(me.role)) {
     const requested = new URLSearchParams(location.search).get("weekEnding");
     if (requested && isValidISODate(requested)) {
       const snapped = snapToSunday(requested);
@@ -719,6 +729,10 @@ async function onClock(action) {
     const location = await readLocation();
     locationState = { kind: "described", location };
     paintLocation();
+    if (action === "in" && location.status !== "captured") {
+      setBanner("failure", t("Clock in failed"), t("Clock in needs a GPS location."));
+      return;
+    }
     const described = describeLocation(location);
     const result = await api("/api/clock", {
       method: "POST",
@@ -1028,7 +1042,7 @@ async function onCompanyLogin(event) {
 }
 
 async function acceptAdminEntry(data) {
-  if (!data?.token || data.employee?.role !== "admin") {
+  if (!data?.token || !isOfficeAdmin(data.employee?.role)) {
     adminEntryError.hidden = false;
     adminEntryError.textContent = t("This login is for administrators.");
     adminEntrySubmit.disabled = false;
@@ -1189,7 +1203,7 @@ onLanguageChange(() => {
     });
   }
   paintLocation();
-  if (state.me?.role === "admin" && !adminView.hidden) {
+  if (isOfficeAdmin(state.me?.role) && !adminView.hidden) {
     adminSession.textContent = t("Signed in as {name}", { name: state.me.name });
     loadAdminWeek().catch((error) => {
       if (error.status === 401) return;

@@ -149,6 +149,12 @@ function punchItem(punch, actions) {
     locationLine("In", punch.clockInLocation, punch.clockInSite),
     locationLine("Out", punch.clockOutLocation, punch.clockOutSite),
   );
+  if (punch.clockInAddress) {
+    const site = document.createElement("p");
+    site.className = "loc-line";
+    site.textContent = t("Work site: {address}", { address: punch.clockInAddress });
+    item.append(site);
+  }
   if (actions?.edit) {
     item.append(punchEditForm(punch, { openOut: !punch.clockOutAt }));
     return item;

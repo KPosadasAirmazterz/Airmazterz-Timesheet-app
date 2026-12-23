@@ -184,10 +184,33 @@ function siteAddress(row) {
     .join(", ");
 }
 
-function effectiveBillRate(row) {
+function tradeBillRate(rates, trade) {
+  if (!rates?.length) return null;
+  const wanted = String(trade || "").trim().toLowerCase();
+  if (wanted) {
+    const match = rates.find((row) => String(row.trade || "").trim().toLowerCase() === wanted);
+    if (match) return match.rate;
+  }
+  if (rates.length === 1) return rates[0].rate;
+  return null;
+}
+
+function effectiveBillRate(row, tradeRates) {
   if (row.project_bill_rate != null) return row.project_bill_rate;
   if (row.company_bill_rate != null) return row.company_bill_rate;
-  return null;
+  return tradeBillRate(tradeRates.get(row.company_id), row.employee_trade);
+}
+
+function companyTradeRates(db) {
+  const rows = db
+    .prepare("SELECT company_id, trade, hourly_rate AS rate FROM company_bill_rates ORDER BY company_id, position")
+    .all();
+  const byCompany = new Map();
+  for (const row of rows) {
+    if (!byCompany.has(row.company_id)) byCompany.set(row.company_id, []);
+    byCompany.get(row.company_id).push(row);
+  }
+  return byCompany;
 }
 
 function readSelection(query, now) {
@@ -211,7 +234,7 @@ function punchesInWeek(db, weekEnding) {
   return db
     .prepare(
       `SELECT p.id, p.employee_id, p.project_id, p.clock_in_at, p.clock_out_at, p.hours,
-              e.display_name AS employee_name,
+              e.display_name AS employee_name, e.trade AS employee_trade,
               pr.name AS project_name, pr.bill_rate AS project_bill_rate, pr.company_id,
               c.name AS company_name, c.address AS company_address, c.city AS company_city,
               c.bill_rate AS company_bill_rate
@@ -245,7 +268,7 @@ function compareText(left, right) {
   return String(left || "").localeCompare(String(right || ""), "en", { sensitivity: "base" });
 }
 
-function workerLines(punches, weekEnding, companyId, payRates) {
+function workerLines(punches, weekEnding, companyId, payRates, tradeRates) {
   const byEmployee = new Map();
   for (const punch of punches) {
     if (!byEmployee.has(punch.employee_id)) byEmployee.set(punch.employee_id, []);
@@ -265,7 +288,7 @@ function workerLines(punches, weekEnding, companyId, payRates) {
       if (summary.total <= 0) continue;
       const payRate = payRates.has(employeeId) ? payRates.get(employeeId) : null;
       const paid = payRate == null ? null : payLine(summary.regular, summary.overtime, payRate);
-      const billRate = effectiveBillRate(project);
+      const billRate = effectiveBillRate(project, tradeRates);
       const priced = billRate == null ? null : priceLine(summary.regular, summary.overtime, billRate);
       const margin = grossMargin(priced ? priced.lineTotal : null, paid ? paid.pay : null);
       const address = siteAddress(project);
@@ -379,7 +402,7 @@ export function invoiceWeek(db, query = {}, now = new Date()) {
   const weekStart = weekStartMonday(weekEnding);
   // Rate in effect on the week-ending Sunday, so a mid-week raise applies to that week.
   const payRates = currentPayRates(db, weekEnding);
-  const lines = workerLines(punchesInWeek(db, weekEnding), weekEnding, companyId, payRates);
+  const lines = workerLines(punchesInWeek(db, weekEnding), weekEnding, companyId, payRates, companyTradeRates(db));
   const { companies, grand } = rollUp(lines, weekStart, companyId, db);
   const companyChoices = db
     .prepare("SELECT id, name FROM companies ORDER BY name COLLATE NOCASE")

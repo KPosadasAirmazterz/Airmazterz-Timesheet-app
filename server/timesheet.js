@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
-import { projectLabel } from "./labels.js";
+import { resolveWorkSiteAddress } from "./geocode.js";
 import { normalizeLocation } from "./location.js";
 import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
 
@@ -39,6 +39,7 @@ export function mapPunch(row) {
       row.in_accuracy,
       row.in_captured_at,
     ),
+    clockInAddress: row.in_address || "",
     clockOutLocation: row.clock_out_at
       ? mapLocation(row.out_status, row.out_reason, row.out_lat, row.out_lng, row.out_accuracy, row.out_captured_at)
       : null,
@@ -85,11 +86,9 @@ export function workerAssignment(db, employeeId) {
       `SELECT e.assigned_project_id AS project_id,
               e.assigned_foreman AS foreman,
               p.name AS project_name,
-              p.active AS project_active,
-              c.name AS company_name, c.address AS company_address, c.city AS company_city
+              p.active AS project_active
        FROM employees e
        LEFT JOIN projects p ON p.id = e.assigned_project_id
-       LEFT JOIN companies c ON c.id = p.company_id
        WHERE e.id = ?`,
     )
     .get(employeeId);
@@ -97,12 +96,7 @@ export function workerAssignment(db, employeeId) {
     row?.project_id && row.project_name && row.project_active === 1
       ? {
           id: row.project_id,
-          name: projectLabel({
-            name: row.project_name,
-            companyName: row.company_name,
-            companyAddress: row.company_address,
-            companyCity: row.company_city,
-          }),
+          name: row.project_name,
         }
       : null;
   return { project, foreman: cleanForeman(row?.foreman) };
@@ -209,27 +203,30 @@ export function weekPayload(db, employeeId) {
   };
 }
 
-export function clock(db, employee, body) {
+export async function clock(db, employee, body, reverseGeocode) {
   const action = body?.action;
   if (action !== "in" && action !== "out") throw httpError(400, "Action must be in or out.");
   const location = normalizeLocation(body?.location);
 
-  const punchId = db.transaction(() => {
+  if (action === "in") {
     const open = db
-      .prepare("SELECT id, clock_in_at FROM punches WHERE employee_id = ? AND clock_out_at IS NULL LIMIT 1")
+      .prepare("SELECT id FROM punches WHERE employee_id = ? AND clock_out_at IS NULL LIMIT 1")
       .get(employee.id);
-
-    if (action === "in") {
-      if (open) throw httpError(400, "You are already clocked in.");
-      const project = workerAssignment(db, employee.id).project;
-      if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
-      const id = crypto.randomUUID();
-      const now = new Date().toISOString();
+    if (open) throw httpError(400, "You are already clocked in.");
+    const project = workerAssignment(db, employee.id).project;
+    if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
+    if (location.status !== "captured" || location.latitude == null || location.longitude == null) {
+      throw httpError(400, "Clock in needs a GPS location.");
+    }
+    const address = await resolveWorkSiteAddress(db, location.latitude, location.longitude, reverseGeocode);
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    db.transaction(() => {
       db.prepare(
         `INSERT INTO punches (
            id, employee_id, project_id, clock_in_at, clock_out_at, hours,
-           in_status, in_reason, in_lat, in_lng, in_accuracy, in_captured_at
-         ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`,
+           in_status, in_reason, in_lat, in_lng, in_accuracy, in_captured_at, in_address
+         ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         employee.id,
@@ -241,9 +238,19 @@ export function clock(db, employee, body) {
         location.longitude,
         location.accuracy,
         location.capturedAt,
+        address,
       );
-      return id;
-    }
+      db.prepare("UPDATE projects SET site_address = ? WHERE id = ?").run(address, project.id);
+    })();
+    const punch = mapPunch(punchById(db, id));
+    if (punch.projectId === project.id) punch.projectName = project.name;
+    return punch;
+  }
+
+  const punchId = db.transaction(() => {
+    const open = db
+      .prepare("SELECT id, clock_in_at FROM punches WHERE employee_id = ? AND clock_out_at IS NULL LIMIT 1")
+      .get(employee.id);
 
     if (!open) throw httpError(400, "You are not clocked in.");
     const now = new Date().toISOString();

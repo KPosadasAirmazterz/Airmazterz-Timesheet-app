@@ -84,7 +84,7 @@ test("a new worker PIN is encrypted, admins can reveal it, and others cannot", a
       username: "office.admin",
       name: "ZZ Office",
       pin: "correct-horse",
-      role: "admin",
+      role: "superadmin",
     });
     const other = await createEmployee(db, {
       username: "other.admin",

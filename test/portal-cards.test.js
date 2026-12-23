@@ -69,6 +69,23 @@ async function office(base, db) {
   return login.data.token;
 }
 
+test("the portal keeps Change PIN behind the header and returns to the queue after a save", () => {
+  const portalPage = fs.readFileSync(new URL("../public/portal.html", import.meta.url), "utf8");
+  const portalScript = fs.readFileSync(new URL("../public/portal.js", import.meta.url), "utf8");
+  assert.match(portalPage, /id="change-pin"/);
+  assert.match(portalPage, /id="change-pin-card"[^>]*hidden/);
+  assert.match(portalPage, /id="change-pin-cancel"/);
+  assert.match(portalPage, /id="pin-changed-banner"/);
+  assert.match(portalPage, /id="queue"/);
+  assert.match(portalPage, /id="queue-empty"/);
+  assert.doesNotMatch(portalPage, /id="show-change-pin"/);
+  assert.match(portalScript, /function openChangePin\(/);
+  assert.match(portalScript, /function closeChangePin\(/);
+  assert.match(portalScript, /state\.pinChanged = true/);
+  assert.match(portalScript, /PIN changed\./);
+  assert.match(portalScript, /event\.key !== "Escape"/);
+});
+
 test("portal cards render the server weekly split and the prior-flag sentence", () => {
   const portalScript = fs.readFileSync(new URL("../public/portal.js", import.meta.url), "utf8");
   assert.match(portalScript, /Enter the company PIN/);

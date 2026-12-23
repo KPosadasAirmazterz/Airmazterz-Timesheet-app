@@ -792,6 +792,34 @@ button.full {
     grid-template-columns: 1fr 1fr;
     gap: 8px 16px;
   }
+
+  .app-shell .topbar {
+    align-items: center;
+  }
+
+  .app-shell .top-actions {
+    flex-direction: row;
+    justify-content: flex-end;
+    max-width: 28rem;
+  }
+
+  .worker-status {
+    max-width: none;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 799px) {
+  .on-site-list li:not(.worker-row),
+  .trade-workers li:not(.worker-row) {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .worker-status {
+    text-align: left;
+    max-width: none;
+  }
 }
 
 .apply-tabs {
@@ -1098,4 +1126,186 @@ a.ghost.packet-link {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.top-actions #change-pin,
+.top-actions #logout {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+#pin-changed-banner,
+#change-pin-card {
+  margin: 0 0 14px;
+}
+
+#queue-empty {
+  margin: 0;
+}
+
+#queue-empty p {
+  margin: 0;
+}
+
+.section-heading {
+  margin: 8px 0 0;
+  font-size: 1.05rem;
+}
+
+#partner-dashboard {
+  margin: 0 0 18px;
+}
+
+.on-site-list,
+.trade-workers {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.on-site-list > li,
+.trade-workers > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.worker-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.worker-copy .hint,
+.worker-copy .worker-status {
+  margin: 0;
+}
+
+.on-site-list > li:first-child,
+.trade-workers > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.worker-status {
+  color: var(--muted);
+  text-align: right;
+}
+
+.worker-status.on-site {
+  color: var(--good-ink);
+  font-weight: 700;
+}
+
+.site-meta {
+  margin: 6px 0 0;
+}
+
+.trade-group {
+  margin-top: 12px;
+}
+
+.trade-group h3 {
+  margin: 0;
+}
+
+.worker-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.worker-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+
+.worker-row .worker-copy {
+  flex: 1 1 auto;
+}
+
+.worker-row .worker-status {
+  text-align: left;
+}
+
+.name-link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 750;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.row-toggle {
+  flex: 0 0 auto;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+}
+
+.row-toggle svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 0 auto;
+}
+
+.worker-drop {
+  width: 100%;
+  padding: 4px 0 8px;
+}
+
+.worker-drop h3 {
+  margin: 14px 0 6px;
+}
+
+.quick-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+}
+
+.quick-line .hint {
+  margin: 0;
+}
+
+.quick-sheets {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.quick-sheets li {
+  display: block;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.quick-sheets li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.quick-sheets p {
+  margin: 4px 0 0;
 }

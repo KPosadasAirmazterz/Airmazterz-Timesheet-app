@@ -116,7 +116,7 @@ async function request(base, urlPath, { method = "GET", token, body, ip } = {}) 
 }
 
 async function adminLogin(harness, username = "flow.admin") {
-  await createEmployee(harness.db, { username, name: "Flow Admin", pin: "correct-horse", role: "admin" });
+  await createEmployee(harness.db, { username, name: "Flow Admin", pin: "correct-horse", role: "superadmin" });
   const login = await request(harness.base, "/api/login", {
     method: "POST",
     body: { username, pin: "correct-horse" },

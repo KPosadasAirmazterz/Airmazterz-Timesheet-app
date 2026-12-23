@@ -3,6 +3,7 @@ import { cleanName, createEmployee, issueWorkerPin, normalizeUsername } from "./
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { bearerToken, clientKeyFromRequest, hashToken } from "./auth.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
+import { denyUnlessSuperAdmin, isOfficeAdmin } from "./roles.js";
 import { chicagoDate, isValidISODate, snapToSunday } from "./time.js";
 
 export const AGENT_LIMIT = 60;
@@ -242,7 +243,8 @@ export async function handleAgentCommand(db, req) {
   const command = body && typeof body.command === "string" ? body.command : null;
   const args = body && body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args : null;
   const tokenRow = findAgentToken(db, bearerToken(req));
-  const accepted = acceptAgentToken(db, tokenRow)?.row || null;
+  const acceptedAuth = acceptAgentToken(db, tokenRow);
+  const accepted = acceptedAuth?.row || null;
   const rateKey = accepted ? `token:${accepted.id}` : `ip:${clientKeyFromRequest(req)}`;
 
   const finish = (status, message, payload) => {
@@ -272,6 +274,10 @@ export async function handleAgentCommand(db, req) {
   if (!args) return finish(400, "args must be an object.");
 
   try {
+    if (command === "employee.set_pay_rate") {
+      const creator = acceptedAuth?.creator;
+      if (creator) denyUnlessSuperAdmin(creator);
+    }
     const payload = await runCommand(db, command, args);
     return finish(200, null, payload);
   } catch (error) {
@@ -381,7 +387,7 @@ function acceptAgentToken(db, row) {
   const creator = db
     .prepare("SELECT id, username, display_name, role, active FROM employees WHERE id = ?")
     .get(row.created_by);
-  if (!creator || creator.role !== "admin" || creator.active !== 1) return null;
+  if (!creator || !isOfficeAdmin(creator.role) || creator.active !== 1) return null;
   return { row, creator };
 }
 
@@ -402,7 +408,7 @@ export function adminFromAgentToken(db, raw) {
       id: creator ? creator.id : null,
       username: creator ? creator.username : "",
       name: creator ? creator.display_name : `API key: ${row.label}`,
-      role: "admin",
+      role: creator ? creator.role : "superadmin",
       apiKeyLabel: row.label,
     },
   };

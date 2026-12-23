@@ -6,6 +6,7 @@ const ACTION_LABELS = {
   "proposal.remove": "Removed proposal",
   "company.create": "Created company",
   "company.update": "Edited company",
+  "company.delete": "Deleted company",
   "company.attachment": "Uploaded file",
   "company.set_owner": "Changed owner",
   "company.portal": "Updated company login",
@@ -180,7 +181,7 @@ export function isSecretValue(value) {
 export function actionLabel(action, entry) {
   if (action === "employee.deactivate" || action === "employee.delete") {
     const role = entry?.before?.role || entry?.after?.role;
-    if (role === "admin") return t(action === "employee.delete" ? "Deleted admin" : "Deactivated admin");
+    if (role === "admin" || role === "superadmin") return t(action === "employee.delete" ? "Deleted admin" : "Deactivated admin");
   }
   if (ACTION_LABELS[action]) return t(ACTION_LABELS[action]);
   if (typeof action !== "string" || !action.trim()) return t("Updated record");

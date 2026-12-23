@@ -60,7 +60,7 @@ test("an admin saves an hourly rate from the dashboard and a worker never sees i
       username: "zz.office",
       name: "ZZ Office",
       pin: "correct-horse",
-      role: "admin",
+      role: "superadmin",
     });
     const worker = await createEmployee(harness.db, { username: "zzdemo", name: "zzdemo", pin: "246810" });
     const project = createProject(harness.db, { name: "ZZ Demo Yard", ownerId: admin.id });
@@ -146,7 +146,7 @@ test("an admin saves an hourly rate from the dashboard and a worker never sees i
     const clockIn = await request(harness.base, "/api/clock", {
       method: "POST",
       token,
-      body: { action: "in", projectId: "other", location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", projectId: "other", location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(clockIn.response.status, 200);
     assertNoRate(clockIn.text);
