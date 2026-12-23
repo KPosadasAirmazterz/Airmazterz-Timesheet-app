@@ -60,7 +60,7 @@ test("an admin saves an hourly rate from the dashboard and a worker never sees i
       username: "zz.office",
       name: "ZZ Office",
       pin: "correct-horse",
-      role: "admin",
+      role: "superadmin",
     });
     const worker = await createEmployee(harness.db, { username: "zzdemo", name: "zzdemo", pin: "246810" });
     const project = createProject(harness.db, { name: "ZZ Demo Yard", ownerId: admin.id });

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { recordAdminAudit } from "./audit.js";
 import { randomPin, sealPin } from "./pin-store.js";
+import { isOfficeAdmin, SUPER_ADMIN_USERNAME } from "./roles.js";
 import { isValidISODate } from "./time.js";
 
 export const BCRYPT_COST = 12;
@@ -22,7 +23,7 @@ export function assertUsername(username) {
 }
 
 export function assertCredential(role, secret) {
-  if (role === "admin") {
+  if (isOfficeAdmin(role)) {
     if (typeof secret !== "string" || secret.length < 10 || !/[A-Za-z]/.test(secret)) {
       throw new Error("Admin passwords must be at least 10 characters and include a letter.");
     }
@@ -65,7 +66,7 @@ function projectSnapshot(row) {
 function assertAdminId(db, ownerId) {
   if (!ownerId) return null;
   const row = db.prepare("SELECT id, role, active FROM employees WHERE id = ?").get(ownerId);
-  if (!row || row.role !== "admin" || row.active !== 1) {
+  if (!row || !isOfficeAdmin(row.role) || row.active !== 1) {
     throw new Error("Owner must be an active admin.");
   }
   return row.id;
@@ -113,11 +114,15 @@ export function nextEmployeeUsername(db, name) {
 }
 
 export async function prepareNewEmployee(db, options = {}) {
-  const { username, name, pin, role = "employee", actor } = options;
+  const { username, name, pin, actor } = options;
   const active = options.active !== false;
   const normalized = normalizeUsername(username);
   assertUsername(normalized);
-  if (role !== "employee" && role !== "admin") throw new Error("Role must be employee or admin.");
+  let role = options.role || "employee";
+  if (normalized === SUPER_ADMIN_USERNAME && role === "admin") role = "superadmin";
+  if (role !== "employee" && role !== "admin" && role !== "superadmin") {
+    throw new Error("Role must be employee or admin.");
+  }
   assertCredential(role, pin);
   const displayName = cleanName(name, "Name");
   const existing = db.prepare("SELECT id FROM employees WHERE username = ?").get(normalized);
@@ -188,7 +193,7 @@ export function commitNewEmployee(db, prepared) {
     if (prepared.actor) {
       recordAdminAudit(db, {
         actor: prepared.actor,
-        action: prepared.role === "admin" ? "admin.create" : "employee.create",
+        action: isOfficeAdmin(prepared.role) ? "admin.create" : "employee.create",
         targetType: "employee",
         targetId: prepared.id,
         before: null,

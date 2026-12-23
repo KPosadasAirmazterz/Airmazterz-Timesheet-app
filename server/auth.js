@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { assertCredential, BCRYPT_COST, normalizeUsername } from "./accounts.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
+import { isOfficeAdmin } from "./roles.js";
 
 export const SESSION_HOURS = 16;
 export const LOCKOUT_MS = 15 * 60 * 1000;
@@ -325,7 +326,7 @@ export async function changeAdminPassword(db, req, body, now = new Date()) {
   const row = db
     .prepare("SELECT id, username, display_name, password_hash, role, active FROM employees WHERE id = ?")
     .get(sessionEmployee?.id);
-  if (!row || row.role !== "admin" || row.active !== 1) {
+  if (!row || !isOfficeAdmin(row.role) || row.active !== 1) {
     return { status: 403, body: { error: "Administrator login required." } };
   }
 
@@ -376,7 +377,7 @@ export async function changeAdminPassword(db, req, body, now = new Date()) {
   const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
   db.transaction(() => {
     const changed = db
-      .prepare("UPDATE employees SET password_hash = ? WHERE id = ? AND role = 'admin' AND active = 1")
+      .prepare("UPDATE employees SET password_hash = ? WHERE id = ? AND role IN ('admin', 'superadmin') AND active = 1")
       .run(passwordHash, row.id);
     if (changed.changes !== 1) throw new Error("Could not change the password.");
     db.prepare(

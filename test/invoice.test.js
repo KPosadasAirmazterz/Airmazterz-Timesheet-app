@@ -181,7 +181,7 @@ test("invoice roll-ups, day totals, CSV, and admin-only access", async () => {
       username: "office.admin",
       name: "ZZ Office",
       pin: "correct-horse",
-      role: "admin",
+      role: "superadmin",
     });
     const ana = await createEmployee(db, {
       username: "ana.ace",
@@ -548,7 +548,7 @@ test("week-ending pay rate, missing rates, below-target totals, and portal paylo
       username: "office.admin",
       name: "ZZ Office",
       pin: "correct-horse",
-      role: "admin",
+      role: "superadmin",
     });
     const sam = await createEmployee(db, { username: "sam.rios", name: "Sam Rios", pin: "246810" });
     const pat = await createEmployee(db, { username: "pat.vega", name: "Pat Vega", pin: "135790" });

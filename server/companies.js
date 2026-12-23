@@ -4,6 +4,7 @@ import path from "node:path";
 import { cleanName, normalizeUsername } from "./accounts.js";
 import { centralStamp, recordAdminAudit } from "./audit.js";
 import { billRatesText, inspectProposal, safeFilename } from "./proposal.js";
+import { isOfficeAdmin } from "./roles.js";
 
 const STORED_ATTACHMENT =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(docx|xlsx|pdf|jpg|png|gif|webp|doc|xls)$/;
@@ -49,7 +50,7 @@ export function requireActiveAdmin(db, ownerId) {
   const row = db
     .prepare("SELECT id, username, display_name AS name, role, active FROM employees WHERE id = ?")
     .get(ownerId.trim());
-  if (!row || row.role !== "admin" || row.active !== 1) fail(400, "Owner must be an active admin.");
+  if (!row || !isOfficeAdmin(row.role) || row.active !== 1) fail(400, "Owner must be an active admin.");
   return row;
 }
 
@@ -59,7 +60,7 @@ export function adminIdByUsername(db, username) {
   const row = db
     .prepare("SELECT id, role, active FROM employees WHERE username = ?")
     .get(normalized);
-  if (!row || row.role !== "admin" || row.active !== 1) {
+  if (!row || !isOfficeAdmin(row.role) || row.active !== 1) {
     fail(400, `No active admin with username ${normalized}.`);
   }
   return row.id;
@@ -74,6 +75,17 @@ function loadBillRates(db, companyId) {
        ORDER BY position`,
     )
     .all(companyId);
+}
+
+export function currentBillRates(db, companyId) {
+  return loadBillRates(db, companyId);
+}
+
+export function billRatesChanged(current, next) {
+  if (current.length !== next.length) return true;
+  return current.some(
+    (rate, index) => rate.trade !== next[index].trade || Number(rate.rate) !== Number(next[index].rate),
+  );
 }
 
 function proposalFilename(db, companyId) {

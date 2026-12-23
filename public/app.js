@@ -3,6 +3,7 @@ import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18
 import { captureLocation, GPS_OPTIONS } from "./location.js";
 import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, showPasskeyLogin, signInWithPasskey } from "./passkey.js";
 import { snapToSunday, isValidISODate } from "./shared/dates.js";
+import { isOfficeAdmin } from "./shared/roles.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const PORTAL_TOKEN_KEY = "airmazterz.portal";
@@ -148,7 +149,7 @@ function showLogin(message) {
 
 function showApp() {
   loginView.hidden = true;
-  if (state.me.role === "admin") {
+  if (isOfficeAdmin(state.me.role)) {
     appView.hidden = true;
     adminView.hidden = false;
     adminSession.textContent = t("Signed in as {name}", { name: state.me.name });
@@ -595,7 +596,7 @@ async function loadWorkspace() {
   state.me = me;
   showApp();
   await refreshPasskeyCards();
-  if (me.role === "admin") {
+  if (isOfficeAdmin(me.role)) {
     const requested = new URLSearchParams(location.search).get("weekEnding");
     if (requested && isValidISODate(requested)) {
       const snapped = snapToSunday(requested);
@@ -1041,7 +1042,7 @@ async function onCompanyLogin(event) {
 }
 
 async function acceptAdminEntry(data) {
-  if (!data?.token || data.employee?.role !== "admin") {
+  if (!data?.token || !isOfficeAdmin(data.employee?.role)) {
     adminEntryError.hidden = false;
     adminEntryError.textContent = t("This login is for administrators.");
     adminEntrySubmit.disabled = false;
@@ -1202,7 +1203,7 @@ onLanguageChange(() => {
     });
   }
   paintLocation();
-  if (state.me?.role === "admin" && !adminView.hidden) {
+  if (isOfficeAdmin(state.me?.role) && !adminView.hidden) {
     adminSession.textContent = t("Signed in as {name}", { name: state.me.name });
     loadAdminWeek().catch((error) => {
       if (error.status === 401) return;

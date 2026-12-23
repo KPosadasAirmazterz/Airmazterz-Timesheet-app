@@ -654,7 +654,7 @@ async function login(base, db) {
     username: "test.admin",
     name: "Test Admin",
     pin: "correct-horse",
-    role: "admin",
+    role: "superadmin",
   });
   await createEmployee(db, { username: "test.worker", name: "Test Worker", pin: "246810" });
   const admin = await fetch(`${base}/api/login`, {

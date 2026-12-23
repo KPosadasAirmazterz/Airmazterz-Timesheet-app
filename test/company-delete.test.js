@@ -296,13 +296,25 @@ test("company hard-delete requires an admin, confirmation, and cleans linked rec
     for (const urlPath of [
       "/api/admin/out?scope=all",
       "/api/admin/roster",
-      "/api/admin/invoice?weekEnding=2026-12-13",
       "/api/admin/assignments",
       "/api/admin/activity",
     ]) {
       const page = await request(harness.base, urlPath, { token: adminToken });
       assert.equal(page.response.status, 200, urlPath);
     }
+    const invoiceDenied = await request(harness.base, "/api/admin/invoice?weekEnding=2026-12-13", { token: adminToken });
+    assert.equal(invoiceDenied.response.status, 403);
+    assert.equal(invoiceDenied.data.error, "Super admin access required.");
+
+    await createEmployee(harness.db, {
+      username: "p.mireles",
+      name: "Patrick Mireles",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const superToken = await login(harness.base, "p.mireles", "correct-horse");
+    const invoice = await request(harness.base, "/api/admin/invoice?weekEnding=2026-12-13", { token: superToken });
+    assert.equal(invoice.response.status, 200);
 
     const audit = harness.db
       .prepare("SELECT action, target_id, before_json, after_json FROM admin_audit WHERE action = 'company.delete' ORDER BY id")

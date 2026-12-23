@@ -543,6 +543,7 @@ const spanish = {
   "Origin not allowed.": "Origen no permitido.",
   "Company login required.": "Hay que entrar con la cuenta de la compañía.",
   "Administrator login required.": "Hay que entrar como administrador.",
+  "Super admin access required.": "Hace falta acceso de superadministrador.",
   "Not found.": "No se encontró.",
   "Invalid request.": "Solicitud no válida.",
   "Request is too large.": "La solicitud es demasiado grande.",

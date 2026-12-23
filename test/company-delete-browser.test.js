@@ -94,8 +94,7 @@ test("company delete asks twice and cancel leaves the company in place", { timeo
     await page.locator("#panel-out").waitFor();
     await openAdminTab(page, "#tab-roster");
     await page.locator("#panel-roster").waitFor();
-    await openAdminTab(page, "#tab-invoice");
-    await page.locator("#panel-invoice").waitFor();
+    assert.equal(await page.locator("#tab-invoice").isHidden(), true);
     await openAdminTab(page, "#tab-companies");
     await page.locator("#panel-companies").waitFor();
   } finally {

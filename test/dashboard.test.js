@@ -558,7 +558,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.match(script.text, /tab === "invoice"/);
     assert.match(script.text, /60_000/);
     assert.match(script.text, /Refreshes every 60 seconds/);
-    assert.match(script.text, /role !== "admin"/);
+    assert.match(script.text, /isOfficeAdmin/);
     assert.match(script.text, /location\.replace\("\/"\)/);
     const crewPage = await request(base, "/");
     assert.match(crewPage.text, /Clock in/);

@@ -1,5 +1,6 @@
 import { onLanguageChange, t, translateError } from "./packet-i18n.js";
 import { renderPacket } from "./packet-view.js";
+import { isOfficeAdmin } from "./shared/roles.js";
 
 const TOKEN_KEY = "airmazterz.session";
 
@@ -536,7 +537,7 @@ async function boot() {
     if (!error?.redirect) leave();
     return;
   }
-  if (!me || me.role !== "admin") {
+  if (!me || !isOfficeAdmin(me.role)) {
     leave();
     return;
   }

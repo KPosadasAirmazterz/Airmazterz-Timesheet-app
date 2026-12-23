@@ -71,7 +71,7 @@ async function fillHirePacket(page, { existing = false } = {}) {
 test("admin and onboarding flows work on desktop and a phone", { timeout: 180_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-admin-flows-"));
   const db = openDatabase(path.join(dir, "app.sqlite"));
-  await createEmployee(db, { username: "flow.admin", name: "Flow Admin", pin: "correct-horse", role: "admin" });
+  await createEmployee(db, { username: "flow.admin", name: "Flow Admin", pin: "correct-horse", role: "superadmin" });
   const app = createApp(db, { trustProxy: true });
   const server = await new Promise((resolve) => {
     const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
