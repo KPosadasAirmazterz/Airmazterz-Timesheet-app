@@ -116,7 +116,7 @@ test("in-house approval, hour correction, and re-sign stay off the company porta
     const adminToken = adminLogin.data.token;
     const crewLogin = await request(base, "/api/login", { method: "POST", body: { username: "crew.one", pin: "246810" } });
     const week = await request(base, "/api/week", { token: crewLogin.data.token });
-    assert.equal(week.data.projectName, "ZZ Demo Co, 100 Fake St, Dallas — ZZ Demo Yard");
+    assert.equal(week.data.projectName, "ZZ Demo Yard");
 
     await request(base, `/api/admin/companies/${company.id}/portal`, {
       method: "POST",
@@ -143,7 +143,7 @@ test("in-house approval, hour correction, and re-sign stay off the company porta
     const queue = await request(base, "/api/portal/timesheets", { token: portalLogin.data.token });
     assert.equal(queue.data.timesheets.length, 1);
     assert.equal(queue.data.timesheets[0].workerName, "Crew One");
-    assert.equal(queue.data.timesheets[0].projectName, "ZZ Demo Co, 100 Fake St, Dallas — ZZ Demo Yard");
+    assert.equal(queue.data.timesheets[0].projectName, "ZZ Demo Co — ZZ Demo Yard");
     assert.equal(JSON.stringify(queue.data).includes("House Foreman"), false);
     const portalApprove = await request(base, `/api/portal/timesheets/${houseSheet.data.id}/approve`, {
       method: "POST",

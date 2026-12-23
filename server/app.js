@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { fillHirePage } from "../public/hire-content.js";
+import { defaultReverseGeocode } from "./geocode.js";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
 import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
@@ -42,6 +43,7 @@ import {
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
   deactivateJobSite,
+  deleteCompanyFromBody,
   workerNotes,
 } from "./dashboard.js";
 import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
@@ -57,8 +59,10 @@ import {
 import {
   approveTimesheet,
   flagTimesheet,
+  portalDashboard,
   portalLogin,
   portalQueue,
+  portalWorkerQuickView,
   readCompanySession,
   revokeCompanySession,
 } from "./portal.js";
@@ -146,6 +150,7 @@ export function createApp(db, options = {}) {
   const uploadDir = options.uploadDir;
   const maxUploadBytes = uploadByteLimit(options.maxUploadBytes);
   const webauthn = options.webauthn || {};
+  const reverseGeocode = options.reverseGeocode || defaultReverseGeocode();
 
   app.use(securityHeaders);
   app.use((req, res, next) => {
@@ -368,20 +373,16 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/clock", requireSession, (req, res, next) => {
+  app.post("/api/clock", requireSession, asyncRoute(async (req, res) => {
+    const punch = await clock(db, req.employee, req.body, reverseGeocode);
+    let week = null;
     try {
-      const punch = clock(db, req.employee, req.body);
-      let week = null;
-      try {
-        week = weekPayload(db, req.employee.id);
-      } catch {
-        week = null;
-      }
-      res.json({ punch, week });
-    } catch (error) {
-      next(error);
+      week = weekPayload(db, req.employee.id);
+    } catch {
+      week = null;
     }
-  });
+    res.json({ punch, week });
+  }));
 
   app.post("/api/timesheets", requireSession, (req, res, next) => {
     try {
@@ -616,6 +617,14 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setCompanyOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/delete", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(deleteCompanyFromBody(db, req.employee, req.params.id, req.body, uploadDir));
     } catch (error) {
       next(error);
     }
@@ -975,6 +984,22 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.get("/api/portal/dashboard", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalDashboard(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/portal/workers/:id", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalWorkerQuickView(db, req.company, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
     try {

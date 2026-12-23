@@ -35,14 +35,13 @@ const panels = {
   companies: document.querySelector("#panel-companies"),
   roster: document.querySelector("#panel-roster"),
   activity: document.querySelector("#panel-activity"),
-  notes: document.querySelector("#panel-notes"),
   password: document.querySelector("#panel-password"),
   phones: document.querySelector("#panel-phones"),
   keys: document.querySelector("#panel-keys"),
   records: document.querySelector("#panel-records"),
 };
 
-const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "notes", "password", "phones", "keys", "records"];
+const TABS = ["out", "mailbox", "invoice", "companies", "roster", "activity", "password", "phones", "keys", "records"];
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx";
 
 const state = {
@@ -58,6 +57,7 @@ const state = {
   invoice: null,
   retention: null,
   pendingDelete: null,
+  pendingCompanyDelete: null,
   bound: false,
   passkeyReady: false,
   companyTab: null,
@@ -984,6 +984,7 @@ function renderCompanyCard(company, payload) {
   addSite.type = "submit";
   siteForm.append(el("h3", "span-2", t("Add site / project")), field(t("Site name or address"), siteName, "span-2"), addSite);
   view.append(siteForm);
+  view.append(renderCompanyDelete(company, payload));
 
   const form = el("form", "company-edit dash-form");
   form.hidden = true;
@@ -1055,6 +1056,76 @@ function renderCompanyCard(company, payload) {
 
   card.append(view, form);
   return card;
+}
+
+function companyDeleteCounts(company, payload) {
+  return {
+    sites: (company.sites || []).length,
+    crew: companyWorkers(company, payload).length,
+    foremen: (company.foremen || []).length + (company.inactiveForemen || []).length,
+    files: (company.attachments || []).length + (company.proposals || []).length,
+    login: company.portalUsername ? 1 : 0,
+  };
+}
+
+function renderCompanyDelete(company, payload) {
+  const block = el("section", "company-delete");
+  block.append(el("h3", null, t("Delete company")));
+  block.append(el("p", "hint", t("This permanently removes the company from the site.")));
+  const pending = state.pendingCompanyDelete;
+  if (!pending || pending.id !== company.id) {
+    const button = el("button", "primary-red", t("Delete company"));
+    button.type = "button";
+    button.dataset.deleteCompany = company.id;
+    button.dataset.companyName = company.name;
+    block.append(button);
+    return block;
+  }
+  const counts = companyDeleteCounts(company, payload);
+  const box = el("div", "banner failure company-delete-box");
+  box.setAttribute("role", "alert");
+  if (pending.step === 1) {
+    box.id = "company-delete-step1";
+    box.append(el("p", null, t("Permanently delete {name}?", { name: company.name })));
+    box.append(
+      el(
+        "p",
+        null,
+        t("This removes the company from the site. Partner login and foremen are removed. Job sites with no hours are deleted. Job sites with hours stay as unassigned. Workers stay on the roster. Hours and timesheets stay."),
+      ),
+    );
+    box.append(
+      el(
+        "p",
+        "hint",
+        t("This company has {sites} job sites, {crew} assigned workers, {foremen} foremen, {login} partner login, and {files} files.", counts),
+      ),
+    );
+    const row = el("div", "button-row");
+    const confirm = el("button", "primary-dark", t("Confirm"));
+    confirm.type = "button";
+    confirm.dataset.confirmCompanyDelete = company.id;
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.type = "button";
+    cancel.dataset.cancelCompanyDelete = "1";
+    row.append(confirm, cancel);
+    box.append(row);
+  } else {
+    box.id = "company-delete-step2";
+    box.append(el("p", null, t("Last chance: permanently delete {name}? This cannot be undone.", { name: company.name })));
+    const row = el("div", "button-row");
+    const wipe = el("button", "primary-dark", t("Permanently delete"));
+    wipe.type = "button";
+    wipe.dataset.permanentDeleteCompany = company.id;
+    wipe.dataset.companyName = company.name;
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.type = "button";
+    cancel.dataset.cancelCompanyDelete = "1";
+    row.append(wipe, cancel);
+    box.append(row);
+  }
+  block.append(box);
+  return block;
 }
 
 function renderPortal(company) {
@@ -1901,7 +1972,21 @@ function renderProfile(worker) {
   save.type = "submit";
   form.append(field("Note", body, "span-2"), save);
   notes.append(form);
-  panels.roster.append(back, card, documents, notes);
+  const officeNote = el("section", "card worker-note");
+  officeNote.append(el("h2", null, "Office note"));
+  officeNote.append(el("p", "hint", "One note per worker. The crew cannot see or submit these."));
+  const officeForm = el("form", "dash-form");
+  officeForm.id = "worker-office-note";
+  const officeArea = document.createElement("textarea");
+  officeArea.name = "note";
+  officeArea.maxLength = 2000;
+  officeArea.value = worker.note || "";
+  const officeSave = el("button", "primary-dark", "Save note");
+  officeSave.type = "submit";
+  officeForm.append(field("Note", officeArea, "span-2"), officeSave);
+  officeNote.append(officeForm);
+
+  panels.roster.append(back, card, officeNote, documents, notes);
 }
 
 function mailboxPunch(punch) {
@@ -2437,39 +2522,6 @@ async function loadProfile(workerId) {
   renderProfile(worker);
 }
 
-function renderNotes(payload) {
-  panels.notes.replaceChildren();
-  const intro = el("p", "hint", "One note per worker. The crew cannot see or submit these.");
-  const stack = el("div", "dash-columns");
-  const workers = payload?.workers || [];
-  if (!workers.length) {
-    stack.append(el("p", "empty-copy", "No workers yet."));
-  }
-  for (const worker of workers) {
-    const form = el("form", "card worker-note");
-    form.dataset.workerId = worker.id;
-    const title = el("h2", null, worker.name);
-    const meta = el("p", "hint", worker.active ? worker.username : `${worker.username} · inactive`);
-    const label = el("label", null, "Note");
-    const area = document.createElement("textarea");
-    area.id = `worker-note-${worker.id}`;
-    area.name = "note";
-    area.maxLength = 2000;
-    area.value = worker.note || "";
-    label.htmlFor = area.id;
-    const button = el("button", "primary-dark", "Save note");
-    button.type = "submit";
-    form.append(title, meta, label, area, button);
-    stack.append(form);
-  }
-  panels.notes.append(intro, stack);
-}
-
-async function loadNotes() {
-  const payload = await api("/api/admin/workers");
-  renderNotes(payload);
-}
-
 async function loadActivity() {
   const payload = await api("/api/admin/activity?limit=100");
   let directory = { admins: [], companies: [], unassigned: [], allCompanies: [] };
@@ -2510,7 +2562,7 @@ function setNavGroup(id, open) {
 }
 
 function syncNavGroups(tab) {
-  const logs = tab === "activity" || tab === "notes" || tab === "records";
+  const logs = tab === "activity" || tab === "records";
   const settings = tab === "password" || tab === "phones" || tab === "keys";
   if (logs) setNavGroup("nav-logs", true);
   if (settings) setNavGroup("nav-settings", true);
@@ -2545,7 +2597,6 @@ async function showTab(tab) {
     tab === "mailbox" ||
     tab === "invoice" ||
     tab === "activity" ||
-    tab === "notes" ||
     tab === "password" ||
     tab === "roster" ||
     tab === "phones" ||
@@ -2562,7 +2613,6 @@ async function showTab(tab) {
     state.rosterView = "list";
     await loadRoster();
   } else if (tab === "activity") await loadActivity();
-  else if (tab === "notes") await loadNotes();
   else if (tab === "phones") await loadPhones();
   else if (tab === "keys") await loadKeys();
   else if (tab === "records") {
@@ -2719,31 +2769,6 @@ function bind() {
       state.rosterCompany = event.target.value;
       renderRosterList(state.rosterPayload);
     }
-  });
-
-  panels.notes.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.target;
-    const workerId = form.dataset.workerId;
-    const submit = form.querySelector("button");
-    guard(async () => {
-      submit.disabled = true;
-      const label = submit.textContent;
-      submit.textContent = "Saving…";
-      try {
-        const saved = await api(`/api/admin/workers/${workerId}/note`, {
-          method: "POST",
-          body: { note: form.note.value },
-        });
-        await loadNotes();
-        setStatus(`Saved the note for ${saved.name}.`);
-      } finally {
-        if (submit.isConnected) {
-          submit.disabled = false;
-          submit.textContent = label;
-        }
-      }
-    });
   });
 
   document.querySelector("#password-form").addEventListener("submit", (event) => {
@@ -3096,6 +3121,15 @@ function bind() {
         setStatus(t("Added {name}.", { name: created.name }));
         return;
       }
+      if (form.id === "worker-office-note" && state.workerId) {
+        const saved = await api(`/api/admin/workers/${state.workerId}/note`, {
+          method: "POST",
+          body: { note: form.note.value },
+        });
+        await loadProfile(state.workerId);
+        setStatus(`Saved the note for ${saved.name}.`);
+        return;
+      }
       if (form.id === "add-note" && state.workerId) {
         const data = formData(form);
         await api(`/api/admin/employees/${state.workerId}/notes`, {
@@ -3307,6 +3341,7 @@ function bind() {
     const tab = event.target.closest("[data-company-tab]");
     if (tab) {
       state.companyTab = tab.dataset.companyTab;
+      state.pendingCompanyDelete = null;
       if (state.companiesPayload && state.assignmentsPayload) {
         renderCompanies(state.companiesPayload, state.assignmentsPayload);
       } else {
@@ -3318,6 +3353,39 @@ function bind() {
     }
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.deleteCompany) {
+      state.pendingCompanyDelete = { id: button.dataset.deleteCompany, step: 1 };
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.cancelCompanyDelete) {
+      state.pendingCompanyDelete = null;
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.confirmCompanyDelete) {
+      state.pendingCompanyDelete = { id: button.dataset.confirmCompanyDelete, step: 2 };
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.permanentDeleteCompany) {
+      const id = button.dataset.permanentDeleteCompany;
+      const name = button.dataset.companyName;
+      guard(async () => {
+        await api(`/api/admin/companies/${id}/delete`, { method: "POST", body: { confirm: true } });
+        state.pendingCompanyDelete = null;
+        if (state.companyTab === id) state.companyTab = null;
+        await loadCompanies();
+        setStatus(t("Deleted {name}.", { name }));
+      });
+      return;
+    }
     if (button.dataset.editCompanyWorker) {
       guard(async () => {
         await openWorker(button.dataset.editCompanyWorker, "companies");

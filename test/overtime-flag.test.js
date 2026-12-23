@@ -226,7 +226,7 @@ test("admin overtime flag uses the weekly total and does not block clock or subm
     const clockIn = await request(base, "/api/clock", {
       method: "POST",
       token: crewToken,
-      body: { action: "in", location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(clockIn.response.status, 200);
     const clockOut = await request(base, "/api/clock", {
@@ -246,7 +246,7 @@ test("admin overtime flag uses the weekly total and does not block clock or subm
     const clockInAgain = await request(base, "/api/clock", {
       method: "POST",
       token: crewToken,
-      body: { action: "in", location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(clockInAgain.response.status, 200);
 

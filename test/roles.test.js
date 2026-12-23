@@ -207,6 +207,15 @@ test("super admin can use invoice, CSV, rates, password change, and regular admi
     assert.equal(again.data.employee.role, "superadmin");
     const stillInvoice = await request(base, "/api/admin/invoice", { token: again.data.token });
     assert.equal(stillInvoice.response.status, 200);
+
+    const doomed = createCompany(db, { name: "ZZ Super Delete Co", ownerId: superAdmin.id }, "test");
+    const deleted = await request(base, `/api/admin/companies/${doomed.id}/delete`, {
+      method: "POST",
+      token: again.data.token,
+      body: { confirm: true },
+    });
+    assert.equal(deleted.response.status, 200, deleted.data?.error || deleted.text);
+    assert.equal(db.prepare("SELECT id FROM companies WHERE id = ?").get(doomed.id), undefined);
   } finally {
     await harness.close();
   }
@@ -357,6 +366,14 @@ test("regular admin keeps day-to-day access and is blocked from invoice and rate
       body: { companyId: company.id, name: "ZZ Extra Site" },
     });
     assert.equal(siteCreated.response.status, 201, siteCreated.data?.error || siteCreated.text);
+
+    const deleted = await request(base, `/api/admin/companies/${companyNoRates.data.id}/delete`, {
+      method: "POST",
+      token,
+      body: { confirm: true },
+    });
+    assert.equal(deleted.response.status, 200, deleted.data?.error || deleted.text);
+    assert.equal(db.prepare("SELECT id FROM companies WHERE id = ?").get(companyNoRates.data.id), undefined);
 
     const password = await request(base, "/api/admin/password", {
       method: "POST",

@@ -158,6 +158,12 @@ function punchItem(punch, actions) {
     locationLine("In", punch.clockInLocation),
     locationLine("Out", punch.clockOutLocation),
   );
+  if (punch.clockInAddress) {
+    const site = document.createElement("p");
+    site.className = "loc-line";
+    site.textContent = t("Work site: {address}", { address: punch.clockInAddress });
+    item.append(site);
+  }
   if (!actions?.correct) return item;
   const inn = document.createElement("input");
   inn.type = "datetime-local";

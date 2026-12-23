@@ -189,7 +189,7 @@ function workerQuery(db) {
   const today = chicagoDate(new Date());
   return db
     .prepare(
-      `SELECT e.id, e.display_name AS name, e.username, e.active, e.company_id,
+      `SELECT e.id, e.display_name AS name, e.username, e.active, e.company_id, e.note,
               e.ssn_last4_ciphertext, e.email, e.address1, e.address2, e.city, e.state, e.postal_zip,
               e.trade, e.emergency_name, e.emergency_relationship, e.emergency_phone,
               COALESCE(NULLIF(e.phone, ''), (
@@ -236,6 +236,7 @@ function mapWorker(row, counts) {
     id: row.id,
     name: row.name,
     username: row.username,
+    note: row.note || "",
     companyId: row.company_id ?? null,
     companyName: row.company_name ?? null,
     projectId: row.assigned_project_id ?? null,
