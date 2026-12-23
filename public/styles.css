@@ -686,8 +686,8 @@ button.full {
 }
 
 @media (max-width: 799px) {
-  .on-site-list li,
-  .trade-workers li {
+  .on-site-list li:not(.worker-row),
+  .trade-workers li:not(.worker-row) {
     flex-direction: column;
     gap: 4px;
   }
@@ -1041,8 +1041,8 @@ a.ghost.packet-link {
   padding: 0;
 }
 
-.on-site-list li,
-.trade-workers li {
+.on-site-list > li,
+.trade-workers > li {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -1058,12 +1058,13 @@ a.ghost.packet-link {
   min-width: 0;
 }
 
-.worker-copy .hint {
+.worker-copy .hint,
+.worker-copy .worker-status {
   margin: 0;
 }
 
-.on-site-list li:first-child,
-.trade-workers li:first-child {
+.on-site-list > li:first-child,
+.trade-workers > li:first-child {
   border-top: 0;
   padding-top: 0;
 }
@@ -1089,4 +1090,104 @@ a.ghost.packet-link {
 
 .trade-group h3 {
   margin: 0;
+}
+
+.worker-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.worker-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+
+.worker-row .worker-copy {
+  flex: 1 1 auto;
+}
+
+.worker-row .worker-status {
+  text-align: left;
+}
+
+.name-link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 750;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.row-toggle {
+  flex: 0 0 auto;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+}
+
+.row-toggle svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 0 auto;
+  transition: transform 0.15s ease;
+}
+
+.worker-row.open .row-toggle svg {
+  transform: rotate(180deg);
+}
+
+.worker-drop {
+  width: 100%;
+  padding: 4px 0 8px;
+}
+
+.worker-drop h3 {
+  margin: 14px 0 6px;
+}
+
+.quick-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+}
+
+.quick-line .hint {
+  margin: 0;
+}
+
+.quick-sheets {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.quick-sheets li {
+  display: block;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.quick-sheets li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.quick-sheets p {
+  margin: 4px 0 0;
 }

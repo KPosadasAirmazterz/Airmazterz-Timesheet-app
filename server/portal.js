@@ -12,8 +12,9 @@ import {
   SESSION_HOURS,
   verifyStoredSecret,
 } from "./auth.js";
+import { emptyDays, round2, summarizePunches } from "./hours.js";
 import { randomPin, sealPin } from "./pin-store.js";
-import { addDays, chicagoDate, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 const PIN_RE = /^\d{6,8}$/;
 const NOTE_MAX = 500;
@@ -799,6 +800,7 @@ export function portalDashboard(db, company) {
     if (!worker) continue;
     const site = sites.find((row) => row.id === punch.project_id);
     onSite.push({
+      id: worker.id,
       name: worker.name,
       trade: tradeLabel(worker.trade),
       siteName: site?.name || "",
@@ -817,6 +819,7 @@ export function portalDashboard(db, company) {
       const open = openByWorker.get(worker.id);
       const onThisSite = Boolean(open && open.project_id === site.id);
       groups.get(trade).push({
+        id: worker.id,
         name: worker.name,
         trade,
         onSite: onThisSite,
@@ -846,6 +849,130 @@ export function portalDashboard(db, company) {
     foreman: company.foreman || null,
     onSite,
     sites: siteCards,
+  };
+}
+
+function companyProjectIds(db, companyId) {
+  return db
+    .prepare("SELECT id FROM projects WHERE company_id = ?")
+    .all(companyId)
+    .map((row) => row.id);
+}
+
+function weekPunchesFor(db, employeeId, weekEnding) {
+  const rangeStart = `${addDays(weekEnding, -8)}T00:00:00.000Z`;
+  const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
+  return db
+    .prepare(
+      `SELECT id, project_id, clock_in_at, clock_out_at, hours
+       FROM punches
+       WHERE employee_id = ?
+         AND clock_out_at IS NOT NULL
+         AND clock_in_at >= ?
+         AND clock_in_at < ?
+       ORDER BY clock_in_at, id`,
+    )
+    .all(employeeId, rangeStart, rangeEnd);
+}
+
+function companyWeekHours(db, employeeId, companyId, now) {
+  const weekEnding = weekEndingForInstant(now);
+  const weekStart = weekStartMonday(weekEnding);
+  const punches = weekPunchesFor(db, employeeId, weekEnding);
+  const days = emptyDays(weekStart);
+  let regular = 0;
+  let overtime = 0;
+  let total = 0;
+  for (const projectId of companyProjectIds(db, companyId)) {
+    const summary = summarizePunches(punches, weekEnding, projectId);
+    regular = round2(regular + summary.regular);
+    overtime = round2(overtime + summary.overtime);
+    total = round2(total + summary.total);
+    for (const day of summary.days) {
+      const slot = days.find((row) => row.date === day.date);
+      if (slot) slot.hours = round2(slot.hours + day.hours);
+    }
+  }
+  return { weekStart, weekEnding, days, regular, overtime, total };
+}
+
+function recentCompanyTimesheets(db, employeeId, companyId) {
+  return db
+    .prepare(
+      `SELECT t.week_ending, t.regular_hours, t.overtime_hours, t.total_hours, t.approved_at,
+              pr.name AS project_name
+       FROM timesheets t
+       JOIN projects pr ON pr.id = t.project_id
+       WHERE t.employee_id = ? AND pr.company_id = ?
+       ORDER BY t.week_ending DESC, t.submitted_at DESC
+       LIMIT 4`,
+    )
+    .all(employeeId, companyId)
+    .map((row) => ({
+      weekEnding: row.week_ending,
+      weekStart: weekStartMonday(row.week_ending),
+      projectName: row.project_name,
+      regular: row.regular_hours,
+      overtime: row.overtime_hours,
+      total: row.total_hours,
+      approved: Boolean(row.approved_at),
+    }));
+}
+
+function openCompanyPunch(db, employeeId, companyId) {
+  return (
+    db
+      .prepare(
+        `SELECT p.clock_in_at, pr.id AS site_id, pr.name AS site_name
+         FROM punches p
+         JOIN projects pr ON pr.id = p.project_id
+         WHERE p.employee_id = ? AND p.clock_out_at IS NULL AND pr.company_id = ?
+         ORDER BY p.clock_in_at DESC, p.id DESC
+         LIMIT 1`,
+      )
+      .get(employeeId, companyId) || null
+  );
+}
+
+/**
+ * Partner quick view for one roster name. Same people the dashboard already lists:
+ * active crew on this company, or clocked in on one of its sites. Foremen stay
+ * limited to their own crew. Pay rates, contact fields, notes, and tax numbers stay off.
+ */
+export function portalWorkerQuickView(db, company, employeeId, now = new Date()) {
+  if (typeof employeeId !== "string" || !employeeId.trim()) throw fail(404, "Worker not found.");
+  const worker = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id, e.active, e.role,
+              p.name AS assigned_site_name, p.company_id AS assigned_company_id
+       FROM employees e
+       LEFT JOIN projects p ON p.id = e.assigned_project_id
+       WHERE e.id = ?`,
+    )
+    .get(employeeId);
+  if (!worker || worker.role !== "employee" || worker.active !== 1) throw fail(404, "Worker not found.");
+  if (!workerVisibleToCompany(company, worker)) throw fail(404, "Worker not found.");
+
+  const open = openCompanyPunch(db, worker.id, company.id);
+  const onCompany =
+    worker.company_id === company.id || worker.assigned_company_id === company.id;
+  if (!onCompany && !open) throw fail(404, "Worker not found.");
+
+  const assignedSite =
+    worker.assigned_company_id === company.id ? worker.assigned_site_name || null : null;
+
+  return {
+    id: worker.id,
+    name: worker.name,
+    trade: tradeLabel(worker.trade),
+    assignedSite,
+    assignedForeman: worker.assigned_foreman || "",
+    onSite: Boolean(open),
+    clockInAt: open?.clock_in_at || null,
+    siteName: open?.site_name || assignedSite,
+    thisWeek: companyWeekHours(db, worker.id, company.id, now),
+    recentTimesheets: recentCompanyTimesheets(db, worker.id, company.id),
   };
 }
 
