@@ -927,9 +927,9 @@ function hireBody(body) {
 function placementCompany(db, companyId) {
   if (!companyId) return null;
   const company = db
-    .prepare("SELECT id, name, address, city, active FROM companies WHERE id = ?")
+    .prepare("SELECT id, name, address, city, active, archived FROM companies WHERE id = ?")
     .get(companyId);
-  if (!company || company.active !== 1) fail(400, "Choose an active company.");
+  if (!company || company.active !== 1 || company.archived === 1) fail(400, "Choose an active company.");
   return company;
 }
 
@@ -960,7 +960,7 @@ export function hirePlacements(db) {
     .prepare(
       `SELECT id, name, address, city
        FROM companies
-       WHERE active = 1
+       WHERE active = 1 AND archived = 0
        ORDER BY name COLLATE NOCASE`,
     )
     .all();

@@ -9,8 +9,11 @@ import {
   billRatesChanged,
   createCompany,
   currentBillRates,
+  archiveCompany,
   deleteCompany,
   normalizeBillRates,
+  requireOpenCompany,
+  unarchiveCompany,
   removeCompanyProposal,
   setCompanyOwner,
   setProjectOwner,
@@ -251,7 +254,7 @@ function siteOf(row, company) {
   };
 }
 
-export function companiesPage(db, { scope, viewerId }) {
+export function companiesPage(db, { scope, viewerId, archived = false }) {
   const admins = db
     .prepare(
       `SELECT id, username, display_name AS name
@@ -262,7 +265,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
   const companyRows = db
     .prepare(
-      `SELECT c.id, c.name, c.contact_name, c.phone, c.email, c.city, c.address, c.active, c.owner_id,
+      `SELECT c.id, c.name, c.contact_name, c.phone, c.email, c.city, c.address, c.active, c.archived, c.owner_id,
               c.overtime_terms, c.portal_username, c.portal_active,
               c.site_lat, c.site_lng, c.geofence_radius_ft,
               e.display_name AS owner_name, e.username AS owner_username
@@ -324,6 +327,7 @@ export function companiesPage(db, { scope, viewerId }) {
       .filter((project) => !mine || ownsCompany || project.owner_id === viewerId)
       .map((project) => siteOf(project, company));
     if (mine && !ownsCompany && sites.length === 0) continue;
+    if (Boolean(company.archived) !== Boolean(archived)) continue;
     companies.push({
       id: company.id,
       name: company.name,
@@ -333,6 +337,7 @@ export function companiesPage(db, { scope, viewerId }) {
       city: company.city,
       address: company.address,
       active: company.active === 1,
+      archived: company.archived === 1,
       owner: { id: company.owner_id, name: company.owner_name, username: company.owner_username },
       portalUsername: company.portal_username || "",
       portalActive: company.portal_active === 1,
@@ -358,7 +363,12 @@ export function companiesPage(db, { scope, viewerId }) {
     scope,
     viewerId,
     admins,
-    allCompanies: companyRows.map((company) => ({ id: company.id, name: company.name })),
+    allCompanies: companyRows.map((company) => ({
+      id: company.id,
+      name: company.name,
+      archived: company.archived === 1,
+    })),
+    archived: Boolean(archived),
     companies,
     unassigned,
   };
@@ -416,8 +426,7 @@ export function createJobSiteFromBody(db, employee, body) {
   const input = pick(body, ["companyId", "name", "address"]);
   const companyId = typeof input.companyId === "string" ? input.companyId.trim() : "";
   if (!companyId) fail(400, "Choose a company.");
-  const company = db.prepare("SELECT id, name, owner_id, active FROM companies WHERE id = ?").get(companyId);
-  if (!company) fail(400, "Company not found.");
+  const company = requireOpenCompany(db, companyId);
   const name = typeof input.name === "string" ? input.name : "";
   const address = typeof input.address === "string" ? input.address : "";
   const siteName = (name.trim() || address.trim());
@@ -547,6 +556,16 @@ export function deleteCompanyFromBody(db, employee, id, body, uploadDir) {
   const input = pick(body, ["confirm"]);
   if (input.confirm !== true) fail(400, "Confirm permanent deletion.");
   return deleteCompany(db, id, adminActor(employee), { uploadDir });
+}
+
+export function archiveCompanyFromBody(db, employee, id, body) {
+  const input = pick(body, ["confirm"]);
+  if (input.confirm !== true) fail(400, "Confirm archive.");
+  return archiveCompany(db, id, adminActor(employee));
+}
+
+export function unarchiveCompanyFromBody(db, employee, id) {
+  return unarchiveCompany(db, id, adminActor(employee));
 }
 
 export function assignProjectFromBody(db, employee, projectId, body) {
@@ -746,13 +765,14 @@ export function setWorkerAssignmentFromBody(db, employee, workerId, body) {
 export function placeWorkerFromBody(db, employee, workerId, body, now = new Date()) {
   const input = pick(body, ["companyId", "projectId", "trade", "tradeOther", "hourlyRate", "foreman", "inHouseForeman"]);
   const worker = db
-    .prepare("SELECT id, display_name, role, active, assigned_foreman, in_house_foreman, trade FROM employees WHERE id = ?")
+    .prepare("SELECT id, display_name, role, active, company_id, assigned_foreman, in_house_foreman, trade FROM employees WHERE id = ?")
     .get(workerId);
   if (!worker || worker.role !== "employee" || worker.active !== 1) fail(404, "Worker not found.");
   const companyId = typeof input.companyId === "string" ? input.companyId.trim() : "";
   if (companyId) {
-    const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(companyId);
+    const company = db.prepare("SELECT id, archived FROM companies WHERE id = ?").get(companyId);
     if (!company) fail(400, "Company not found.");
+    if (company.archived === 1 && worker.company_id !== companyId) fail(400, "That company is archived.");
   }
   let projectId = typeof input.projectId === "string" ? input.projectId.trim() : "";
   if (projectId) {

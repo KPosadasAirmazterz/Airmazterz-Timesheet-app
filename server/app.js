@@ -53,7 +53,9 @@ import {
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
   deactivateJobSite,
+  archiveCompanyFromBody,
   deleteCompanyFromBody,
+  unarchiveCompanyFromBody,
   workerNotes,
 } from "./dashboard.js";
 import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
@@ -527,7 +529,8 @@ export function createApp(db, options = {}) {
 
   app.get("/api/admin/companies", requireAdmin, (req, res, next) => {
     try {
-      res.json(companiesPage(db, { scope: readScope(req), viewerId: req.employee.id }));
+      const archived = req.query?.archived === "1" || req.query?.archived === "true";
+      res.json(companiesPage(db, { scope: readScope(req), viewerId: req.employee.id, archived }));
     } catch (error) {
       next(error);
     }
@@ -648,6 +651,22 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/companies/:id/delete", requireAdminButton, (req, res, next) => {
     try {
       res.json(deleteCompanyFromBody(db, req.employee, req.params.id, req.body, uploadDir));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/archive", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(archiveCompanyFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/unarchive", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(unarchiveCompanyFromBody(db, req.employee, req.params.id));
     } catch (error) {
       next(error);
     }

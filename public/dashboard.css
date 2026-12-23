@@ -435,8 +435,41 @@ body:has(#dash:not([hidden])) .lang-bar {
   margin: 2px 0;
 }
 
-.company-delete {
+.company-card-footer {
   margin-top: 24px;
+  padding-top: 16px;
+  border-top: 2px solid var(--line, #d9d1c7);
+}
+
+.company-archive {
+  margin-bottom: 16px;
+}
+
+.company-archive h3 {
+  margin: 0 0 4px;
+}
+
+.company-archive button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.company-archive-box {
+  margin-top: 8px;
+}
+
+.company-archive-box p {
+  margin: 0 0 8px;
+}
+
+.company-archive .button-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.company-delete {
+  margin-top: 16px;
   padding-top: 16px;
   border-top: 2px solid var(--red, #c41212);
 }
@@ -827,12 +860,14 @@ body:has(#dash:not([hidden])) .lang-bar {
     align-items: end;
   }
 
-  .company-delete .button-row {
+  .company-delete .button-row,
+  .company-archive .button-row {
     grid-template-columns: auto auto;
     justify-content: start;
   }
 
-  .company-delete .primary-red {
+  .company-delete .primary-red,
+  .company-archive button {
     width: auto;
     min-width: 8.5rem;
   }
