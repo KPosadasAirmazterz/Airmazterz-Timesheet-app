@@ -46,7 +46,7 @@ function fallbackAdmin(db) {
     const row = db
       .prepare(
         `SELECT display_name, username FROM employees
-         WHERE username = ? COLLATE NOCASE AND role = 'admin' AND active = 1`,
+         WHERE username = ? COLLATE NOCASE AND role IN ('admin', 'superadmin') AND active = 1`,
       )
       .get(username);
     if (row) return { name: row.display_name, username: row.username };

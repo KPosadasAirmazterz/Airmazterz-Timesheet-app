@@ -66,7 +66,7 @@ test("admin can see and use Add worker and Add foreman on a phone and a desktop"
     username: "fake.admin",
     name: "Fake Admin",
     pin: "correct-horse",
-    role: "admin",
+    role: "superadmin",
   });
   createCompany(db, { name: "Fake North", ownerId: admin.id, city: "Dallas" }, "test");
   const app = createApp(db);

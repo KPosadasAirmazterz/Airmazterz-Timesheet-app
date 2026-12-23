@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { centralStamp } from "./audit.js";
+import { SUPER_ADMIN_USERNAME } from "./roles.js";
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -30,7 +31,7 @@ function migrate(db) {
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       display_name TEXT NOT NULL,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('employee', 'admin')),
+      role TEXT NOT NULL CHECK (role IN ('employee', 'admin', 'superadmin')),
       active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
       note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
@@ -643,6 +644,47 @@ function migrate(db) {
   relaxApplicationPosition(db);
   ensureColumn(db, "new_hire_packets", "reviewed_at", "TEXT");
   ensureColumn(db, "new_hire_packets", "reviewed_by", "TEXT NOT NULL DEFAULT ''");
+  allowSuperAdminRole(db);
+  upgradeNamedSuperAdmin(db);
+}
+
+function allowSuperAdminRole(db) {
+  const master = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'employees'").get();
+  const original = String(master?.sql || "");
+  if (!original || original.includes("'superadmin'")) return;
+  if (!original.includes("CHECK (role IN ('employee', 'admin'))")) return;
+  const columns = db.prepare("PRAGMA table_info(employees)").all();
+  const nextSql = original
+    .replace(/CREATE TABLE(?: IF NOT EXISTS)? "?employees"?/, "CREATE TABLE employees_next")
+    .replace("CHECK (role IN ('employee', 'admin'))", "CHECK (role IN ('employee', 'admin', 'superadmin'))");
+  if (!nextSql.includes("employees_next") || !nextSql.includes("'superadmin'")) {
+    throw new Error("Could not allow the super admin role.");
+  }
+  const names = columns.map((item) => item.name).join(", ");
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      db.exec(nextSql);
+      db.exec(`INSERT INTO employees_next (${names}) SELECT ${names} FROM employees`);
+      db.exec("DROP TABLE employees");
+      db.exec("ALTER TABLE employees_next RENAME TO employees");
+      db.exec("CREATE INDEX IF NOT EXISTS employees_assigned_project ON employees (assigned_project_id)");
+      db.exec("CREATE INDEX IF NOT EXISTS employees_company ON employees (company_id)");
+      db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS employees_draft_id
+          ON employees (draft_id)
+          WHERE draft_id IS NOT NULL
+      `);
+    })();
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
+}
+
+function upgradeNamedSuperAdmin(db) {
+  db.prepare(
+    "UPDATE employees SET role = 'superadmin' WHERE username = ? COLLATE NOCASE AND role = 'admin'",
+  ).run(SUPER_ADMIN_USERNAME);
 }
 
 function relaxApplicationPosition(db) {

@@ -6,13 +6,17 @@ import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
   addCompanyProposal,
   assignProject,
+  billRatesChanged,
   createCompany,
+  currentBillRates,
+  normalizeBillRates,
   removeCompanyProposal,
   setCompanyOwner,
   setProjectOwner,
   updateCompany,
 } from "./companies.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
+import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { projectLabel } from "./labels.js";
 import { readMultipart } from "./multipart.js";
 import {
@@ -243,7 +247,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .prepare(
       `SELECT id, username, display_name AS name
        FROM employees
-       WHERE role = 'admin' AND active = 1
+       WHERE role IN ('admin', 'superadmin') AND active = 1
        ORDER BY display_name COLLATE NOCASE, username`,
     )
     .all();
@@ -386,6 +390,9 @@ export function createCompanyFromBody(db, employee, body) {
     "billRates",
   ]);
   if (!input.ownerId) input.ownerId = employee.id;
+  if (!isSuperAdmin(employee.role) && normalizeBillRates(input.billRates).length) {
+    denyUnlessSuperAdmin(employee);
+  }
   return createCompany(db, input, adminActor(employee));
 }
 
@@ -467,6 +474,9 @@ export async function createCompanyFromUpload(db, employee, req) {
   }
   const active =
     fields.active == null || fields.active === "" ? true : fields.active === "yes" || fields.active === "true";
+  if (!isSuperAdmin(employee.role) && normalizeBillRates(billRates).length) {
+    denyUnlessSuperAdmin(employee);
+  }
   return createCompany(
     db,
     {
@@ -499,6 +509,10 @@ export function updateCompanyFromBody(db, employee, id, body) {
     "billRates",
   ]);
   if (Object.keys(patch).length === 0) fail(400, "Nothing to change.");
+  if (!isSuperAdmin(employee.role) && Object.hasOwn(patch, "billRates")) {
+    const nextRates = normalizeBillRates(patch.billRates);
+    if (billRatesChanged(currentBillRates(db, id), nextRates)) denyUnlessSuperAdmin(employee);
+  }
   return updateCompany(db, id, patch, adminActor(employee));
 }
 
@@ -735,9 +749,13 @@ export function placeWorkerFromBody(db, employee, workerId, body, now = new Date
     },
     adminActor(employee),
   );
-  let hourlyRate = null;
-  if (input.hourlyRate != null && input.hourlyRate !== "") {
-    hourlyRate = setWorkerPayRateFromBody(db, employee, workerId, { hourlyRate: input.hourlyRate }, now).hourlyRate;
+  let hourlyRate = currentHourlyRate(db, workerId, todayChicago(now));
+  if (hourlyRateProvided(input.hourlyRate)) {
+    const nextRate = typeof input.hourlyRate === "string" ? Number(String(input.hourlyRate).trim()) : input.hourlyRate;
+    if (Number(hourlyRate) !== Number(nextRate)) {
+      if (!isSuperAdmin(employee.role)) denyUnlessSuperAdmin(employee);
+      hourlyRate = setWorkerPayRateFromBody(db, employee, workerId, { hourlyRate: input.hourlyRate }, now).hourlyRate;
+    }
   }
   return {
     ...assignment,
@@ -748,6 +766,7 @@ export function placeWorkerFromBody(db, employee, workerId, body, now = new Date
 }
 
 export function setWorkerPayRateFromBody(db, employee, workerId, body, now = new Date()) {
+  denyUnlessSuperAdmin(employee);
   const input = pick(body, ["hourlyRate"]);
   if (!Object.hasOwn(input, "hourlyRate") || input.hourlyRate == null || input.hourlyRate === "") {
     fail(400, "Enter an hourly rate.");

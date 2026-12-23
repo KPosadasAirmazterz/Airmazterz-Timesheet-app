@@ -6,6 +6,7 @@ import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
 import { cleanTradeText, resolveTrade } from "./trades.js";
 import { randomPin } from "./pin-store.js";
+import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
 
 const NOTE_MAX = 2000;
@@ -336,6 +337,9 @@ export async function createRosterWorker(db, employee, body) {
     if (!company) fail(400, "Company not found.");
   }
   if (input.active != null && typeof input.active !== "boolean") fail(400, "Status must be active or deactivated.");
+  if (!isSuperAdmin(employee.role) && hourlyRateProvided(input.hourlyRate)) {
+    denyUnlessSuperAdmin(employee);
+  }
   const hourlyRate = hourlyRateFromBody(input.hourlyRate);
   const phone = optionalText(input.phone, "Phone", 20);
   const email = optionalText(input.email, "Email", 120);

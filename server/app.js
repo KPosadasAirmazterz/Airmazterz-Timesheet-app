@@ -63,6 +63,7 @@ import {
   revokeCompanySession,
 } from "./portal.js";
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
+import { isOfficeAdmin, isSuperAdmin, SUPER_ADMIN_ERROR } from "./roles.js";
 import { getCompanyProposalFile } from "./companies.js";
 import { contentDisposition } from "./proposal.js";
 import { handleMailboxItem, listMailbox, openMailboxItem, pendingApprovals } from "./mailbox.js";
@@ -204,7 +205,7 @@ export function createApp(db, options = {}) {
     if (!session.error) {
       req.employee = session.employee;
       req.sessionId = session.sessionId;
-      if (req.employee.role !== "admin") {
+      if (!isOfficeAdmin(req.employee.role)) {
         return res.status(403).json({ error: "Administrator login required." });
       }
       return next();
@@ -225,6 +226,15 @@ export function createApp(db, options = {}) {
       return res.status(403).json({ error: "Administrator login required." });
     }
     return requireAdmin(req, res, next);
+  }
+
+  function requireSuperAdmin(req, res, next) {
+    return requireAdmin(req, res, () => {
+      if (!isSuperAdmin(req.employee?.role)) {
+        return res.status(403).json({ error: SUPER_ADMIN_ERROR });
+      }
+      next();
+    });
   }
 
   function requireCrew(req, res, next) {
@@ -339,7 +349,7 @@ export function createApp(db, options = {}) {
   );
 
   app.get("/api/projects", requireSession, (req, res) => {
-    if (req.employee.role !== "admin") {
+    if (!isOfficeAdmin(req.employee.role)) {
       const project = workerAssignment(db, req.employee.id).project;
       res.json({ projects: project ? [{ id: project.id, name: project.name }] : [] });
       return;
@@ -447,7 +457,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/employees/:id/pay-rate", requireAdmin, (req, res, next) => {
+  app.post("/api/admin/employees/:id/pay-rate", requireSuperAdmin, (req, res, next) => {
     try {
       res.json(setWorkerPayRateFromBody(db, req.employee, req.params.id, req.body));
     } catch (error) {
@@ -464,7 +474,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.get("/api/admin/invoice.csv", requireAdmin, (req, res, next) => {
+  app.get("/api/admin/invoice.csv", requireSuperAdmin, (req, res, next) => {
     try {
       const file = invoiceCsv(db, req.query, req.employee);
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -475,7 +485,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.get("/api/admin/invoice", requireAdmin, (req, res, next) => {
+  app.get("/api/admin/invoice", requireSuperAdmin, (req, res, next) => {
     try {
       res.json(invoiceWeek(db, req.query));
     } catch (error) {

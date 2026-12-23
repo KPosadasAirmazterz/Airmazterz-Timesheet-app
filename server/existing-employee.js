@@ -9,6 +9,7 @@ import { decryptString, encryptString } from "./field-crypto.js";
 import { addSignupNotice } from "./mailbox.js";
 import { HIRE_LINK_MS, MAX_SIGNATURE_BYTES } from "./new-hire.js";
 import { newPinError, sealPin } from "./pin-store.js";
+import { isOfficeAdmin } from "./roles.js";
 import { chicagoDate } from "./time.js";
 
 /** Separate from crew login so a signup storm cannot lock a real username. */
@@ -562,7 +563,7 @@ export function viewW9(db, employeeId) {
 }
 
 export function revealW9Tin(db, viewer, employeeId, now = new Date()) {
-  if (!viewer || viewer.role !== "admin") throw fail(403, "Administrator login required.");
+  if (!viewer || !isOfficeAdmin(viewer.role)) throw fail(403, "Administrator login required.");
   const worker = db.prepare("SELECT id, display_name, role FROM employees WHERE id = ?").get(employeeId);
   if (!worker || worker.role !== "employee") throw fail(404, "Worker not found.");
   const row = db.prepare("SELECT tin_ciphertext FROM contractor_w9 WHERE employee_id = ?").get(employeeId);
@@ -606,7 +607,7 @@ export function revealW9Tin(db, viewer, employeeId, now = new Date()) {
 }
 
 export function revealEmployeeLast4(db, viewer, employeeId, now = new Date()) {
-  if (!viewer || viewer.role !== "admin") throw fail(403, "Administrator login required.");
+  if (!viewer || !isOfficeAdmin(viewer.role)) throw fail(403, "Administrator login required.");
   const row = db
     .prepare("SELECT id, display_name, role, ssn_last4_ciphertext FROM employees WHERE id = ?")
     .get(employeeId);
