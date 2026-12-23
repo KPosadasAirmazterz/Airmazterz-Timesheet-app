@@ -330,7 +330,9 @@ test("roster is the admin path for workers, profiles, job history, and append-on
     assert.equal(created.data.jobCount, 0);
     assert.deepEqual(created.data.jobs, []);
     assert.equal(created.data.weekHours, 0);
-    assert.deepEqual(created.data.hoursLog, []);
+    assert.equal(created.data.total, 0);
+    assert.equal(created.data.days.length, 7);
+    assert.deepEqual(created.data.hoursWeeks, []);
     assert.deepEqual(created.data.notes, []);
     assert.equal(created.data.pin, undefined);
     assert.equal(created.text.includes(PIN), false);
@@ -427,33 +429,24 @@ test("roster is the admin path for workers, profiles, job history, and append-on
         ["TEST Charlie", "ZZ Fake Co", "2026-12-06", 5],
       ],
     );
+    assert.equal(profile.data.days.length, 7);
     assert.deepEqual(
-      profile.data.hoursLog.map((entry) => [
-        entry.weekStart,
-        entry.weekEnd,
-        entry.hours,
-        entry.days.map((day) => [day.date, day.hours, day.sites.map((site) => [site.projectName, site.hours])]),
-      ]),
+      profile.data.hoursWeeks
+        .filter((entry) => entry.weekEnd !== rosterBounds.end)
+        .map((entry) => [
+          entry.weekStart,
+          entry.weekEnd,
+          entry.total,
+          entry.days.filter((day) => day.hours > 0).map((day) => [day.date, day.hours]),
+        ]),
       [
-        [
-          "2026-12-07",
-          "2026-12-13",
-          8,
-          [["2026-12-08", 8, [["TEST Alpha", 8]]]],
-        ],
-        [
-          "2026-11-30",
-          "2026-12-06",
-          14,
-          [
-            ["2026-12-02", 6, [["TEST Alpha", 4], ["TEST Bravo", 2]]],
-            ["2026-12-01", 8, [["TEST Alpha", 8]]],
-          ],
-        ],
-      ],
+        ["2026-12-07", "2026-12-13", 8, [["2026-12-08", 8]]],
+        ["2026-11-30", "2026-12-06", 14, [["2026-12-01", 8], ["2026-12-02", 6]]],
+      ].filter((entry) => entry[1] !== rosterBounds.end),
     );
+    assert.equal(profile.data.hoursWeeks.every((entry) => entry.days.length === 7), true);
     assert.equal(JSON.stringify(profile.data).includes("crew timesheet note"), false);
-    assert.equal(JSON.stringify(profile.data.hoursLog).includes("TEST Charlie"), false);
+    assert.equal(JSON.stringify(profile.data.hoursWeeks).includes("TEST Charlie"), false);
 
     const first = await request(base, `/api/admin/employees/${created.data.id}/notes`, {
       method: "POST",
@@ -754,17 +747,29 @@ test("roster hours use the Monday–Sunday week and keep a log of past dates", a
     const profile = await request(base, `/api/admin/employees/${worker.id}`, { token });
     assert.equal(profile.response.status, 200);
     assert.equal(profile.data.weekHours, 7);
+    assert.equal(profile.data.total, 7);
+    assert.equal(profile.data.regular, 7);
+    assert.equal(profile.data.overtime, 0);
     assert.deepEqual(
-      profile.data.hoursLog.map((entry) => [
+      profile.data.days.map((day) => [day.day, day.date, day.hours]),
+      [
+        ["Mon", week.start, 7],
+        ["Tue", addDays(week.start, 1), 0],
+        ["Wed", addDays(week.start, 2), 0],
+        ["Thu", addDays(week.start, 3), 0],
+        ["Fri", addDays(week.start, 4), 0],
+        ["Sat", addDays(week.start, 5), 0],
+        ["Sun", week.end, 0],
+      ],
+    );
+    assert.deepEqual(
+      profile.data.hoursWeeks.map((entry) => [
         entry.weekStart,
         entry.weekEnd,
-        entry.hours,
-        entry.days.map((day) => [day.date, day.hours]),
+        entry.total,
+        entry.days.filter((day) => day.hours > 0).map((day) => [day.date, day.hours]),
       ]),
-      [
-        [week.start, week.end, 7, [[week.start, 7]]],
-        [previousMonday, previousSunday, 9, [[previousSunday, 4], [previousMonday, 5]]],
-      ],
+      [[previousMonday, previousSunday, 9, [[previousMonday, 5], [previousSunday, 4]]]],
     );
   } finally {
     await harness.close();

@@ -673,34 +673,10 @@ body:has(#dash:not([hidden])) .lang-bar {
   margin: 6px 0;
 }
 
-.hours-log {
-  display: grid;
-  gap: 12px;
-}
-
-.hours-week-total {
-  margin: 0 0 4px;
-  font-weight: 750;
-}
-
-.week-hours {
-  cursor: help;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.week-tip {
-  position: fixed;
-  z-index: 20;
-  max-width: min(22rem, calc(100vw - 16px));
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: #151821;
-  color: #f4f1ea;
-  font-size: 13px;
-  line-height: 1.35;
-  pointer-events: none;
-  box-shadow: 0 8px 20px rgba(8, 10, 14, 0.28);
+.hours-week + .hours-week {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 
 .document-row {

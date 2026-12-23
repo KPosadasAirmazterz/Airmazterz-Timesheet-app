@@ -1,6 +1,6 @@
 import { chicagoWallToIso, overtimeBadgeLabel } from "./admin.js";
 import { activitySummary, nameIndex, redactRecord } from "./activity-text.js";
-import { locale, onLanguageChange, t, translateClockLabel, translateError } from "./i18n.js";
+import { locale, onLanguageChange, t, translateClockLabel, translateError, weekdayShort } from "./i18n.js";
 import { deletionBody } from "./retention-confirm.js";
 import { renderInvoice } from "./invoice-view.js";
 import {
@@ -1490,9 +1490,9 @@ function renderRosterList(payload) {
       el(
         "p",
         "hint",
-        t("Hours are Monday {start} through Sunday {end}, Central Time. Open punches count after clock-out.", {
-          start: formatWeekDate(payload.weekStart),
-          end: formatWeekDate(payload.weekEnd),
+        t("Monday {start} through Sunday {end}, Central Time.", {
+          start: formatCalendar(payload.weekStart),
+          end: formatCalendar(payload.weekEnd),
         }),
       ),
     );
@@ -1573,7 +1573,7 @@ function renderRosterList(payload) {
         assignmentCell(worker),
         el("td", null, formatPay(worker.hourlyRate)),
         statusCell(worker),
-        weekHoursCell(worker, payload.weekStart, payload.weekEnd),
+        weekHoursCell(worker),
         el("td", null, String(worker.jobCount)),
       );
       body.append(row);
@@ -1720,24 +1720,6 @@ function renderProfile(worker) {
   card.append(detailLine("Pay rate", formatPay(worker.hourlyRate)));
   card.append(detailLine("Status", statusLabel(worker.active)));
   card.append(detailLine("Jobs", String(worker.jobCount)));
-  const weekLine = el("p", "detail");
-  weekLine.append(`${t("This week")}: `);
-  const weekHours = el("span", null, t("{hours} hours", { hours: formatHours(worker.weekHours) }));
-  bindWeekHover(weekHours, worker.weekStart, worker.weekEnd);
-  weekLine.append(weekHours);
-  card.append(weekLine);
-  if (worker.weekStart && worker.weekEnd) {
-    card.append(
-      el(
-        "p",
-        "hint",
-        t("Monday {start} through Sunday {end}, Central Time.", {
-          start: formatWeekDate(worker.weekStart),
-          end: formatWeekDate(worker.weekEnd),
-        }),
-      ),
-    );
-  }
   card.append(detailLine("Username", worker.username));
   if (worker.phone) card.append(detailLine(t("Phone"), worker.phone));
   if (worker.email) card.append(detailLine("Email", worker.email));
@@ -1846,46 +1828,21 @@ function renderProfile(worker) {
     resetRow.append(field(t("New PIN"), reset.wrap), save);
     card.append(show, revealed, resetRow);
   }
-  card.append(el("h3", null, t("Hours log")));
-  card.append(el("p", "hint", t("Past dates and hours, newest first. Each week runs Monday through Sunday.")));
-  const hoursLog = worker.hoursLog || [];
-  if (!hoursLog.length) {
-    card.append(el("p", "empty-copy", t("No hours yet.")));
-  } else {
-    const log = el("div", "hours-log");
-    log.id = "hours-log";
-    for (const week of hoursLog) {
-      const block = el("section", "hours-week");
-      block.dataset.weekStart = week.weekStart;
-      block.dataset.weekEnd = week.weekEnd;
-      block.append(
-        el(
-          "p",
-          "hours-week-total",
-          t("Monday {start} through Sunday {end} · {hours} hours", {
-            start: formatWeekDate(week.weekStart),
-            end: formatWeekDate(week.weekEnd),
-            hours: formatHours(week.hours),
-          }),
-        ),
-      );
-      const days = el("ul", "job-history");
-      for (const day of week.days || []) {
-        const item = el("li");
-        item.dataset.date = day.date;
-        const sites = (day.sites || [])
-          .map((site) => (site.companyName ? `${site.projectName} (${site.companyName})` : site.projectName))
-          .join(", ");
-        const hours = t("{hours} hours", { hours: formatHours(day.hours) });
-        item.textContent = sites
-          ? `${formatLogDate(day.date)} · ${hours} · ${sites}`
-          : `${formatLogDate(day.date)} · ${hours}`;
-        days.append(item);
-      }
-      block.append(days);
-      log.append(block);
-    }
-    card.append(log);
+  const hoursCard = hoursWeekCard(t("Hours this week"), {
+    weekStart: worker.weekStart,
+    weekEnd: worker.weekEnd,
+    days: worker.days,
+    regular: worker.regular,
+    overtime: worker.overtime,
+    total: worker.total ?? worker.weekHours,
+  }, "hours-this-week");
+  const pastWeeks = worker.hoursWeeks || [];
+  let pastCard = null;
+  if (pastWeeks.length) {
+    pastCard = el("section", "card");
+    pastCard.id = "hours-past-weeks";
+    pastCard.append(el("h2", null, t("Past weeks")));
+    for (const week of pastWeeks) pastCard.append(hoursWeekBlock(week));
   }
   card.append(el("h3", null, "Job history"));
   if (!worker.jobs.length) {
@@ -1962,7 +1919,9 @@ function renderProfile(worker) {
   officeForm.append(field("Note", officeArea, "span-2"), officeSave);
   officeNote.append(officeForm);
 
-  panels.roster.append(back, card, officeNote, documents, notes);
+  panels.roster.append(back, card, hoursCard);
+  if (pastCard) panels.roster.append(pastCard);
+  panels.roster.append(officeNote, documents, notes);
 }
 
 function mailboxPunch(punch) {
@@ -3691,79 +3650,56 @@ function bind() {
   });
 }
 
-function weekHoursLabel(weekStart, weekEnd) {
-  if (!weekStart || !weekEnd) return "";
-  return t("Monday {start} through Sunday {end}, Central Time.", {
-    start: formatWeekDate(weekStart),
-    end: formatWeekDate(weekEnd),
-  });
-}
-
-function bindWeekHover(node, weekStart, weekEnd) {
-  const label = weekHoursLabel(weekStart, weekEnd);
-  if (!label) return;
-  node.classList.add("week-hours");
-  node.tabIndex = 0;
-  node.title = label;
-  node.dataset.weekLabel = label;
-  node.setAttribute("aria-label", `${node.textContent}. ${label}`);
-  node.addEventListener("mouseenter", () => showWeekTip(node));
-  node.addEventListener("mouseleave", hideWeekTip);
-  node.addEventListener("focus", () => showWeekTip(node));
-  node.addEventListener("blur", hideWeekTip);
-}
-
-function showWeekTip(node) {
-  let tip = document.querySelector("#week-tip");
-  if (!tip) {
-    tip = el("div", "week-tip");
-    tip.id = "week-tip";
-    tip.setAttribute("role", "tooltip");
-    document.body.append(tip);
-  }
-  tip.textContent = node.dataset.weekLabel || "";
-  tip.hidden = false;
-  const box = node.getBoundingClientRect();
-  const left = Math.min(Math.max(8, box.left), window.innerWidth - tip.offsetWidth - 8);
-  const below = box.bottom + 6;
-  const top = below + tip.offsetHeight > window.innerHeight - 8 ? box.top - tip.offsetHeight - 6 : below;
-  tip.style.left = `${left}px`;
-  tip.style.top = `${Math.max(8, top)}px`;
-}
-
-function hideWeekTip() {
-  const tip = document.querySelector("#week-tip");
-  if (tip) tip.hidden = true;
-}
-
-function weekHoursCell(worker, weekStart, weekEnd) {
-  const cell = el("td", null, t("{hours} hours", { hours: formatHours(worker.weekHours) }));
+function weekHoursCell(worker) {
+  const cell = el("td", null, formatHours(worker.weekHours));
   cell.dataset.weekHours = worker.id;
-  bindWeekHover(cell, weekStart, weekEnd);
   return cell;
 }
 
-function formatWeekDate(iso) {
-  if (!isValidISODate(iso)) return iso || "";
-  const [year, month, day] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat(locale(), {
-    timeZone: "UTC",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(Date.UTC(year, month - 1, day)));
+function hoursWeekCard(title, week, id) {
+  const section = el("section", "card");
+  section.id = id;
+  section.append(el("h2", null, title));
+  section.append(hoursWeekBlock(week));
+  return section;
 }
 
-function formatLogDate(iso) {
-  if (!isValidISODate(iso)) return iso || "";
-  const [year, month, day] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat(locale(), {
-    timeZone: "UTC",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(Date.UTC(year, month - 1, day)));
+function hoursWeekBlock(week) {
+  const block = el("div", "hours-week");
+  block.dataset.weekStart = week.weekStart || "";
+  block.dataset.weekEnd = week.weekEnd || "";
+  if (week.weekStart && week.weekEnd) {
+    block.append(
+      el(
+        "p",
+        "hint",
+        t("Monday {start} through Sunday {end}, Central Time.", {
+          start: formatCalendar(week.weekStart),
+          end: formatCalendar(week.weekEnd),
+        }),
+      ),
+    );
+  }
+  const days = el("ul", "days");
+  for (const day of week.days || []) {
+    const item = el("li", "day");
+    item.dataset.date = day.date;
+    item.append(el("span", "day-label", weekdayShort(day.day)), el("span", "day-hours", formatHours(day.hours)));
+    days.append(item);
+  }
+  block.append(days);
+  const metrics = el("div", "metrics");
+  for (const [label, value] of [
+    [t("Regular"), week.regular],
+    [t("Overtime"), week.overtime],
+    [t("Total"), week.total],
+  ]) {
+    const metric = el("div", Number(value) > 0 && label === t("Overtime") ? "hot" : null);
+    metric.append(el("span", null, label), el("strong", null, formatHours(value)));
+    metrics.append(metric);
+  }
+  block.append(metrics);
+  return block;
 }
 
 function formatCalendar(iso) {
