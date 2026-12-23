@@ -683,30 +683,30 @@ function priorFlags(db, companyId, employeeId, projectId, weekEnding) {
     }));
 }
 
+function streetAddress(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  // Reverse geocode stores "lat, lng" when lookup fails. Partners see a street address only.
+  if (/^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/.test(text)) return "";
+  return text;
+}
+
 function workSiteAddress(db, siteId) {
   const project = db.prepare("SELECT site_address FROM projects WHERE id = ?").get(siteId);
-  const stored = String(project?.site_address || "").trim();
+  const stored = streetAddress(project?.site_address);
   if (stored) return stored;
-  const punch = db
+  const punches = db
     .prepare(
-      `SELECT in_address, in_lat, in_lng
+      `SELECT in_address
        FROM punches
        WHERE project_id = ? AND in_address != ''
-       ORDER BY clock_in_at DESC, id DESC
-       LIMIT 1`,
+       ORDER BY clock_in_at DESC, id DESC`,
     )
-    .get(siteId);
-  if (punch?.in_address) return punch.in_address;
-  const located = db
-    .prepare(
-      `SELECT in_lat, in_lng
-       FROM punches
-       WHERE project_id = ? AND in_lat IS NOT NULL AND in_lng IS NOT NULL
-       ORDER BY clock_in_at DESC, id DESC
-       LIMIT 1`,
-    )
-    .get(siteId);
-  if (located) return `${Number(located.in_lat).toFixed(4)}, ${Number(located.in_lng).toFixed(4)}`;
+    .all(siteId);
+  for (const punch of punches) {
+    const address = streetAddress(punch.in_address);
+    if (address) return address;
+  }
   return "";
 }
 
@@ -849,7 +849,6 @@ function weekPunchesFor(db, employeeId, weekEnding) {
       `SELECT id, project_id, clock_in_at, clock_out_at, hours
        FROM punches
        WHERE employee_id = ?
-         AND clock_out_at IS NOT NULL
          AND clock_in_at >= ?
          AND clock_in_at < ?
        ORDER BY clock_in_at, id`,
@@ -861,11 +860,12 @@ function companyWeekHours(db, employeeId, companyId, now) {
   const weekEnding = weekEndingForInstant(now);
   const weekStart = weekStartMonday(weekEnding);
   const punches = weekPunchesFor(db, employeeId, weekEnding);
-  const days = emptyDays(weekStart);
+  const companyIds = new Set(companyProjectIds(db, companyId));
+  const days = emptyDays(weekStart).map((day) => ({ ...day, punches: [] }));
   let regular = 0;
   let overtime = 0;
   let total = 0;
-  for (const projectId of companyProjectIds(db, companyId)) {
+  for (const projectId of companyIds) {
     const summary = summarizePunches(punches, weekEnding, projectId);
     regular = round2(regular + summary.regular);
     overtime = round2(overtime + summary.overtime);
@@ -874,6 +874,18 @@ function companyWeekHours(db, employeeId, companyId, now) {
       const slot = days.find((row) => row.date === day.date);
       if (slot) slot.hours = round2(slot.hours + day.hours);
     }
+  }
+  for (const punch of punches) {
+    if (!companyIds.has(punch.project_id)) continue;
+    const date = chicagoDate(punch.clock_in_at);
+    if (date < weekStart || date > weekEnding) continue;
+    const slot = days.find((row) => row.date === date);
+    if (!slot) continue;
+    slot.punches.push({
+      clockInAt: punch.clock_in_at,
+      clockOutAt: punch.clock_out_at,
+      hours: punch.clock_out_at ? punch.hours : null,
+    });
   }
   return { weekStart, weekEnding, days, regular, overtime, total };
 }
@@ -932,7 +944,7 @@ function openCompanyPunch(db, employeeId, companyId) {
   return (
     db
       .prepare(
-        `SELECT p.clock_in_at, pr.id AS site_id, pr.name AS site_name
+        `SELECT p.clock_in_at
          FROM punches p
          JOIN projects pr ON pr.id = p.project_id
          WHERE p.employee_id = ? AND p.clock_out_at IS NULL AND pr.company_id = ?
@@ -955,7 +967,7 @@ export function portalWorkerQuickView(db, company, employeeId, now = new Date())
     .prepare(
       `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
               e.in_house_foreman, e.company_id, e.active, e.role,
-              p.name AS assigned_site_name, p.company_id AS assigned_company_id
+              p.company_id AS assigned_company_id
        FROM employees e
        LEFT JOIN projects p ON p.id = e.assigned_project_id
        WHERE e.id = ?`,
@@ -969,19 +981,14 @@ export function portalWorkerQuickView(db, company, employeeId, now = new Date())
     worker.company_id === company.id || worker.assigned_company_id === company.id;
   if (!onCompany && !open) throw fail(404, "Worker not found.");
 
-  const assignedSite =
-    worker.assigned_company_id === company.id ? worker.assigned_site_name || null : null;
-
   return {
     id: worker.id,
     name: worker.name,
     trade: tradeLabel(worker.trade),
-    assignedSite,
     assignedForeman: worker.assigned_foreman || "",
     phone: workerPhone(db, worker.id),
     onSite: Boolean(open),
     clockInAt: open?.clock_in_at || null,
-    siteName: open?.site_name || assignedSite,
     thisWeek: companyWeekHours(db, worker.id, company.id, now),
     recentTimesheets: recentCompanyTimesheets(db, worker.id, company.id),
   };

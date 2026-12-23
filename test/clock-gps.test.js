@@ -144,6 +144,7 @@ test("a timed-out reverse geocode falls back to GPS coordinates, not the company
     );
     assignProject(db, site.id, company.id, "test");
     db.prepare("UPDATE employees SET assigned_project_id = ?, company_id = ? WHERE id = ?").run(site.id, company.id, worker.id);
+    await setCompanyPortal(db, company.id, { username: "zz.demo", pin: "135790", active: true }, "test");
     const login = await request(base, "/api/login", {
       method: "POST",
       body: { username: "crew.one", pin: "246810" },
@@ -159,6 +160,16 @@ test("a timed-out reverse geocode falls back to GPS coordinates, not the company
     assert.equal(clockIn.response.status, 200);
     assert.equal(clockIn.data.punch.clockInAddress, "33.0198, -96.6989");
     assert.equal(clockIn.data.punch.clockInAddress.includes("Main St"), false);
+
+    const portal = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.demo", pin: "135790" },
+    });
+    const dash = await request(base, "/api/portal/dashboard", { token: portal.data.token });
+    assert.equal(dash.response.status, 200);
+    assert.equal(dash.data.sites[0].address, "");
+    assert.equal(dash.text.includes("33.0198"), false);
+    assert.equal(dash.text.includes("-96.6989"), false);
   } finally {
     await harness.close();
   }

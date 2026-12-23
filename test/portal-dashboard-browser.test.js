@@ -132,6 +132,8 @@ test("partner login lands on the dashboard with site, trade, and bill rate", { t
     assert.match(dash, /Who's on site/);
     assert.match(dash, /Ana HVAC/);
     assert.match(dash, /2500 Commerce St, Dallas, TX/);
+    assert.equal(dash.includes("32.7766"), false);
+    assert.equal(dash.includes("-96.7970"), false);
     assert.equal(dash.includes("100 Main St"), false);
     assert.match(dash, /Commercial HVAC/);
     assert.match(dash, /Sheet Metal/);

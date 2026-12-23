@@ -293,3 +293,60 @@ test("partner dashboard is company-scoped and never returns pay rates", async ()
     await harness.close();
   }
 });
+
+test("partner dashboard hides GPS coordinates when the stored site address is only lat/lng", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const admin = await createEmployee(db, {
+      username: "office.admin",
+      name: "Office Admin",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const worker = await createEmployee(db, {
+      username: "ana.hvac",
+      name: "Ana HVAC",
+      pin: "246810",
+    });
+    const site = createProject(db, { name: "ZZ Demo Yard", ownerId: admin.id });
+    const company = createCompany(
+      db,
+      { name: "ZZ Demo Mechanical", ownerId: admin.id, address: "100 Main St", city: "Dallas" },
+      "test",
+    );
+    assignProject(db, site.id, company.id, "test");
+    db.prepare("UPDATE employees SET trade = ?, assigned_project_id = ?, company_id = ? WHERE id = ?").run(
+      "Commercial HVAC",
+      site.id,
+      company.id,
+      worker.id,
+    );
+    db.prepare(
+      `INSERT INTO punches (
+         id, employee_id, project_id, clock_in_at, clock_out_at, hours, in_status, out_status, in_lat, in_lng, in_address
+       ) VALUES (?, ?, ?, ?, NULL, NULL, 'captured', NULL, 32.7766, -96.7970, ?)`,
+    ).run(crypto.randomUUID(), worker.id, site.id, "2026-12-23T14:00:00.000Z", "32.7766, -96.7970");
+    db.prepare("UPDATE projects SET site_address = ? WHERE id = ?").run("32.7766, -96.7970", site.id);
+    await setCompanyPortal(db, company.id, { username: "zz.demo", pin: "135790", active: true }, "test");
+
+    const companyLogin = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.demo", pin: "135790" },
+    });
+    const dash = await request(base, "/api/portal/dashboard", { token: companyLogin.data.token });
+    assert.equal(dash.response.status, 200);
+    assert.equal(dash.data.sites[0].address, "");
+    assert.equal(dash.text.includes("32.7766"), false);
+    assert.equal(dash.text.includes("-96.7970"), false);
+    assert.equal(dash.text.includes("32.78"), false);
+    assertNoPayLeak(dash.data);
+
+    db.prepare("UPDATE punches SET in_address = ? WHERE project_id = ?").run("2500 Commerce St, Dallas, TX", site.id);
+    const withStreet = await request(base, "/api/portal/dashboard", { token: companyLogin.data.token });
+    assert.equal(withStreet.data.sites[0].address, "2500 Commerce St, Dallas, TX");
+    assert.equal(withStreet.text.includes("32.7766"), false);
+  } finally {
+    await harness.close();
+  }
+});

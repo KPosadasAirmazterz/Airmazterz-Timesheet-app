@@ -1289,6 +1289,46 @@ a.ghost.packet-link {
   margin: 0;
 }
 
+.quick-days {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quick-day {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.quick-day .day-hours {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.quick-day-punches {
+  grid-column: 1 / -1;
+}
+
+.quick-day-punches p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-day-punches p + p {
+  margin-top: 4px;
+}
+
 .quick-sheets {
   list-style: none;
   margin: 8px 0 0;

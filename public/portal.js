@@ -57,6 +57,14 @@ function formatWhen(iso) {
   }).format(new Date(iso));
 }
 
+function formatClockTime(iso) {
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "America/Chicago",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
 function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
   if (!Number.isFinite(rounded)) return "0";
@@ -351,7 +359,6 @@ function weekMetrics(week) {
 function fillWorkerDrop(drop, payload) {
   drop.replaceChildren();
   drop.append(infoLine(t("Trade"), tradeText(payload.trade)));
-  if (payload.assignedSite) drop.append(infoLine(t("Job site"), payload.assignedSite));
   if (payload.assignedForeman) {
     drop.append(infoLine(t("Foreman"), payload.assignedForeman));
   }
@@ -370,8 +377,10 @@ function fillWorkerDrop(drop, payload) {
   weekHint.className = "hint";
   weekHint.textContent = weekLine(week);
   drop.append(hoursHeading, weekHint);
-  if (Number(week.total) > 0) {
-    drop.append(dayList(week.days), weekMetrics(week));
+  const hasPunches = (week.days || []).some((day) => (day.punches || []).length);
+  if (Number(week.total) > 0 || hasPunches) {
+    drop.append(weekPunchDays(week.days));
+    if (Number(week.total) > 0) drop.append(weekMetrics(week));
   } else {
     const emptyHours = document.createElement("p");
     emptyHours.className = "hint";
@@ -515,6 +524,37 @@ function dayList(days) {
     hours.className = "day-hours";
     hours.textContent = formatHours(day.hours);
     item.append(label, hours);
+    list.append(item);
+  }
+  return list;
+}
+
+function weekPunchDays(days) {
+  const list = document.createElement("ul");
+  list.className = "quick-days";
+  for (const day of days || []) {
+    const item = document.createElement("li");
+    item.className = "quick-day";
+    const label = document.createElement("span");
+    label.className = "day-label";
+    label.textContent = weekdayShort(day.day);
+    const hours = document.createElement("span");
+    hours.className = "day-hours";
+    hours.textContent = formatHours(day.hours);
+    item.append(label, hours);
+    const punches = day.punches || [];
+    if (punches.length) {
+      const pairs = document.createElement("div");
+      pairs.className = "quick-day-punches";
+      for (const punch of punches) {
+        const line = document.createElement("p");
+        const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
+        const punchHours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
+        line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${punchHours}`;
+        pairs.append(line);
+      }
+      item.append(pairs);
+    }
     list.append(item);
   }
   return list;
