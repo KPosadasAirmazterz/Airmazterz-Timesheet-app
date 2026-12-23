@@ -683,6 +683,26 @@ body:has(#dash:not([hidden])) .lang-bar {
   font-weight: 750;
 }
 
+.week-hours {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.week-tip {
+  position: fixed;
+  z-index: 20;
+  max-width: min(22rem, calc(100vw - 16px));
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #151821;
+  color: #f4f1ea;
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(8, 10, 14, 0.28);
+}
+
 .document-row {
   padding: 10px 0;
   border-top: 1px solid var(--line);

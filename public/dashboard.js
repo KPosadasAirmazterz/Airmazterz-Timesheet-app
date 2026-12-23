@@ -1573,7 +1573,7 @@ function renderRosterList(payload) {
         assignmentCell(worker),
         el("td", null, formatPay(worker.hourlyRate)),
         statusCell(worker),
-        weekHoursCell(worker),
+        weekHoursCell(worker, payload.weekStart, payload.weekEnd),
         el("td", null, String(worker.jobCount)),
       );
       body.append(row);
@@ -1720,7 +1720,12 @@ function renderProfile(worker) {
   card.append(detailLine("Pay rate", formatPay(worker.hourlyRate)));
   card.append(detailLine("Status", statusLabel(worker.active)));
   card.append(detailLine("Jobs", String(worker.jobCount)));
-  card.append(detailLine(t("This week"), t("{hours} hours", { hours: formatHours(worker.weekHours) })));
+  const weekLine = el("p", "detail");
+  weekLine.append(`${t("This week")}: `);
+  const weekHours = el("span", null, t("{hours} hours", { hours: formatHours(worker.weekHours) }));
+  bindWeekHover(weekHours, worker.weekStart, worker.weekEnd);
+  weekLine.append(weekHours);
+  card.append(weekLine);
   if (worker.weekStart && worker.weekEnd) {
     card.append(
       el(
@@ -3686,9 +3691,55 @@ function bind() {
   });
 }
 
-function weekHoursCell(worker) {
+function weekHoursLabel(weekStart, weekEnd) {
+  if (!weekStart || !weekEnd) return "";
+  return t("Monday {start} through Sunday {end}, Central Time.", {
+    start: formatWeekDate(weekStart),
+    end: formatWeekDate(weekEnd),
+  });
+}
+
+function bindWeekHover(node, weekStart, weekEnd) {
+  const label = weekHoursLabel(weekStart, weekEnd);
+  if (!label) return;
+  node.classList.add("week-hours");
+  node.tabIndex = 0;
+  node.title = label;
+  node.dataset.weekLabel = label;
+  node.setAttribute("aria-label", `${node.textContent}. ${label}`);
+  node.addEventListener("mouseenter", () => showWeekTip(node));
+  node.addEventListener("mouseleave", hideWeekTip);
+  node.addEventListener("focus", () => showWeekTip(node));
+  node.addEventListener("blur", hideWeekTip);
+}
+
+function showWeekTip(node) {
+  let tip = document.querySelector("#week-tip");
+  if (!tip) {
+    tip = el("div", "week-tip");
+    tip.id = "week-tip";
+    tip.setAttribute("role", "tooltip");
+    document.body.append(tip);
+  }
+  tip.textContent = node.dataset.weekLabel || "";
+  tip.hidden = false;
+  const box = node.getBoundingClientRect();
+  const left = Math.min(Math.max(8, box.left), window.innerWidth - tip.offsetWidth - 8);
+  const below = box.bottom + 6;
+  const top = below + tip.offsetHeight > window.innerHeight - 8 ? box.top - tip.offsetHeight - 6 : below;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${Math.max(8, top)}px`;
+}
+
+function hideWeekTip() {
+  const tip = document.querySelector("#week-tip");
+  if (tip) tip.hidden = true;
+}
+
+function weekHoursCell(worker, weekStart, weekEnd) {
   const cell = el("td", null, t("{hours} hours", { hours: formatHours(worker.weekHours) }));
   cell.dataset.weekHours = worker.id;
+  bindWeekHover(cell, weekStart, weekEnd);
   return cell;
 }
 
