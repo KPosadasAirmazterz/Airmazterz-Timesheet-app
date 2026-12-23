@@ -27,6 +27,7 @@ const dash = document.querySelector("#dash");
 const who = document.querySelector("#who");
 const navWho = document.querySelector("#nav-who");
 const scopeSwitch = document.querySelector("#scope-switch");
+const companyListSwitch = document.querySelector("#company-list-switch");
 const dashError = document.querySelector("#dash-error");
 const dashStatus = document.querySelector("#dash-status");
 const panels = {
@@ -61,6 +62,8 @@ const state = {
   retention: null,
   pendingDelete: null,
   pendingCompanyDelete: null,
+  pendingCompanyArchive: null,
+  companyArchived: false,
   bound: false,
   passkeyReady: false,
   companyTab: null,
@@ -770,7 +773,7 @@ function renderSite(site, companyId, payload) {
 
   const move = el("div", "dash-pair");
   const moveSelect = selectEl(
-    [{ value: "", label: t("Unassigned") }, ...payload.allCompanies.map((company) => ({ value: company.id, label: company.name }))],
+    [{ value: "", label: t("Unassigned") }, ...pickerCompanies(payload, companyId).map((company) => ({ value: company.id, label: company.name }))],
     companyId || "",
   );
   moveSelect.className = "move-company";
@@ -1071,6 +1074,7 @@ function renderCompanyCard(company, payload) {
   view.append(el("h2", null, company.name));
   const badge = el("p", company.active ? "badge" : "badge off", company.active ? t("Active") : t("Inactive"));
   view.append(badge);
+  if (company.archived) view.append(el("p", "badge off", t("Archived")));
   view.append(detailLine(t("Contact"), company.contactName));
   view.append(detailLine(t("Phone"), company.phone));
   view.append(detailLine(t("Email"), company.email));
@@ -1123,7 +1127,7 @@ function renderCompanyCard(company, payload) {
   addSite.type = "submit";
   siteForm.append(el("h3", "span-2", t("Add site / project")), field(t("Site name or address"), siteName, "span-2"), addSite);
   view.append(siteForm);
-  view.append(renderCompanyDelete(company, payload));
+  view.append(renderCompanyFooter(company, payload));
 
   const form = el("form", "company-edit dash-form");
   form.hidden = true;
@@ -1228,6 +1232,57 @@ function companyDeleteCounts(company, payload) {
     files: (company.attachments || []).length + (company.proposals || []).length,
     login: company.portalUsername ? 1 : 0,
   };
+}
+
+function renderCompanyFooter(company, payload) {
+  const footer = el("section", "company-card-footer");
+  footer.append(company.archived ? renderCompanyUnarchive(company) : renderCompanyArchive(company));
+  footer.append(renderCompanyDelete(company, payload));
+  return footer;
+}
+
+function renderCompanyArchive(company) {
+  const block = el("section", "company-archive");
+  block.append(el("h3", null, t("Archive company")));
+  block.append(el("p", "hint", t("This hides the company and turns off partner login. Records stay.")));
+  const pending = state.pendingCompanyArchive;
+  if (!pending || pending.id !== company.id) {
+    const button = el("button", "ghost", t("Archive"));
+    button.type = "button";
+    button.dataset.archiveCompany = company.id;
+    button.dataset.companyName = company.name;
+    block.append(button);
+    return block;
+  }
+  const box = el("div", "banner company-archive-box");
+  box.id = "company-archive-confirm";
+  box.setAttribute("role", "alert");
+  box.append(el("p", null, t("Archive {name}?", { name: company.name })));
+  box.append(el("p", "hint", t("Partner login and foreman login will stop until you unarchive. Timesheets, invoices, crew, sites, and documents stay.")));
+  const row = el("div", "button-row");
+  const confirm = el("button", "primary-dark", t("Confirm"));
+  confirm.type = "button";
+  confirm.dataset.confirmCompanyArchive = company.id;
+  confirm.dataset.companyName = company.name;
+  const cancel = el("button", "ghost", t("Cancel"));
+  cancel.type = "button";
+  cancel.dataset.cancelCompanyArchive = "1";
+  row.append(confirm, cancel);
+  box.append(row);
+  block.append(box);
+  return block;
+}
+
+function renderCompanyUnarchive(company) {
+  const block = el("section", "company-archive");
+  block.append(el("h3", null, t("Unarchive company")));
+  block.append(el("p", "hint", t("This puts the company back on the Companies list and turns partner login on again.")));
+  const button = el("button", "primary-dark", t("Unarchive"));
+  button.type = "button";
+  button.dataset.unarchiveCompany = company.id;
+  button.dataset.companyName = company.name;
+  block.append(button);
+  return block;
 }
 
 function renderCompanyDelete(company, payload) {
@@ -1533,15 +1588,56 @@ async function saveRate(block, epoch) {
   }
 }
 
+function pickerCompanies(payload, currentId) {
+  return (payload.allCompanies || []).filter((company) => !company.archived || company.id === currentId);
+}
+
+function setCompanyList(archived) {
+  state.companyArchived = Boolean(archived);
+  state.companyTab = null;
+  state.pendingCompanyDelete = null;
+  state.pendingCompanyArchive = null;
+  document.querySelector("#company-list-open").setAttribute("aria-pressed", archived ? "false" : "true");
+  document.querySelector("#company-list-archived").setAttribute("aria-pressed", archived ? "true" : "false");
+}
+
 function renderCompanies(payload, assignments) {
   panels.companies.replaceChildren();
   payload.assignments = assignments;
   const intro = el(
     "p",
     "hint",
-    payload.scope === "mine" ? t("Mine · companies and job sites you own.") : t("All · every company and job site."),
+    state.companyArchived
+      ? t("Archived companies. Unarchive puts a company back on the main list.")
+      : payload.scope === "mine"
+        ? t("Mine · companies and job sites you own.")
+        : t("All · every company and job site."),
   );
   const columns = el("div", "dash-columns");
+  if (state.companyArchived) {
+    if (payload.companies.length === 0) {
+      columns.append(el("p", "empty-copy", t("No archived companies.")));
+    } else {
+      const tabs = el("div", "company-tabs");
+      tabs.setAttribute("role", "tablist");
+      tabs.setAttribute("aria-label", t("Archived"));
+      if (!payload.companies.some((company) => company.id === state.companyTab)) {
+        state.companyTab = payload.companies[0].id;
+      }
+      for (const company of payload.companies) {
+        const tab = el("button", null, company.name);
+        tab.type = "button";
+        tab.dataset.companyTab = company.id;
+        tab.setAttribute("aria-selected", company.id === state.companyTab ? "true" : "false");
+        tabs.append(tab);
+      }
+      columns.append(tabs);
+      const selected = payload.companies.find((company) => company.id === state.companyTab) || payload.companies[0];
+      columns.append(renderCompanyCard(selected, payload));
+    }
+    panels.companies.append(intro, columns);
+    return;
+  }
   const createCard = el("section", "card span-2");
   createCard.id = "add-company-card";
   createCard.append(el("h2", null, t("Add company")));
@@ -1784,7 +1880,11 @@ function renderRosterList(payload) {
   const companies = [{ value: "", label: t("All companies") }].concat(
     (payload.companies || []).map((company) => ({
       value: company.id,
-      label: company.active ? company.name : `${company.name} (inactive)`,
+      label: company.archived
+        ? `${company.name} (${t("Archived")})`
+        : company.active
+          ? company.name
+          : `${company.name} (inactive)`,
     })),
   );
   const company = selectEl(companies, state.rosterCompany);
@@ -1874,10 +1974,12 @@ function renderAddEmployee(payload) {
   const pin = workerPin.input;
   pin.name = "pin";
   pin.minLength = 6;
-  const companyOptions = payload.companies.map((company) => ({
-    value: company.id,
-    label: company.active ? company.name : `${company.name} (inactive)`,
-  }));
+  const companyOptions = payload.companies
+    .filter((company) => !company.archived)
+    .map((company) => ({
+      value: company.id,
+      label: company.active ? company.name : `${company.name} (inactive)`,
+    }));
   const company = selectEl([{ value: "", label: t("No company yet") }, ...companyOptions], "");
   company.name = "companyId";
   const rate = document.createElement("input");
@@ -2002,9 +2104,10 @@ function renderProfile(worker) {
   noCompany.textContent = t("No company");
   companySelect.append(noCompany);
   for (const company of state.rosterCompanies || []) {
+    if (company.archived && company.id !== worker.companyId) continue;
     const option = document.createElement("option");
     option.value = company.id;
-    option.textContent = company.name;
+    option.textContent = company.archived ? `${company.name} (${t("Archived")})` : company.name;
     companySelect.append(option);
   }
   companySelect.value = worker.companyId || "";
@@ -2608,7 +2711,7 @@ async function loadOut() {
 
 async function loadCompanies() {
   const [payload, assignments] = await Promise.all([
-    api(`/api/admin/companies?scope=${state.scope}`),
+    api(`/api/admin/companies?scope=${state.scope}${state.companyArchived ? "&archived=1" : ""}`),
     api("/api/admin/assignments"),
   ]);
   state.companiesPayload = payload;
@@ -2881,6 +2984,7 @@ async function showTab(tab) {
     tab === "phones" ||
     tab === "keys" ||
     tab === "records";
+  companyListSwitch.hidden = tab !== "companies";
   armTimer();
   if (tab === "out") await loadOut();
   else if (tab === "mailbox") await loadMailbox();
@@ -3102,6 +3206,20 @@ function bind() {
       setStatus("");
       if (state.tab === "out") await loadOut();
       if (state.tab === "companies") await loadCompanies();
+    });
+  });
+  document.querySelector("#company-list-open").addEventListener("click", () => {
+    guard(async () => {
+      setCompanyList(false);
+      setStatus("");
+      await loadCompanies();
+    });
+  });
+  document.querySelector("#company-list-archived").addEventListener("click", () => {
+    guard(async () => {
+      setCompanyList(true);
+      setStatus("");
+      await loadCompanies();
     });
   });
 
@@ -3700,6 +3818,7 @@ function bind() {
     if (tab) {
       state.companyTab = tab.dataset.companyTab;
       state.pendingCompanyDelete = null;
+      state.pendingCompanyArchive = null;
       if (state.companiesPayload && state.assignmentsPayload) {
         renderCompanies(state.companiesPayload, state.assignmentsPayload);
       } else {
@@ -3735,8 +3854,47 @@ function bind() {
       });
       return;
     }
+    if (button.dataset.archiveCompany) {
+      state.pendingCompanyArchive = { id: button.dataset.archiveCompany };
+      state.pendingCompanyDelete = null;
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.cancelCompanyArchive) {
+      state.pendingCompanyArchive = null;
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.confirmCompanyArchive) {
+      const id = button.dataset.confirmCompanyArchive;
+      const name = button.dataset.companyName;
+      guard(async () => {
+        await api(`/api/admin/companies/${id}/archive`, { method: "POST", body: { confirm: true } });
+        state.pendingCompanyArchive = null;
+        if (state.companyTab === id) state.companyTab = null;
+        await loadCompanies();
+        setStatus(t("Archived {name}.", { name }));
+      });
+      return;
+    }
+    if (button.dataset.unarchiveCompany) {
+      const id = button.dataset.unarchiveCompany;
+      const name = button.dataset.companyName;
+      guard(async () => {
+        await api(`/api/admin/companies/${id}/unarchive`, { method: "POST", body: {} });
+        if (state.companyTab === id) state.companyTab = null;
+        await loadCompanies();
+        setStatus(t("Unarchived {name}.", { name }));
+      });
+      return;
+    }
     if (button.dataset.deleteCompany) {
       state.pendingCompanyDelete = { id: button.dataset.deleteCompany, step: 1 };
+      state.pendingCompanyArchive = null;
       if (state.companiesPayload && state.assignmentsPayload) {
         renderCompanies(state.companiesPayload, state.assignmentsPayload);
       }

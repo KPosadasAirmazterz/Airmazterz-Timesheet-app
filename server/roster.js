@@ -281,12 +281,13 @@ function notesFor(db, employeeId) {
 export function rosterPage(db) {
   const counts = jobCounts(db);
   const companies = db
-    .prepare("SELECT id, name, active, address, city FROM companies ORDER BY name COLLATE NOCASE")
+    .prepare("SELECT id, name, active, archived, address, city FROM companies ORDER BY name COLLATE NOCASE")
     .all()
     .map((company) => ({
       id: company.id,
       name: company.name,
       active: company.active === 1,
+      archived: company.archived === 1,
       sites: db
         .prepare("SELECT id, name, active FROM projects WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE")
         .all(company.id)
@@ -334,8 +335,9 @@ export async function createRosterWorker(db, employee, body) {
   const pin = typeof input.pin === "string" && input.pin.trim() ? input.pin.trim() : randomPin();
   const companyId = typeof input.companyId === "string" ? input.companyId.trim() : "";
   if (companyId) {
-    const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(companyId);
+    const company = db.prepare("SELECT id, archived FROM companies WHERE id = ?").get(companyId);
     if (!company) fail(400, "Company not found.");
+    if (company.archived === 1) fail(400, "That company is archived.");
   }
   if (input.active != null && typeof input.active !== "boolean") fail(400, "Status must be active or deactivated.");
   if (!isSuperAdmin(employee.role) && hourlyRateProvided(input.hourlyRate)) {
