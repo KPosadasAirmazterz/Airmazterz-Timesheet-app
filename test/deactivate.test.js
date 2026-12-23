@@ -162,7 +162,7 @@ test("an admin button deactivates a worker and a job site", async () => {
     const clocked = await request(base, "/api/clock", {
       method: "POST",
       token: workerToken,
-      body: { action: "in", location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(clocked.response.status, 200, clocked.data?.error);
     const clockedOut = await request(base, "/api/clock", {
@@ -241,7 +241,7 @@ test("an admin button deactivates a worker and a job site", async () => {
     const stillClock = await request(base, "/api/clock", {
       method: "POST",
       token: workerToken,
-      body: { action: "in", location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(stillClock.response.status, 401);
     const stillLogin = await request(base, "/api/login", {
@@ -289,7 +289,7 @@ test("an admin button deactivates a worker and a job site", async () => {
     const back = await request(base, "/api/clock", {
       method: "POST",
       token: again.data.token,
-      body: { action: "in", location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(back.response.status, 200, back.data?.error);
     await request(base, "/api/clock", {
@@ -342,7 +342,7 @@ test("an admin button deactivates a worker and a job site", async () => {
     const noClock = await request(base, "/api/clock", {
       method: "POST",
       token: again.data.token,
-      body: { action: "in", location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(noClock.response.status, 400);
     const companies = await request(base, "/api/admin/companies?scope=all", { token: adminToken });
@@ -354,7 +354,7 @@ test("an admin button deactivates a worker and a job site", async () => {
     const person = review.data.employees.find((row) => row.name === "ZZ Worker");
     assert.ok(person.total >= 6.5);
     assert.equal(
-      person.projects.some((row) => row.projectName === "ZZ Demo Co — ZZ Yard"),
+      person.projects.some((row) => row.projectName.includes("ZZ Yard") && !row.projectName.includes("Main St")),
       true,
     );
     const siteAudit = db

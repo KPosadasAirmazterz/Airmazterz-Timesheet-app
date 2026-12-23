@@ -579,7 +579,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
       body: {
         action: "in",
         projectId: spare.id,
-        location: { status: "no_location", reason: "GPS location is unavailable." },
+        location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() },
       },
     });
     assert.equal(clockIn.response.status, 200);

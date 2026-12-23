@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#f6f3ef">
-    <title>Airmazterz Approval</title>
+    <title>Airmazterz Partner Dashboard</title>
     <script src="/theme-boot.js"></script>
     <link rel="stylesheet" href="/styles.css">
   </head>
-  <body data-title="Airmazterz Approval">
+  <body data-title="Airmazterz Partner Dashboard">
     <div id="login-view" class="login-screen">
       <main class="login-card">
         <div class="theme-switch" data-theme-switch></div>
@@ -34,17 +34,19 @@
       <header class="topbar">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1 data-i18n="Approval">Approval</h1>
+          <h1 data-i18n="Partner Dashboard">Partner Dashboard</h1>
           <p id="session-name" class="session-name" data-i18n="Signed in">Signed in</p>
           <p id="signin-note" class="hint" hidden></p>
         </div>
         <div class="top-actions">
           <div class="theme-switch" data-theme-switch></div>
           <button type="button" class="lang-toggle ghost">Español</button>
+          <button id="change-pin" type="button" class="ghost" aria-expanded="false" aria-controls="change-pin-card" data-i18n="Change PIN">Change PIN</button>
           <button id="logout" type="button" class="ghost" data-i18n="Log out">Log out</button>
         </div>
       </header>
-      <section id="change-pin-card" class="card" aria-labelledby="change-pin-heading">
+      <div id="pin-changed-banner" class="banner success" role="status" tabindex="-1" hidden></div>
+      <section id="change-pin-card" class="card" aria-labelledby="change-pin-heading" hidden>
         <h2 id="change-pin-heading" data-i18n="Change PIN">Change PIN</h2>
         <p class="hint" data-i18n="Enter the current PIN, then a new PIN of 6 to 8 digits. It cannot be all one digit or a straight run such as 123456.">Enter the current PIN, then a new PIN of 6 to 8 digits. It cannot be all one digit or a straight run such as 123456.</p>
         <form id="change-pin-form">
@@ -55,15 +57,23 @@
           <label for="repeat-pin" data-i18n="Repeat new PIN">Repeat new PIN</label>
           <input id="repeat-pin" name="repeatPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="6" maxlength="8" required>
           <p id="change-pin-error" class="form-error" role="alert" hidden></p>
-          <div id="change-pin-success" class="banner success" role="status" hidden></div>
-          <button id="change-pin-submit" type="submit" class="primary-dark" data-i18n="Change PIN">Change PIN</button>
+          <div class="button-row">
+            <button id="change-pin-submit" type="submit" class="primary-dark" data-i18n="Change PIN">Change PIN</button>
+            <button id="change-pin-cancel" type="button" class="ghost" data-i18n="Cancel">Cancel</button>
+          </div>
         </form>
       </section>
-      <div id="pin-changed-banner" class="banner success" role="status" hidden></div>
-      <button id="show-change-pin" type="button" class="text-button" hidden data-i18n="Change PIN">Change PIN</button>
+      <section id="partner-dashboard" class="stack" aria-labelledby="dashboard-heading">
+        <h2 id="dashboard-heading" class="section-heading" data-i18n="Who's on site">Who's on site</h2>
+        <div id="on-site" class="card"></div>
+        <div id="site-list" class="stack"></div>
+      </section>
+      <h2 id="queue-heading" class="section-heading" data-i18n="Timesheets waiting">Timesheets waiting</h2>
       <p id="queue-error" class="form-error" hidden></p>
       <div id="queue" class="stack"></div>
-      <p id="queue-empty" class="hint" hidden data-i18n="No timesheets are waiting.">No timesheets are waiting.</p>
+      <section id="queue-empty" class="card queue-empty" hidden>
+        <p data-i18n="No timesheets are waiting.">No timesheets are waiting.</p>
+      </section>
     </div>
     <script type="module" src="/theme.js"></script>
     <script type="module" src="/portal.js"></script>

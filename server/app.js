@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { fillHirePage } from "../public/hire-content.js";
+import { defaultReverseGeocode } from "./geocode.js";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
 import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
@@ -57,6 +58,7 @@ import {
 import {
   approveTimesheet,
   flagTimesheet,
+  portalDashboard,
   portalLogin,
   portalQueue,
   readCompanySession,
@@ -145,6 +147,7 @@ export function createApp(db, options = {}) {
   const uploadDir = options.uploadDir;
   const maxUploadBytes = uploadByteLimit(options.maxUploadBytes);
   const webauthn = options.webauthn || {};
+  const reverseGeocode = options.reverseGeocode || defaultReverseGeocode();
 
   app.use(securityHeaders);
   app.use((req, res, next) => {
@@ -358,20 +361,16 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/clock", requireSession, (req, res, next) => {
+  app.post("/api/clock", requireSession, asyncRoute(async (req, res) => {
+    const punch = await clock(db, req.employee, req.body, reverseGeocode);
+    let week = null;
     try {
-      const punch = clock(db, req.employee, req.body);
-      let week = null;
-      try {
-        week = weekPayload(db, req.employee.id);
-      } catch {
-        week = null;
-      }
-      res.json({ punch, week });
-    } catch (error) {
-      next(error);
+      week = weekPayload(db, req.employee.id);
+    } catch {
+      week = null;
     }
-  });
+    res.json({ punch, week });
+  }));
 
   app.post("/api/timesheets", requireSession, (req, res, next) => {
     try {
@@ -965,6 +964,14 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.get("/api/portal/dashboard", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalDashboard(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
     try {

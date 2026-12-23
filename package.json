@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server/index.js",
     "cli": "node server/cli.js",
-    "test": "FIELD_ENCRYPTION_KEY=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd node --test --test-reporter=spec test/*.test.js"
+    "test": "FIELD_ENCRYPTION_KEY=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd REVERSE_GEOCODE=coordinates node --test --test-reporter=spec test/*.test.js"
   },
   "repository": {
     "type": "git",

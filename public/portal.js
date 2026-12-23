@@ -2,7 +2,6 @@ import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18
 import { isValidISODate } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.portal";
-const PIN_CHANGED_KEY = "airmazterz.portal.pinChanged";
 
 const loginView = document.querySelector("#login-view");
 const appView = document.querySelector("#app-view");
@@ -18,14 +17,21 @@ const signinNote = document.querySelector("#signin-note");
 const queue = document.querySelector("#queue");
 const queueEmpty = document.querySelector("#queue-empty");
 const queueError = document.querySelector("#queue-error");
+const onSiteBox = document.querySelector("#on-site");
+const siteList = document.querySelector("#site-list");
 const changePinCard = document.querySelector("#change-pin-card");
+const changePinButton = document.querySelector("#change-pin");
+const changePinForm = document.querySelector("#change-pin-form");
+const changePinCancel = document.querySelector("#change-pin-cancel");
+const changePinError = document.querySelector("#change-pin-error");
+const changePinSubmit = document.querySelector("#change-pin-submit");
 const pinChangedBanner = document.querySelector("#pin-changed-banner");
-const showChangePinButton = document.querySelector("#show-change-pin");
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
   company: null,
   foreman: null,
+  pinChanged: false,
 };
 
 function formatCalendar(iso) {
@@ -107,28 +113,163 @@ function showLogin(message) {
   loginError.textContent = message || "";
   loginSubmit.disabled = false;
   loginSubmit.textContent = t("Log in");
+  loginPin.value = "";
 }
 
-function pinAlreadyChanged() {
-  return sessionStorage.getItem(PIN_CHANGED_KEY) === "1";
+function paintPinChangedBanner() {
+  pinChangedBanner.hidden = !state.pinChanged;
+  pinChangedBanner.textContent = state.pinChanged ? t("PIN changed.") : "";
 }
 
-function paintPinChangeState() {
-  const changed = pinAlreadyChanged();
-  changePinCard.hidden = changed;
-  showChangePinButton.hidden = !changed;
-  pinChangedBanner.hidden = !changed;
-  pinChangedBanner.textContent = changed ? t("PIN changed.") : "";
+function resetChangePinForm() {
+  changePinForm.reset();
+  changePinError.hidden = true;
+  changePinError.textContent = "";
+  changePinSubmit.disabled = false;
 }
 
-function markPinChanged() {
-  sessionStorage.setItem(PIN_CHANGED_KEY, "1");
-  paintPinChangeState();
+function closeChangePin({ restoreFocus = false } = {}) {
+  changePinCard.hidden = true;
+  changePinButton.setAttribute("aria-expanded", "false");
+  resetChangePinForm();
+  if (restoreFocus && !appView.hidden) changePinButton.focus();
 }
 
-function clearPinChanged() {
-  sessionStorage.removeItem(PIN_CHANGED_KEY);
-  paintPinChangeState();
+function openChangePin() {
+  state.pinChanged = false;
+  paintPinChangedBanner();
+  resetChangePinForm();
+  changePinCard.hidden = false;
+  changePinButton.setAttribute("aria-expanded", "true");
+  changePinForm.currentPin.focus();
+}
+
+function clearPortalChrome() {
+  state.pinChanged = false;
+  paintPinChangedBanner();
+  closeChangePin();
+  queueError.hidden = true;
+  queueError.textContent = "";
+  queue.replaceChildren();
+  queueEmpty.hidden = true;
+  onSiteBox.replaceChildren();
+  siteList.replaceChildren();
+}
+
+function money(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "";
+  return new Intl.NumberFormat(locale(), { style: "currency", currency: "USD" }).format(amount);
+}
+
+function tradeText(trade) {
+  const value = String(trade || "").trim();
+  if (!value || value === "Unspecified") return t("Unspecified");
+  return t(value);
+}
+
+function renderOnSite(people) {
+  onSiteBox.replaceChildren();
+  if (!people.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = t("Nobody is on site right now.");
+    onSiteBox.append(empty);
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "on-site-list";
+  for (const person of people) {
+    const item = document.createElement("li");
+    const who = document.createElement("span");
+    who.className = "worker-copy";
+    const name = document.createElement("strong");
+    name.textContent = person.name;
+    const trade = document.createElement("span");
+    trade.className = "hint";
+    trade.textContent = tradeText(person.trade);
+    who.append(name, trade);
+    const status = document.createElement("span");
+    status.className = "worker-status on-site";
+    status.textContent = t("Clocked in at {when}", { when: formatWhen(person.clockInAt) });
+    item.append(who, status);
+    list.append(item);
+  }
+  onSiteBox.append(list);
+}
+
+function renderSite(site) {
+  const card = document.createElement("section");
+  card.className = "card site-card";
+  card.dataset.siteId = site.id;
+  const title = document.createElement("h2");
+  title.textContent = site.name;
+  const address = document.createElement("p");
+  address.className = "site-meta";
+  address.textContent = site.address
+    ? `${t("Site address")}: ${site.address}`
+    : t("Awaiting clock-in GPS");
+  const rate = document.createElement("p");
+  rate.className = "bill-rate-line";
+  rate.textContent = site.billRate == null ? t("No bill rate set.") : t("Bill rate {rate}", { rate: money(site.billRate) });
+  card.append(title, address, rate);
+  const tradeRates = Array.isArray(site.billRates) ? site.billRates : [];
+  if (tradeRates.length) {
+    const list = document.createElement("ul");
+    list.className = "trade-workers";
+    for (const row of tradeRates) {
+      const item = document.createElement("li");
+      item.textContent = t("{trade}: {rate}", { trade: tradeText(row.trade), rate: money(row.rate) });
+      list.append(item);
+    }
+    card.append(list);
+  }
+  if (!site.trades?.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = t("No workers assigned yet.");
+    card.append(empty);
+    return card;
+  }
+  for (const group of site.trades) {
+    const wrap = document.createElement("div");
+    wrap.className = "trade-group";
+    const heading = document.createElement("h3");
+    heading.textContent = tradeText(group.trade);
+    const list = document.createElement("ul");
+    list.className = "trade-workers";
+    for (const worker of group.workers || []) {
+      const item = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = worker.name;
+      const status = document.createElement("span");
+      status.className = worker.onSite ? "worker-status on-site" : "worker-status";
+      status.textContent = worker.onSite
+        ? t("Clocked in at {when}", { when: formatWhen(worker.clockInAt) })
+        : t("Assigned");
+      item.append(name, status);
+      list.append(item);
+    }
+    wrap.append(heading, list);
+    card.append(wrap);
+  }
+  return card;
+}
+
+function renderDashboard(payload) {
+  renderOnSite(payload.onSite || []);
+  siteList.replaceChildren();
+  for (const site of payload.sites || []) siteList.append(renderSite(site));
+}
+
+function endPortalSession(message) {
+  state.token = "";
+  state.company = null;
+  state.foreman = null;
+  sessionStorage.removeItem(TOKEN_KEY);
+  clearPortalChrome();
+  loginForm.reset();
+  showLogin(message);
 }
 
 function formatFlagDate(iso) {
@@ -254,17 +395,21 @@ function finishCard(card, text) {
 
 async function loadQueue() {
   queueError.hidden = true;
-  const payload = await api("/api/portal/timesheets");
+  const [dashboard, payload] = await Promise.all([
+    api("/api/portal/dashboard"),
+    api("/api/portal/timesheets"),
+  ]);
   state.company = payload.company;
   state.foreman = payload.foreman || null;
   paintSignin();
+  renderDashboard(dashboard);
   queue.replaceChildren();
   const sheets = payload.timesheets || [];
   queueEmpty.hidden = sheets.length > 0;
   for (const sheet of sheets) queue.append(renderSheet(sheet));
   loginView.hidden = true;
   appView.hidden = false;
-  paintPinChangeState();
+  paintPinChangedBanner();
 }
 
 async function onLogin(event) {
@@ -282,7 +427,7 @@ async function onLogin(event) {
     });
     state.token = data.token;
     sessionStorage.setItem(TOKEN_KEY, data.token);
-    clearPinChanged();
+    clearPortalChrome();
     loginPin.value = "";
     await loadQueue();
   } catch (error) {
@@ -295,12 +440,7 @@ async function onLogin(event) {
 
 async function onLogout() {
   const token = state.token;
-  state.token = "";
-  state.company = null;
-  state.foreman = null;
-  sessionStorage.removeItem(TOKEN_KEY);
-  clearPinChanged();
-  showLogin("");
+  endPortalSession("");
   if (!token) return;
   try {
     await fetch("/api/portal/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
@@ -351,15 +491,25 @@ async function onQueueClick(event) {
   }
 }
 
-const changePinForm = document.querySelector("#change-pin-form");
+changePinButton.addEventListener("click", () => {
+  if (changePinCard.hidden) openChangePin();
+  else closeChangePin({ restoreFocus: true });
+});
+
+changePinCancel.addEventListener("click", () => {
+  closeChangePin({ restoreFocus: true });
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || changePinCard.hidden || appView.hidden) return;
+  event.preventDefault();
+  closeChangePin({ restoreFocus: true });
+});
+
 changePinForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const errorEl = document.querySelector("#change-pin-error");
-  const successEl = document.querySelector("#change-pin-success");
-  const submit = document.querySelector("#change-pin-submit");
-  errorEl.hidden = true;
-  successEl.hidden = true;
-  submit.disabled = true;
+  changePinError.hidden = true;
+  changePinSubmit.disabled = true;
   try {
     await api("/api/portal/pin", {
       method: "POST",
@@ -369,31 +519,27 @@ changePinForm.addEventListener("submit", async (event) => {
         repeatPin: changePinForm.repeatPin.value,
       },
     });
-    changePinForm.reset();
-    successEl.hidden = true;
-    successEl.textContent = "";
-    markPinChanged();
+    state.pinChanged = true;
+    closeChangePin();
+    paintPinChangedBanner();
     try {
       await loadQueue();
     } catch (loadError) {
       queueError.hidden = false;
       queueError.textContent = loadError.displayMessage || translateError(loadError.message || "Could not save that.");
     }
+    pinChangedBanner.focus();
+    window.scrollTo(0, 0);
   } catch (error) {
-    if (error.status === 401) return;
-    errorEl.hidden = false;
-    errorEl.textContent = error.displayMessage || translateError(error.message || "Could not change the PIN.");
+    if (error.status === 401 || error.status === 403) {
+      endPortalSession("");
+      return;
+    }
+    changePinError.hidden = false;
+    changePinError.textContent = error.displayMessage || translateError(error.message || "Could not change the PIN.");
   } finally {
-    submit.disabled = false;
+    changePinSubmit.disabled = false;
   }
-});
-
-showChangePinButton.addEventListener("click", () => {
-  clearPinChanged();
-  changePinCard.hidden = false;
-  showChangePinButton.hidden = true;
-  pinChangedBanner.hidden = true;
-  changePinForm.currentPin.focus();
 });
 
 loginForm.addEventListener("submit", onLogin);
@@ -402,9 +548,7 @@ queue.addEventListener("click", onQueueClick);
 
 if (state.token) {
   loadQueue().catch((error) => {
-    state.token = "";
-    sessionStorage.removeItem(TOKEN_KEY);
-    showLogin(error.status === 401 || error.status === 403 ? "" : (error.displayMessage || translateError(error.message)));
+    endPortalSession(error.status === 401 || error.status === 403 ? "" : (error.displayMessage || translateError(error.message)));
   });
 }
 
@@ -414,7 +558,7 @@ onLanguageChange(() => {
   }
   if (state.company && !appView.hidden) {
     paintSignin();
-    paintPinChangeState();
+    paintPinChangedBanner();
     loadQueue().catch((error) => {
       queueError.hidden = false;
       queueError.textContent = error.displayMessage || translateError(error.message || "Could not save that.");

@@ -12,7 +12,6 @@ import {
   SESSION_HOURS,
   verifyStoredSecret,
 } from "./auth.js";
-import { projectLabel } from "./labels.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekStartMonday } from "./time.js";
 
@@ -682,13 +681,181 @@ function priorFlags(db, companyId, employeeId, projectId, weekEnding) {
     }));
 }
 
+function workSiteAddress(db, siteId) {
+  const project = db.prepare("SELECT site_address FROM projects WHERE id = ?").get(siteId);
+  const stored = String(project?.site_address || "").trim();
+  if (stored) return stored;
+  const punch = db
+    .prepare(
+      `SELECT in_address, in_lat, in_lng
+       FROM punches
+       WHERE project_id = ? AND in_address != ''
+       ORDER BY clock_in_at DESC, id DESC
+       LIMIT 1`,
+    )
+    .get(siteId);
+  if (punch?.in_address) return punch.in_address;
+  const located = db
+    .prepare(
+      `SELECT in_lat, in_lng
+       FROM punches
+       WHERE project_id = ? AND in_lat IS NOT NULL AND in_lng IS NOT NULL
+       ORDER BY clock_in_at DESC, id DESC
+       LIMIT 1`,
+    )
+    .get(siteId);
+  if (located) return `${Number(located.in_lat).toFixed(4)}, ${Number(located.in_lng).toFixed(4)}`;
+  return "";
+}
+
+function tradeLabel(value) {
+  const cleaned = String(value || "").replace(/\s+/g, " ").trim();
+  return cleaned || "Unspecified";
+}
+
+function billedRate(projectRate, companyRate) {
+  if (projectRate != null && Number.isFinite(Number(projectRate))) return Number(projectRate);
+  if (companyRate != null && Number.isFinite(Number(companyRate))) return Number(companyRate);
+  return null;
+}
+
+function workerVisibleToCompany(company, row) {
+  if (row.in_house_foreman === 1) return false;
+  if (!company?.foreman) return true;
+  return crewName(row.assigned_foreman) === crewName(company.foreman.name);
+}
+
+export function portalDashboard(db, company) {
+  const companyRow = db
+    .prepare("SELECT id, name, address, city, bill_rate FROM companies WHERE id = ?")
+    .get(company.id);
+  if (!companyRow) throw fail(404, "Company not found.");
+
+  const tradeBillRates = db
+    .prepare(
+      `SELECT trade, hourly_rate AS rate
+       FROM company_bill_rates
+       WHERE company_id = ?
+       ORDER BY position`,
+    )
+    .all(company.id)
+    .map((row) => ({ trade: tradeLabel(row.trade), rate: Number(row.rate) }))
+    .filter((row) => Number.isFinite(row.rate));
+
+  const sites = db
+    .prepare(
+      `SELECT id, name, bill_rate
+       FROM projects
+       WHERE company_id = ? AND active = 1
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all(company.id);
+
+  const workers = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id
+       FROM employees e
+       WHERE e.role = 'employee' AND e.active = 1
+         AND (
+           e.company_id = ?
+           OR e.assigned_project_id IN (SELECT id FROM projects WHERE company_id = ?)
+         )
+       ORDER BY e.display_name COLLATE NOCASE`,
+    )
+    .all(company.id, company.id)
+    .filter((row) => workerVisibleToCompany(company, row));
+
+  const openPunches = db
+    .prepare(
+      `SELECT p.employee_id, p.project_id, p.clock_in_at
+       FROM punches p
+       JOIN projects pr ON pr.id = p.project_id
+       WHERE p.clock_out_at IS NULL AND pr.company_id = ?`,
+    )
+    .all(company.id);
+  const openByWorker = new Map();
+  for (const punch of openPunches) {
+    if (!openByWorker.has(punch.employee_id)) openByWorker.set(punch.employee_id, punch);
+  }
+
+  const clockedIn = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id
+       FROM punches p
+       JOIN employees e ON e.id = p.employee_id
+       JOIN projects pr ON pr.id = p.project_id
+       WHERE p.clock_out_at IS NULL AND pr.company_id = ? AND e.role = 'employee' AND e.active = 1`,
+    )
+    .all(company.id)
+    .filter((row) => workerVisibleToCompany(company, row));
+
+  const workersById = new Map(workers.map((worker) => [worker.id, worker]));
+  for (const worker of clockedIn) workersById.set(worker.id, worker);
+  const onSite = [];
+  for (const punch of openPunches) {
+    const worker = workersById.get(punch.employee_id);
+    if (!worker) continue;
+    const site = sites.find((row) => row.id === punch.project_id);
+    onSite.push({
+      name: worker.name,
+      trade: tradeLabel(worker.trade),
+      siteName: site?.name || "",
+      clockInAt: punch.clock_in_at,
+      status: "on_site",
+    });
+  }
+
+  const siteCards = sites.map((site) => {
+    const address = workSiteAddress(db, site.id);
+    const assigned = workers.filter((worker) => worker.assigned_project_id === site.id);
+    const groups = new Map();
+    for (const worker of assigned) {
+      const trade = tradeLabel(worker.trade);
+      if (!groups.has(trade)) groups.set(trade, []);
+      const open = openByWorker.get(worker.id);
+      const onThisSite = Boolean(open && open.project_id === site.id);
+      groups.get(trade).push({
+        name: worker.name,
+        trade,
+        onSite: onThisSite,
+        clockInAt: onThisSite ? open.clock_in_at : null,
+        status: onThisSite ? "on_site" : "assigned",
+      });
+    }
+    return {
+      id: site.id,
+      name: site.name,
+      address,
+      billRate: billedRate(site.bill_rate, companyRow.bill_rate),
+      billRates: tradeBillRates,
+      trades: [...groups.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([trade, people]) => ({ trade, workers: people })),
+    };
+  });
+
+  return {
+    company: {
+      id: companyRow.id,
+      name: companyRow.name,
+      address: companyRow.address || "",
+      city: companyRow.city || "",
+    },
+    foreman: company.foreman || null,
+    onSite,
+    sites: siteCards,
+  };
+}
+
 export function portalQueue(db, company) {
   const rows = db
     .prepare(
       `SELECT t.id, t.employee_id, t.project_id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
               t.regular_hours, t.overtime_hours, t.total_hours,
               e.display_name AS worker_name, e.assigned_foreman, pr.name AS project_name,
-              c.name AS company_name, c.address AS company_address, c.city AS company_city
+              pr.site_address AS site_address, c.name AS company_name
        FROM timesheets t
        JOIN employees e ON e.id = t.employee_id
        JOIN projects pr ON pr.id = t.project_id
@@ -708,12 +875,10 @@ export function portalQueue(db, company) {
     timesheets: rows.map((row) => ({
       id: row.id,
       workerName: row.worker_name,
-      projectName: projectLabel({
-        name: row.project_name,
-        companyName: row.company_name,
-        companyAddress: row.company_address,
-        companyCity: row.company_city,
-      }),
+      projectName: [row.company_name, row.project_name]
+        .map((part) => (typeof part === "string" ? part.trim() : ""))
+        .filter(Boolean)
+        .join(" — ") || row.project_name,
       foreman: row.foreman,
       weekEnding: row.week_ending,
       weekStart: weekStartMonday(row.week_ending),

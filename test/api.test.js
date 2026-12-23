@@ -180,7 +180,7 @@ test("clock locations, week math, submit, and session rules", async () => {
       method: "POST",
       token,
       origin,
-      body: { action: "in", projectId: project.id, location: { status: "no_location", reason: "duplicate" } },
+      body: { action: "in", projectId: project.id, location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(again.response.status, 400);
     assert.match(again.data.error, /already clocked in/);
@@ -227,7 +227,19 @@ test("clock locations, week math, submit, and session rules", async () => {
         location: { status: "no_location", reason: "GPS permission was denied." },
       },
     });
-    assert.equal(deniedIn.response.status, 200);
+    assert.equal(deniedIn.response.status, 400);
+    assert.equal(deniedIn.data.error, "Clock in needs a GPS location.");
+    const allowedIn = await request(base, "/api/clock", {
+      method: "POST",
+      token,
+      origin,
+      body: {
+        action: "in",
+        projectId: project.id,
+        location: { status: "captured", latitude: 32.7767, longitude: -96.797, accuracy: 12, capturedAt: new Date().toISOString() },
+      },
+    });
+    assert.equal(allowedIn.response.status, 200);
     const invalidOut = await request(base, "/api/clock", {
       method: "POST",
       token,
@@ -238,13 +250,13 @@ test("clock locations, week math, submit, and session rules", async () => {
       },
     });
     assert.equal(invalidOut.response.status, 200);
-    const deniedRow = db.prepare("SELECT * FROM punches WHERE id = ?").get(deniedIn.data.punch.id);
-    assert.equal(deniedRow.in_status, "no_location");
-    assert.equal(deniedRow.in_reason, "GPS permission was denied.");
-    assert.equal(deniedRow.in_lat, null);
+    const deniedRow = db.prepare("SELECT * FROM punches WHERE id = ?").get(allowedIn.data.punch.id);
+    assert.equal(deniedRow.in_status, "captured");
+    assert.equal(deniedRow.in_lat, 32.7767);
     assert.equal(deniedRow.out_status, "no_location");
     assert.equal(deniedRow.out_reason, "GPS reading was invalid.");
     assert.equal(deniedRow.out_lat, null);
+    assert.equal(Boolean(deniedRow.in_address), true);
 
     const idle = await request(base, "/api/clock", {
       method: "POST",
@@ -740,7 +752,7 @@ test("a worker session only gets that worker's current week, project, and forema
     const blockedClock = await request(base, "/api/clock", {
       method: "POST",
       token,
-      body: { action: "in", projectId: hiddenProject.id, location: { status: "no_location", reason: "GPS off" } },
+      body: { action: "in", projectId: hiddenProject.id, location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() } },
     });
     assert.equal(blockedClock.response.status, 400);
     assert.equal(blockedClock.data.error, "No project assigned yet. Contact the office.");
@@ -815,7 +827,7 @@ test("a worker session only gets that worker's current week, project, and forema
         action: "in",
         projectId: hiddenProject.id,
         weekEnding: "2026-11-29",
-        location: { status: "no_location", reason: "GPS off" },
+        location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() },
       },
     });
     assert.equal(clockIn.response.status, 200);

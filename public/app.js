@@ -282,7 +282,7 @@ function paintLocation() {
     setLocationText(described.text, described.kind);
     return;
   }
-  setLocationText(t("Location is captured on clock in and clock out. If GPS fails, the punch still saves."));
+  setLocationText(t("Clock in needs GPS. Clock out still saves if GPS fails."));
 }
 
 function mapLink(latitude, longitude) {
@@ -330,6 +330,12 @@ function renderPunches(punches) {
     hours.className = "punch-hours";
     hours.textContent = `${t("{hours} h", { hours: formatHours(punch.hours) })} · ${punch.projectName}`;
     item.append(when, hours, locationLine("In", punch.clockInLocation));
+    if (punch.clockInAddress) {
+      const site = document.createElement("p");
+      site.className = "loc-line";
+      site.textContent = t("Work site: {address}", { address: punch.clockInAddress });
+      item.append(site);
+    }
     if (punch.clockOutAt) item.append(locationLine("Out", punch.clockOutLocation));
     punchLog.append(item);
   }
@@ -413,9 +419,12 @@ function applyWeek(week) {
       project: week.openPunch.projectName,
     });
     openNote.hidden = false;
-    openNote.textContent = week.openPunch.inThisWeek
+    const hoursNote = week.openPunch.inThisWeek
       ? t("These hours are added to the week when you clock out.")
       : t("This open punch started before this week. Clock out still saves it.");
+    openNote.textContent = week.openPunch.clockInAddress
+      ? `${hoursNote} ${t("Work site: {address}", { address: week.openPunch.clockInAddress })}`
+      : hoursNote;
   }
   updateButtons();
   if (state.holdBanner) return;
@@ -719,6 +728,10 @@ async function onClock(action) {
     const location = await readLocation();
     locationState = { kind: "described", location };
     paintLocation();
+    if (action === "in" && location.status !== "captured") {
+      setBanner("failure", t("Clock in failed"), t("Clock in needs a GPS location."));
+      return;
+    }
     const described = describeLocation(location);
     const result = await api("/api/clock", {
       method: "POST",
@@ -1017,7 +1030,6 @@ async function onCompanyLogin(event) {
       return;
     }
     sessionStorage.setItem(PORTAL_TOKEN_KEY, data.token);
-    sessionStorage.removeItem("airmazterz.portal.pinChanged");
     document.querySelector("#company-login-pin").value = "";
     location.replace("/portal");
   } catch (error) {
