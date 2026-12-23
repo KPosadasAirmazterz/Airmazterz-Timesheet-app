@@ -537,7 +537,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     const page = await request(base, "/admin");
     assert.equal(page.response.status, 200);
     assert.match(page.text, /Out now/);
-    assert.match(page.text, /id="tab-mailbox"[\s\S]{0,500}id="tab-invoice"[\s\S]{0,500}id="tab-companies"/);
+    assert.match(page.text, /id="tab-mailbox"[\s\S]{0,800}id="tab-companies"[\s\S]{0,800}id="tab-roster"[\s\S]{0,800}id="tab-invoice"/);
     const invoiceTab = page.text.indexOf('id="panel-invoice"');
     const invoiceBox = page.text.indexOf('id="invoice-panel"', invoiceTab);
     const companiesPanel = page.text.indexOf('id="panel-companies"', invoiceTab);
@@ -550,13 +550,15 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
     assert.match(page.text, /Roster/);
     assert.match(page.text, /Activity Log/);
     assert.match(page.text, /dashboard\.js/);
-    assert.doesNotMatch(page.text, /Payroll|Settings|Reports/);
+    assert.match(page.text, />Logs</);
+    assert.match(page.text, /Settings/);
+    assert.doesNotMatch(page.text, /Payroll|Reports/);
     const script = await request(base, "/dashboard.js");
     assert.match(script.text, /\["out", "mailbox", "invoice", "companies"/);
     assert.match(script.text, /tab === "invoice"/);
     assert.match(script.text, /60_000/);
     assert.match(script.text, /Refreshes every 60 seconds/);
-    assert.match(script.text, /role !== "admin"/);
+    assert.match(script.text, /isOfficeAdmin/);
     assert.match(script.text, /location\.replace\("\/"\)/);
     const crewPage = await request(base, "/");
     assert.match(crewPage.text, /Clock in/);
@@ -577,7 +579,7 @@ test("admin dashboard APIs are admin-only and group open punches", async () => {
       body: {
         action: "in",
         projectId: spare.id,
-        location: { status: "no_location", reason: "GPS location is unavailable." },
+        location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() },
       },
     });
     assert.equal(clockIn.response.status, 200);

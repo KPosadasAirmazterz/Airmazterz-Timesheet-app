@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { fillHirePage } from "../public/hire-content.js";
+import { defaultReverseGeocode } from "./geocode.js";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
 import {
   completeAdminInvite,
@@ -11,6 +12,9 @@ import {
   listActiveAdmins,
   openAdminInvite,
 } from "./admin-invites.js";
+import { geocodeAddress } from "./geocode.js";
+import { readMapTile } from "./map-tile.js";
+import { addMissedPunch, clockOutWorkerPunch, editWorkerPunch } from "./punch-admin.js";
 import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
@@ -49,6 +53,7 @@ import {
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
   deactivateJobSite,
+  deleteCompanyFromBody,
   workerNotes,
 } from "./dashboard.js";
 import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
@@ -64,12 +69,15 @@ import {
 import {
   approveTimesheet,
   flagTimesheet,
+  portalDashboard,
   portalLogin,
   portalQueue,
+  portalWorkerQuickView,
   readCompanySession,
   revokeCompanySession,
 } from "./portal.js";
 import { invoiceCsv, invoiceWeek } from "./invoice.js";
+import { isOfficeAdmin, isSuperAdmin, SUPER_ADMIN_ERROR } from "./roles.js";
 import { getCompanyProposalFile } from "./companies.js";
 import { contentDisposition } from "./proposal.js";
 import { handleMailboxItem, listMailbox, openMailboxItem, pendingApprovals } from "./mailbox.js";
@@ -152,6 +160,7 @@ export function createApp(db, options = {}) {
   const uploadDir = options.uploadDir;
   const maxUploadBytes = uploadByteLimit(options.maxUploadBytes);
   const webauthn = options.webauthn || {};
+  const reverseGeocode = options.reverseGeocode || defaultReverseGeocode();
 
   app.use(securityHeaders);
   app.use((req, res, next) => {
@@ -211,7 +220,7 @@ export function createApp(db, options = {}) {
     if (!session.error) {
       req.employee = session.employee;
       req.sessionId = session.sessionId;
-      if (req.employee.role !== "admin") {
+      if (!isOfficeAdmin(req.employee.role)) {
         return res.status(403).json({ error: "Administrator login required." });
       }
       return next();
@@ -230,7 +239,7 @@ export function createApp(db, options = {}) {
     if (session.error) return res.status(401).json({ error: session.error });
     req.employee = session.employee;
     req.sessionId = session.sessionId;
-    if (req.employee.role !== "admin") {
+    if (!isOfficeAdmin(req.employee.role)) {
       return res.status(403).json({ error: "Administrator login required." });
     }
     return next();
@@ -245,6 +254,15 @@ export function createApp(db, options = {}) {
       return res.status(403).json({ error: "Administrator login required." });
     }
     return requireAdmin(req, res, next);
+  }
+
+  function requireSuperAdmin(req, res, next) {
+    return requireAdmin(req, res, () => {
+      if (!isSuperAdmin(req.employee?.role)) {
+        return res.status(403).json({ error: SUPER_ADMIN_ERROR });
+      }
+      next();
+    });
   }
 
   function requireCrew(req, res, next) {
@@ -359,7 +377,7 @@ export function createApp(db, options = {}) {
   );
 
   app.get("/api/projects", requireSession, (req, res) => {
-    if (req.employee.role !== "admin") {
+    if (!isOfficeAdmin(req.employee.role)) {
       const project = workerAssignment(db, req.employee.id).project;
       res.json({ projects: project ? [{ id: project.id, name: project.name }] : [] });
       return;
@@ -378,20 +396,16 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/clock", requireSession, (req, res, next) => {
+  app.post("/api/clock", requireSession, asyncRoute(async (req, res) => {
+    const punch = await clock(db, req.employee, req.body, reverseGeocode);
+    let week = null;
     try {
-      const punch = clock(db, req.employee, req.body);
-      let week = null;
-      try {
-        week = weekPayload(db, req.employee.id);
-      } catch {
-        week = null;
-      }
-      res.json({ punch, week });
-    } catch (error) {
-      next(error);
+      week = weekPayload(db, req.employee.id);
+    } catch {
+      week = null;
     }
-  });
+    res.json({ punch, week });
+  }));
 
   app.post("/api/timesheets", requireSession, (req, res, next) => {
     try {
@@ -467,7 +481,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/employees/:id/pay-rate", requireAdmin, (req, res, next) => {
+  app.post("/api/admin/employees/:id/pay-rate", requireSuperAdmin, (req, res, next) => {
     try {
       res.json(setWorkerPayRateFromBody(db, req.employee, req.params.id, req.body));
     } catch (error) {
@@ -484,7 +498,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.get("/api/admin/invoice.csv", requireAdmin, (req, res, next) => {
+  app.get("/api/admin/invoice.csv", requireSuperAdmin, (req, res, next) => {
     try {
       const file = invoiceCsv(db, req.query, req.employee);
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -495,7 +509,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.get("/api/admin/invoice", requireAdmin, (req, res, next) => {
+  app.get("/api/admin/invoice", requireSuperAdmin, (req, res, next) => {
     try {
       res.json(invoiceWeek(db, req.query));
     } catch (error) {
@@ -626,6 +640,14 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setCompanyOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/delete", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(deleteCompanyFromBody(db, req.employee, req.params.id, req.body, uploadDir));
     } catch (error) {
       next(error);
     }
@@ -850,6 +872,41 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.post("/api/admin/punches/:id/edit", requireAdmin, (req, res, next) => {
+    try {
+      res.json(editWorkerPunch(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/punches/:id/clock-out", requireAdmin, (req, res, next) => {
+    try {
+      res.json(clockOutWorkerPunch(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/punches", requireAdmin, (req, res, next) => {
+    try {
+      res.status(201).json(addMissedPunch(db, req.employee, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/geocode", requireAdmin, asyncRoute(async (req, res) => {
+    res.json(await geocodeAddress(req.body));
+  }));
+
+  app.get("/map-tile/:z/:x/:y", asyncRoute(async (req, res) => {
+    const tile = await readMapTile(req.params.z, req.params.x, req.params.y);
+    res.setHeader("Content-Type", tile.contentType);
+    res.setHeader("Cache-Control", "public, max-age=21600");
+    res.end(tile.buffer);
+  }));
+
   app.get("/api/admin/agent-tokens", requireAdmin, (req, res, next) => {
     try {
       res.json({ keys: listApiKeys(db) });
@@ -1022,6 +1079,22 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.get("/api/portal/dashboard", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalDashboard(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/portal/workers/:id", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalWorkerQuickView(db, req.company, req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
     try {

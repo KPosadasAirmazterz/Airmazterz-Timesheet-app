@@ -189,20 +189,19 @@ test("company portal approves with the right PIN and flags a sheet back to the w
     assert.equal(otherDenied.response.status, 403);
     assert.equal(db.prepare("SELECT approved_at FROM timesheets WHERE id = ?").get(submitted.data.id).approved_at, null);
 
-    const companyApprove = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
+    const companyWrongPin = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
       method: "POST",
       token: companyToken,
-      body: { pin: "135790" },
+      body: { pin: "000000" },
     });
-    assert.equal(companyApprove.response.status, 403);
-    assert.equal(companyApprove.data.error, "Ask the office to add you as a foreman.");
-    const companyFlag = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
+    assert.equal(companyWrongPin.response.status, 400);
+    assert.equal(companyWrongPin.data.error, "PIN is wrong.");
+    const companyFlagWrongPin = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
       method: "POST",
       token: companyToken,
-      body: { pin: "135790", note: "Hours look short." },
+      body: { pin: "000000", note: "Hours look short." },
     });
-    assert.equal(companyFlag.response.status, 403);
-    assert.equal(companyFlag.data.error, "Ask the office to add you as a foreman.");
+    assert.equal(companyFlagWrongPin.response.status, 400);
     assert.ok(db.prepare("SELECT id FROM timesheets WHERE id = ?").get(submitted.data.id));
     assert.equal(db.prepare("SELECT approved_at FROM timesheets WHERE id = ?").get(submitted.data.id).approved_at, null);
     const stillViewing = await request(base, "/api/portal/timesheets", { token: companyToken });

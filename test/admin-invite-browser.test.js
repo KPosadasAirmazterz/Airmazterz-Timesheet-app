@@ -25,6 +25,29 @@ async function signIn(page, username, password) {
   await page.locator("[role=tabpanel]:not([hidden])").waitFor();
 }
 
+async function openAdminTab(page, selector) {
+  const menu = page.locator("#admin-menu-open");
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page.locator("#admin-nav.open").waitFor();
+  }
+  const tab = page.locator(selector);
+  if (!(await tab.isVisible())) {
+    const settings = page.locator("#nav-settings");
+    if (await settings.isVisible()) await settings.click();
+  }
+  await tab.click();
+}
+
+async function signOut(page) {
+  const mobile = page.locator("#logout-mobile");
+  if (await mobile.isVisible()) {
+    await mobile.click();
+    return;
+  }
+  await page.locator("#logout").click();
+}
+
 test("admin invite and password setup work on desktop and a phone", { timeout: 180_000 }, async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
 
@@ -61,7 +84,7 @@ test("admin invite and password setup work on desktop and a phone", { timeout: 1
       await signIn(page, "office.admin", OFFICE_PASS);
       assert.match(await page.locator("#who").textContent(), /Office Admin/);
 
-      await page.locator("#tab-admins").click();
+      await openAdminTab(page, "#tab-admins");
       await page.locator("#add-admin-form").waitFor();
       assert.match(await page.locator("#panel-admins").innerText(), /T Do/);
       assert.match(await page.locator("#panel-admins").innerText(), /t\.do/);
@@ -99,20 +122,28 @@ test("admin invite and password setup work on desktop and a phone", { timeout: 1
       assert.match(await setup.locator("#setup-error").textContent(), /already used|not valid|expired/i);
       await setup.close();
 
-      await page.locator("#logout").click();
+      await signOut(page);
       await signIn(page, "t.do", RESET_PASS);
       assert.match(await page.locator("#who").textContent(), /T Do/);
-      await page.locator("#logout").click();
+      await signOut(page);
 
       await signIn(page, "office.admin", OFFICE_PASS);
-      await page.locator("#tab-admins").click();
+      await openAdminTab(page, "#tab-admins");
       await page.locator("#panel-admins").waitFor();
       await page.locator("#add-admin-form").waitFor();
       await page.locator("[data-admin-id]").first().waitFor();
       await page.locator("#add-admin-form [name=name]").fill("Pat Admin");
       await page.locator("#add-admin-form [name=username]").fill("Pat.Admin");
+      if ((await page.locator("#add-admin-form [name=username]").inputValue()) !== "Pat.Admin") {
+        await page.locator("#add-admin-form [name=name]").fill("Pat Admin");
+        await page.locator("#add-admin-form [name=username]").fill("Pat.Admin");
+      }
       assert.equal(await page.locator("#add-admin-form [name=username]").inputValue(), "Pat.Admin");
+      const created = page.waitForResponse(
+        (response) => response.url().endsWith("/api/admin/admins") && response.request().method() === "POST",
+      );
       await page.locator("#add-admin-form button[type=submit]").click();
+      assert.equal((await created).status(), 201);
       await page.locator("#invite-result").filter({ hasText: "pat.admin" }).waitFor();
       const addUrl = await page.locator("#invite-link").inputValue();
       assert.match(await page.locator("#panel-admins").innerText(), /pat\.admin/);
@@ -138,13 +169,13 @@ test("admin invite and password setup work on desktop and a phone", { timeout: 1
       assert.match(await added.locator("#who").textContent(), /Pat Admin/);
       await added.close();
 
-      await page.locator("#tab-password").click();
+      await openAdminTab(page, "#tab-password");
       await page.locator("#current-password").fill(OFFICE_PASS);
       await page.locator("#new-password").fill(CHANGED_PASS);
       await page.locator("#confirm-password").fill(CHANGED_PASS);
       await page.locator("#password-submit").click();
       await page.locator("#password-success").waitFor();
-      await page.locator("#logout").click();
+      await signOut(page);
       await signIn(page, "office.admin", CHANGED_PASS);
       assert.match(await page.locator("#who").textContent(), /Office Admin/);
 

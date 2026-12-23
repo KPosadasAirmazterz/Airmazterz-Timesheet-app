@@ -258,7 +258,7 @@ test("submit is public, the list is admin-only, and no login is created", async 
     assert.match(shell.text, /applicants\.js/);
     assert.doesNotMatch(shell.text, /Mock Applicant/);
     const script = await request(base, "/applicants.js");
-    assert.match(script.text, /role !== "admin"/);
+    assert.match(script.text, /isOfficeAdmin/);
     assert.match(script.text, /location\.replace\("\/"\)/);
     const adminHome = await request(base, "/admin");
     assert.match(adminHome.text, /href="\/admin\/applicants"/);

@@ -12,9 +12,10 @@ import {
   SESSION_HOURS,
   verifyStoredSecret,
 } from "./auth.js";
-import { projectLabel } from "./labels.js";
+import { decryptString } from "./field-crypto.js";
+import { emptyDays, round2, summarizePunches } from "./hours.js";
 import { randomPin, sealPin } from "./pin-store.js";
-import { addDays, chicagoDate, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 const PIN_RE = /^\d{6,8}$/;
 const NOTE_MAX = 500;
@@ -575,8 +576,15 @@ async function assertForemanPin(db, company, pin, now, req) {
   }
 }
 
+function companySignerName(company) {
+  const name = String(company?.name || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return name || "Company admin";
+}
+
 function approvalSigner(db, company, sheet) {
-  if (!company.foreman) return sheet.foreman;
+  if (!company?.foreman) return companySignerName(company);
   const row = db
     .prepare("SELECT name FROM company_foremen WHERE id = ? AND company_id = ? AND active = 1")
     .get(company.foreman.id, company.id);
@@ -584,13 +592,50 @@ function approvalSigner(db, company, sheet) {
   return row.name;
 }
 
-function requireSigningForeman(company) {
-  if (!company?.foreman) throw fail(403, "Ask the office to add you as a foreman.");
+async function assertCompanyPin(db, company, pin, now, req) {
+  const row = db
+    .prepare(
+      `SELECT id, name, portal_username, portal_pin_hash, portal_active
+       FROM companies WHERE id = ?`,
+    )
+    .get(company.id);
+  if (!row || row.portal_active !== 1 || !row.portal_username) {
+    throw fail(403, "Company login required.");
+  }
+  const locked = rejectIfLocked(db, req, row.portal_username, now, PORTAL_SCOPE);
+  if (locked) throw lockoutError(locked);
+  const supplied = typeof pin === "string" ? pin : "";
+  const stored = row.portal_pin_hash || (await dummyPasswordHash());
+  const verdict = await verifyStoredSecret(supplied, stored);
+  const ok = Boolean(row.portal_pin_hash && verdict.ok);
+  if (!ok) {
+    const lockedUntil = noteCredentialAttempt(db, req, {
+      username: row.portal_username,
+      success: false,
+      now,
+      scope: PORTAL_SCOPE,
+    });
+    if (lockedUntil) throw lockoutError(lockoutResult(lockedUntil, now));
+    throw fail(400, "PIN is wrong.");
+  }
+  noteCredentialAttempt(db, req, {
+    username: row.portal_username,
+    success: true,
+    now,
+    scope: PORTAL_SCOPE,
+  });
+  if (verdict.upgradeHash) {
+    db.prepare("UPDATE companies SET portal_pin_hash = ? WHERE id = ? AND portal_pin_hash = ?").run(
+      verdict.upgradeHash,
+      row.id,
+      row.portal_pin_hash,
+    );
+  }
 }
 
 async function assertActionPin(db, company, pin, now, req) {
-  requireSigningForeman(company);
-  return assertForemanPin(db, company, pin, now, req);
+  if (company?.foreman) return assertForemanPin(db, company, pin, now, req);
+  return assertCompanyPin(db, company, pin, now, req);
 }
 
 function hourEditReasons(db, employeeId, projectId, weekEnding) {
@@ -638,13 +683,324 @@ function priorFlags(db, companyId, employeeId, projectId, weekEnding) {
     }));
 }
 
+function streetAddress(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  // Reverse geocode stores "lat, lng" when lookup fails. Partners see a street address only.
+  if (/^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/.test(text)) return "";
+  return text;
+}
+
+function workSiteAddress(db, siteId) {
+  const project = db.prepare("SELECT site_address FROM projects WHERE id = ?").get(siteId);
+  const stored = streetAddress(project?.site_address);
+  if (stored) return stored;
+  const punches = db
+    .prepare(
+      `SELECT in_address
+       FROM punches
+       WHERE project_id = ? AND in_address != ''
+       ORDER BY clock_in_at DESC, id DESC`,
+    )
+    .all(siteId);
+  for (const punch of punches) {
+    const address = streetAddress(punch.in_address);
+    if (address) return address;
+  }
+  return "";
+}
+
+function tradeLabel(value) {
+  const cleaned = String(value || "").replace(/\s+/g, " ").trim();
+  return cleaned || "Unspecified";
+}
+
+function workerVisibleToCompany(company, row) {
+  if (row.in_house_foreman === 1) return false;
+  if (!company?.foreman) return true;
+  return crewName(row.assigned_foreman) === crewName(company.foreman.name);
+}
+
+export function portalDashboard(db, company) {
+  const companyRow = db
+    .prepare("SELECT id, name, address, city FROM companies WHERE id = ?")
+    .get(company.id);
+  if (!companyRow) throw fail(404, "Company not found.");
+
+  const sites = db
+    .prepare(
+      `SELECT id, name
+       FROM projects
+       WHERE company_id = ? AND active = 1
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all(company.id);
+
+  const workers = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id
+       FROM employees e
+       WHERE e.role = 'employee' AND e.active = 1
+         AND (
+           e.company_id = ?
+           OR e.assigned_project_id IN (SELECT id FROM projects WHERE company_id = ?)
+         )
+       ORDER BY e.display_name COLLATE NOCASE`,
+    )
+    .all(company.id, company.id)
+    .filter((row) => workerVisibleToCompany(company, row));
+
+  const openPunches = db
+    .prepare(
+      `SELECT p.employee_id, p.project_id, p.clock_in_at
+       FROM punches p
+       JOIN projects pr ON pr.id = p.project_id
+       WHERE p.clock_out_at IS NULL AND pr.company_id = ?`,
+    )
+    .all(company.id);
+  const openByWorker = new Map();
+  for (const punch of openPunches) {
+    if (!openByWorker.has(punch.employee_id)) openByWorker.set(punch.employee_id, punch);
+  }
+
+  const clockedIn = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id
+       FROM punches p
+       JOIN employees e ON e.id = p.employee_id
+       JOIN projects pr ON pr.id = p.project_id
+       WHERE p.clock_out_at IS NULL AND pr.company_id = ? AND e.role = 'employee' AND e.active = 1`,
+    )
+    .all(company.id)
+    .filter((row) => workerVisibleToCompany(company, row));
+
+  const workersById = new Map(workers.map((worker) => [worker.id, worker]));
+  for (const worker of clockedIn) workersById.set(worker.id, worker);
+  const onSite = [];
+  for (const punch of openPunches) {
+    const worker = workersById.get(punch.employee_id);
+    if (!worker) continue;
+    const site = sites.find((row) => row.id === punch.project_id);
+    onSite.push({
+      id: worker.id,
+      name: worker.name,
+      trade: tradeLabel(worker.trade),
+      siteName: site?.name || "",
+      clockInAt: punch.clock_in_at,
+      status: "on_site",
+    });
+  }
+
+  const siteCards = sites.map((site) => {
+    const address = workSiteAddress(db, site.id);
+    const assigned = workers.filter((worker) => worker.assigned_project_id === site.id);
+    const groups = new Map();
+    for (const worker of assigned) {
+      const trade = tradeLabel(worker.trade);
+      if (!groups.has(trade)) groups.set(trade, []);
+      const open = openByWorker.get(worker.id);
+      const onThisSite = Boolean(open && open.project_id === site.id);
+      groups.get(trade).push({
+        id: worker.id,
+        name: worker.name,
+        trade,
+        onSite: onThisSite,
+        clockInAt: onThisSite ? open.clock_in_at : null,
+        status: onThisSite ? "on_site" : "assigned",
+      });
+    }
+    return {
+      id: site.id,
+      name: site.name,
+      address,
+      trades: [...groups.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([trade, people]) => ({ trade, workers: people })),
+    };
+  });
+
+  return {
+    company: {
+      id: companyRow.id,
+      name: companyRow.name,
+      address: companyRow.address || "",
+      city: companyRow.city || "",
+    },
+    foreman: company.foreman || null,
+    onSite,
+    sites: siteCards,
+  };
+}
+
+function companyProjectIds(db, companyId) {
+  return db
+    .prepare("SELECT id FROM projects WHERE company_id = ?")
+    .all(companyId)
+    .map((row) => row.id);
+}
+
+function weekPunchesFor(db, employeeId, weekEnding) {
+  const rangeStart = `${addDays(weekEnding, -8)}T00:00:00.000Z`;
+  const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
+  return db
+    .prepare(
+      `SELECT id, project_id, clock_in_at, clock_out_at, hours
+       FROM punches
+       WHERE employee_id = ?
+         AND clock_in_at >= ?
+         AND clock_in_at < ?
+       ORDER BY clock_in_at, id`,
+    )
+    .all(employeeId, rangeStart, rangeEnd);
+}
+
+function companyWeekHours(db, employeeId, companyId, now) {
+  const weekEnding = weekEndingForInstant(now);
+  const weekStart = weekStartMonday(weekEnding);
+  const punches = weekPunchesFor(db, employeeId, weekEnding);
+  const companyIds = new Set(companyProjectIds(db, companyId));
+  const days = emptyDays(weekStart).map((day) => ({ ...day, punches: [] }));
+  let regular = 0;
+  let overtime = 0;
+  let total = 0;
+  for (const projectId of companyIds) {
+    const summary = summarizePunches(punches, weekEnding, projectId);
+    regular = round2(regular + summary.regular);
+    overtime = round2(overtime + summary.overtime);
+    total = round2(total + summary.total);
+    for (const day of summary.days) {
+      const slot = days.find((row) => row.date === day.date);
+      if (slot) slot.hours = round2(slot.hours + day.hours);
+    }
+  }
+  for (const punch of punches) {
+    if (!companyIds.has(punch.project_id)) continue;
+    const date = chicagoDate(punch.clock_in_at);
+    if (date < weekStart || date > weekEnding) continue;
+    const slot = days.find((row) => row.date === date);
+    if (!slot) continue;
+    slot.punches.push({
+      clockInAt: punch.clock_in_at,
+      clockOutAt: punch.clock_out_at,
+      hours: punch.clock_out_at ? punch.hours : null,
+    });
+  }
+  return { weekStart, weekEnding, days, regular, overtime, total };
+}
+
+function readablePhone(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (!raw.startsWith("v1:")) return raw;
+  try {
+    return String(decryptString(raw) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function workerPhone(db, employeeId) {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(NULLIF(e.phone, ''), (
+         SELECT a.phone FROM applications a
+         WHERE a.hired_employee_id = e.id OR a.pending_employee_id = e.id
+         ORDER BY a.created_at DESC
+         LIMIT 1
+       )) AS phone
+       FROM employees e
+       WHERE e.id = ?`,
+    )
+    .get(employeeId);
+  return readablePhone(row?.phone);
+}
+
+function recentCompanyTimesheets(db, employeeId, companyId) {
+  return db
+    .prepare(
+      `SELECT t.week_ending, t.regular_hours, t.overtime_hours, t.total_hours, t.approved_at,
+              pr.name AS project_name
+       FROM timesheets t
+       JOIN projects pr ON pr.id = t.project_id
+       WHERE t.employee_id = ? AND pr.company_id = ?
+       ORDER BY t.week_ending DESC, t.submitted_at DESC
+       LIMIT 4`,
+    )
+    .all(employeeId, companyId)
+    .map((row) => ({
+      weekEnding: row.week_ending,
+      weekStart: weekStartMonday(row.week_ending),
+      projectName: row.project_name,
+      regular: row.regular_hours,
+      overtime: row.overtime_hours,
+      total: row.total_hours,
+      approved: Boolean(row.approved_at),
+    }));
+}
+
+function openCompanyPunch(db, employeeId, companyId) {
+  return (
+    db
+      .prepare(
+        `SELECT p.clock_in_at
+         FROM punches p
+         JOIN projects pr ON pr.id = p.project_id
+         WHERE p.employee_id = ? AND p.clock_out_at IS NULL AND pr.company_id = ?
+         ORDER BY p.clock_in_at DESC, p.id DESC
+         LIMIT 1`,
+      )
+      .get(employeeId, companyId) || null
+  );
+}
+
+/**
+ * Partner quick view for one roster name. Same people the dashboard already lists:
+ * active crew on this company, or clocked in on one of its sites. Foremen stay
+ * limited to their own crew. Phone is included. Pay rates, other contact fields,
+ * notes, and tax numbers stay off.
+ */
+export function portalWorkerQuickView(db, company, employeeId, now = new Date()) {
+  if (typeof employeeId !== "string" || !employeeId.trim()) throw fail(404, "Worker not found.");
+  const worker = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id, e.active, e.role,
+              p.company_id AS assigned_company_id
+       FROM employees e
+       LEFT JOIN projects p ON p.id = e.assigned_project_id
+       WHERE e.id = ?`,
+    )
+    .get(employeeId);
+  if (!worker || worker.role !== "employee" || worker.active !== 1) throw fail(404, "Worker not found.");
+  if (!workerVisibleToCompany(company, worker)) throw fail(404, "Worker not found.");
+
+  const open = openCompanyPunch(db, worker.id, company.id);
+  const onCompany =
+    worker.company_id === company.id || worker.assigned_company_id === company.id;
+  if (!onCompany && !open) throw fail(404, "Worker not found.");
+
+  return {
+    id: worker.id,
+    name: worker.name,
+    trade: tradeLabel(worker.trade),
+    assignedForeman: worker.assigned_foreman || "",
+    phone: workerPhone(db, worker.id),
+    onSite: Boolean(open),
+    clockInAt: open?.clock_in_at || null,
+    thisWeek: companyWeekHours(db, worker.id, company.id, now),
+    recentTimesheets: recentCompanyTimesheets(db, worker.id, company.id),
+  };
+}
+
 export function portalQueue(db, company) {
   const rows = db
     .prepare(
       `SELECT t.id, t.employee_id, t.project_id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
               t.regular_hours, t.overtime_hours, t.total_hours,
               e.display_name AS worker_name, e.assigned_foreman, pr.name AS project_name,
-              c.name AS company_name, c.address AS company_address, c.city AS company_city
+              pr.site_address AS site_address, c.name AS company_name
        FROM timesheets t
        JOIN employees e ON e.id = t.employee_id
        JOIN projects pr ON pr.id = t.project_id
@@ -664,12 +1020,10 @@ export function portalQueue(db, company) {
     timesheets: rows.map((row) => ({
       id: row.id,
       workerName: row.worker_name,
-      projectName: projectLabel({
-        name: row.project_name,
-        companyName: row.company_name,
-        companyAddress: row.company_address,
-        companyCity: row.company_city,
-      }),
+      projectName: [row.company_name, row.project_name]
+        .map((part) => (typeof part === "string" ? part.trim() : ""))
+        .filter(Boolean)
+        .join(" — ") || row.project_name,
       foreman: row.foreman,
       weekEnding: row.week_ending,
       weekStart: weekStartMonday(row.week_ending),
@@ -688,7 +1042,6 @@ export async function approveTimesheet(db, company, timesheetId, pin, now = new 
   const sheet = loadSheet(db, timesheetId);
   assertCompanySheet(company, sheet);
   if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
-  requireSigningForeman(company);
   await assertActionPin(db, company, pin, now, req);
   const signer = approvalSigner(db, company, sheet);
   const approvedAt = now.toISOString();
@@ -714,9 +1067,9 @@ export async function flagTimesheet(db, company, timesheetId, { pin, note }, now
   const sheet = loadSheet(db, timesheetId);
   assertCompanySheet(company, sheet);
   if (sheet.approved_at) throw fail(409, "This timesheet is already approved.");
-  requireSigningForeman(company);
   const cleaned = cleanNote(note);
   await assertActionPin(db, company, pin, now, req);
+  const signer = approvalSigner(db, company, sheet);
   const flaggedAt = now.toISOString();
   const flagId = crypto.randomUUID();
   db.transaction(() => {
@@ -739,7 +1092,7 @@ export async function flagTimesheet(db, company, timesheetId, { pin, note }, now
       projectId: sheet.project_id,
       weekEnding: sheet.week_ending,
       actorName: company.name,
-      foremanName: company.foreman.name,
+      foremanName: signer,
       note: cleaned,
       createdAt: flaggedAt,
     });

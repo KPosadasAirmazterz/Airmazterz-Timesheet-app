@@ -88,6 +88,9 @@ test("crew and admin can enroll, sign in, and revoke a passkey in Chrome", { tim
     await page.locator("#admin-username").fill("passkey.admin");
     await page.locator("#admin-password").fill("correct-horse");
     await page.locator("#admin-login-submit").click();
+    await page.locator("#admin-menu-open").click();
+    await page.locator("#admin-nav.open").waitFor();
+    await page.locator("#nav-settings").click();
     await page.locator("#tab-phones").waitFor({ state: "visible" });
     await page.locator("#tab-phones").click();
     const revoke = page.getByRole("button", { name: "Revoke this phone" });
@@ -100,7 +103,7 @@ test("crew and admin can enroll, sign in, and revoke a passkey in Chrome", { tim
     await page.locator("#panel-phones").getByText("Revoked", { exact: true }).waitFor();
     await page.screenshot({ path: path.join(shots, "passkey-08-admin-revoked.png"), fullPage: true });
 
-    await page.locator("#logout").click();
+    await page.locator("#logout-mobile").click();
     await page.goto(`${base}/`);
     await passkeyButton.waitFor({ state: "visible" });
     await passkeyButton.click();

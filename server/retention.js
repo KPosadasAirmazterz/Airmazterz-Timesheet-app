@@ -191,7 +191,7 @@ export function listExpired(db, years = getRetention(db).years, now = new Date()
     if (!timing.eligibleOn || timing.eligibleOn > today) continue;
     records.push({
       id: `employee:${worker.id}`,
-      kind: worker.role === "admin" ? "former_admin" : "former_worker",
+      kind: worker.role === "admin" || worker.role === "superadmin" ? "former_admin" : "former_worker",
       name: worker.display_name,
       anchor: worker.deactivated_at,
       anchorKind: "deactivation",
@@ -432,7 +432,7 @@ function clearWorkerSide(db, employee, now, bucket, uploadDir) {
     filled(employee, ["display_name", "username", "password_hash", "ssn_last4_ciphertext", "first_name", "last_name"]),
   );
   const retiredName = `removed${employee.id.replace(/-/g, "").slice(0, 12)}`;
-  const retiredLabel = employee.role === "admin" ? "Former admin" : "Former worker";
+  const retiredLabel = employee.role === "admin" || employee.role === "superadmin" ? "Former admin" : "Former worker";
   db.prepare(
     `UPDATE employees SET
        display_name = ?,

@@ -38,7 +38,7 @@ test("page copy and t() calls use keys that exist in both languages", () => {
       keys.add(match[1]);
     }
   }
-  for (const file of ["app.js", "admin.js", "dashboard.js", "portal.js", "activity-text.js", "invoice-view.js", "i18n.js", "passkey.js", "admin-setup.js"]) {
+  for (const file of ["app.js", "admin.js", "dashboard.js", "portal.js", "activity-text.js", "invoice-view.js", "i18n.js", "passkey.js", "theme.js", "admin-setup.js"]) {
     const source = fs.readFileSync(new URL(`../public/${file}`, import.meta.url), "utf8");
     for (const key of quotedCalls(source)) keys.add(key.replaceAll('\\"', '"'));
   }

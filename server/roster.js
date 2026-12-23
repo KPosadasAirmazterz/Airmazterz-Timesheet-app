@@ -6,6 +6,7 @@ import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
 import { cleanTradeText, resolveTrade } from "./trades.js";
 import { randomPin } from "./pin-store.js";
+import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
 
 const NOTE_MAX = 2000;
@@ -188,7 +189,7 @@ function workerQuery(db) {
   const today = chicagoDate(new Date());
   return db
     .prepare(
-      `SELECT e.id, e.display_name AS name, e.username, e.active, e.company_id,
+      `SELECT e.id, e.display_name AS name, e.username, e.active, e.company_id, e.note,
               e.ssn_last4_ciphertext, e.email, e.address1, e.address2, e.city, e.state, e.postal_zip,
               e.trade, e.emergency_name, e.emergency_relationship, e.emergency_phone,
               COALESCE(NULLIF(e.phone, ''), (
@@ -235,6 +236,7 @@ function mapWorker(row, counts) {
     id: row.id,
     name: row.name,
     username: row.username,
+    note: row.note || "",
     companyId: row.company_id ?? null,
     companyName: row.company_name ?? null,
     projectId: row.assigned_project_id ?? null,
@@ -336,6 +338,9 @@ export async function createRosterWorker(db, employee, body) {
     if (!company) fail(400, "Company not found.");
   }
   if (input.active != null && typeof input.active !== "boolean") fail(400, "Status must be active or deactivated.");
+  if (!isSuperAdmin(employee.role) && hourlyRateProvided(input.hourlyRate)) {
+    denyUnlessSuperAdmin(employee);
+  }
   const hourlyRate = hourlyRateFromBody(input.hourlyRate);
   const phone = optionalText(input.phone, "Phone", 20);
   const email = optionalText(input.email, "Email", 120);

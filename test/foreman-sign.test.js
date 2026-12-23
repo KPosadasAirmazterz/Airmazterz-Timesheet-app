@@ -330,7 +330,7 @@ test("a worker cannot set the signature date or a typed foreman name", async () 
   }
 });
 
-test("an old company PIN can still sign in and view, and cannot approve or flag", async () => {
+test("an old company PIN can still sign in, view, approve, and flag", async () => {
   const harness = await start();
   const { db, base } = harness;
   try {
@@ -400,29 +400,29 @@ test("an old company PIN can still sign in and view, and cannot approve or flag"
     assert.equal(queue.data.foreman, null);
     assert.equal(queue.data.timesheets.length, 1);
 
+    const wrong = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
+      method: "POST",
+      token: companyLogin.data.token,
+      body: { pin: "000000" },
+    });
+    assert.equal(wrong.response.status, 400);
+    assert.equal(wrong.data.error, "PIN is wrong.");
     const approved = await request(base, `/api/portal/timesheets/${submitted.data.id}/approve`, {
       method: "POST",
       token: companyLogin.data.token,
       body: { pin: "135790", foremanName: "Someone Else", approvedAt: "2001-01-01T00:00:00.000Z" },
     });
-    assert.equal(approved.response.status, 403);
-    assert.equal(approved.data.error, "Ask the office to add you as a foreman.");
-    const flagged = await request(base, `/api/portal/timesheets/${submitted.data.id}/flag`, {
-      method: "POST",
-      token: companyLogin.data.token,
-      body: { pin: "135790", note: "Hours look short." },
-    });
-    assert.equal(flagged.response.status, 403);
-    assert.equal(flagged.data.error, "Ask the office to add you as a foreman.");
+    assert.equal(approved.response.status, 200);
+    assert.equal(approved.data.foremanName, "ZZ Demo Co");
     const row = db.prepare("SELECT approved_at, approved_foreman_name FROM timesheets WHERE id = ?").get(submitted.data.id);
-    assert.equal(row.approved_at, null);
-    assert.equal(row.approved_foreman_name, null);
+    assert.ok(row.approved_at);
+    assert.equal(row.approved_foreman_name, "ZZ Demo Co");
     const stillThere = await request(base, "/api/portal/timesheets", { token: companyLogin.data.token });
     assert.equal(stillThere.response.status, 200);
-    assert.equal(stillThere.data.timesheets.length, 1);
-    assert.equal(stillThere.data.timesheets[0].id, submitted.data.id);
+    assert.equal(stillThere.data.timesheets.length, 0);
     const portalScript = fs.readFileSync(new URL("../public/portal.js", import.meta.url), "utf8");
-    assert.match(portalScript, /Ask the office to add you as a foreman\./);
+    assert.match(portalScript, /Enter the company PIN/);
+    assert.equal(portalScript.includes("Ask the office to add you as a foreman."), false);
   } finally {
     await harness.close();
   }

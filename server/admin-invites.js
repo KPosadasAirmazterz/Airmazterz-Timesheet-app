@@ -9,6 +9,7 @@ import {
 } from "./accounts.js";
 import { adminActor, centralStamp, recordAdminAudit } from "./audit.js";
 import { hashToken } from "./auth.js";
+import { isOfficeAdmin, SUPER_ADMIN_USERNAME } from "./roles.js";
 
 export const ADMIN_INVITE_MS = 72 * 60 * 60 * 1000;
 
@@ -40,7 +41,7 @@ function loadActiveAdmin(db, employeeId) {
   const row = db
     .prepare("SELECT id, username, display_name, role, active FROM employees WHERE id = ?")
     .get(employeeId);
-  if (!row || row.role !== "admin" || row.active !== 1) return null;
+  if (!row || !isOfficeAdmin(row.role) || row.active !== 1) return null;
   return row;
 }
 
@@ -60,7 +61,7 @@ export function listActiveAdmins(db) {
     .prepare(
       `SELECT id, username, display_name, active
        FROM employees
-       WHERE role = 'admin' AND active = 1
+       WHERE role IN ('admin', 'superadmin') AND active = 1
        ORDER BY display_name COLLATE NOCASE, username`,
     )
     .all()
@@ -110,7 +111,7 @@ export function createAdminInviteByUsername(db, username, origin, now = new Date
   const row = db
     .prepare("SELECT id, role, active FROM employees WHERE username = ?")
     .get(normalized);
-  if (!row || row.role !== "admin") throw new Error(`No admin with username ${normalized}.`);
+  if (!row || !isOfficeAdmin(row.role)) throw new Error(`No admin with username ${normalized}.`);
   if (row.active !== 1) throw new Error(`Admin ${normalized} is inactive.`);
   return createAdminInvite(db, row.id, "cli", origin, now);
 }
@@ -133,20 +134,21 @@ export async function createAdminWithInvite(db, body, viewer, origin, now = new 
   const id = crypto.randomUUID();
   const createdAt = now.toISOString();
   const actor = typeof viewer === "string" ? viewer : adminActor(viewer);
-  const admin = { id, username, display_name: displayName, active: 1 };
+  const role = username === SUPER_ADMIN_USERNAME ? "superadmin" : "admin";
+  const admin = { id, username, display_name: displayName, role, active: 1 };
 
   return db.transaction(() => {
     db.prepare(
       `INSERT INTO employees (
          id, username, display_name, password_hash, role, active, created_at
-       ) VALUES (?, ?, ?, ?, 'admin', 1, ?)`,
-    ).run(id, username, displayName, passwordHash, createdAt);
+       ) VALUES (?, ?, ?, ?, ?, 1, ?)`,
+    ).run(id, username, displayName, passwordHash, role, createdAt);
     recordAdminAudit(db, {
       actor,
       action: "admin.create",
       targetType: "employee",
       targetId: id,
-      after: { id, username, name: displayName, role: "admin", active: true },
+      after: { id, username, name: displayName, role, active: true },
       now,
     });
     return issueInvite(db, admin, actor, origin, now);
@@ -188,7 +190,7 @@ export async function completeAdminInvite(db, token, body, now = new Date()) {
       .run(usedAt, invite.id);
     if (marked.changes !== 1) throw fail(410, "This link was already used.");
     const changed = db
-      .prepare("UPDATE employees SET password_hash = ? WHERE id = ? AND role = 'admin' AND active = 1")
+      .prepare("UPDATE employees SET password_hash = ? WHERE id = ? AND role IN ('admin', 'superadmin') AND active = 1")
       .run(passwordHash, admin.id);
     if (changed.changes !== 1) throw fail(404, "This link is not valid.");
     db.prepare("UPDATE sessions SET revoked_at = ? WHERE employee_id = ? AND revoked_at IS NULL").run(

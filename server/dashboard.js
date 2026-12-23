@@ -6,13 +6,19 @@ import { adminActor, listAdminAudit, recordAdminAudit } from "./audit.js";
 import {
   addCompanyProposal,
   assignProject,
+  billRatesChanged,
   createCompany,
+  currentBillRates,
+  deleteCompany,
+  normalizeBillRates,
   removeCompanyProposal,
   setCompanyOwner,
   setProjectOwner,
   updateCompany,
 } from "./companies.js";
+import { siteCheck } from "./geofence.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
+import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { projectLabel } from "./labels.js";
 import { readMultipart } from "./multipart.js";
 import {
@@ -116,6 +122,7 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
          p.in_status,
          p.in_lat,
          p.in_lng,
+         p.in_address,
          e.id AS employee_id,
          e.display_name AS employee_name,
          pr.id AS project_id,
@@ -123,6 +130,7 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
          pr.owner_id AS project_owner_id,
          pr.company_id,
          c.name AS company_name, c.address AS company_address, c.city AS company_city,
+         c.site_lat, c.site_lng, c.geofence_radius_ft,
          c.owner_id AS company_owner_id
        FROM punches p
        JOIN employees e ON e.id = p.employee_id
@@ -179,6 +187,11 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
         longitude: captured ? row.in_lng : null,
         mapUrl: captured ? mapUrl(row.in_lat, row.in_lng) : null,
       },
+      clockInAddress: row.in_address || "",
+      siteCheck: siteCheck(
+        captured ? { status: "captured", latitude: row.in_lat, longitude: row.in_lng } : null,
+        row,
+      ),
     });
   }
 
@@ -243,7 +256,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .prepare(
       `SELECT id, username, display_name AS name
        FROM employees
-       WHERE role = 'admin' AND active = 1
+       WHERE role IN ('admin', 'superadmin') AND active = 1
        ORDER BY display_name COLLATE NOCASE, username`,
     )
     .all();
@@ -251,6 +264,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .prepare(
       `SELECT c.id, c.name, c.contact_name, c.phone, c.email, c.city, c.address, c.active, c.owner_id,
               c.overtime_terms, c.portal_username, c.portal_active,
+              c.site_lat, c.site_lng, c.geofence_radius_ft,
               e.display_name AS owner_name, e.username AS owner_username
        FROM companies c
        JOIN employees e ON e.id = c.owner_id
@@ -325,6 +339,9 @@ export function companiesPage(db, { scope, viewerId }) {
       foremen: foremenByCompany.get(company.id) || [],
       inactiveForemen: inactiveByCompany.get(company.id) || [],
       overtimeTerms: company.overtime_terms || "",
+      siteLat: company.site_lat == null ? null : company.site_lat,
+      siteLng: company.site_lng == null ? null : company.site_lng,
+      geofenceRadiusFt: company.geofence_radius_ft == null ? null : company.geofence_radius_ft,
       billRates: ratesByCompany.get(company.id) || [],
       proposals: proposalsByCompany.get(company.id) || [],
       sites,
@@ -384,8 +401,14 @@ export function createCompanyFromBody(db, employee, body) {
     "ownerId",
     "overtimeTerms",
     "billRates",
+    "siteLat",
+    "siteLng",
+    "geofenceRadiusFt",
   ]);
   if (!input.ownerId) input.ownerId = employee.id;
+  if (!isSuperAdmin(employee.role) && normalizeBillRates(input.billRates).length) {
+    denyUnlessSuperAdmin(employee);
+  }
   return createCompany(db, input, adminActor(employee));
 }
 
@@ -467,6 +490,9 @@ export async function createCompanyFromUpload(db, employee, req) {
   }
   const active =
     fields.active == null || fields.active === "" ? true : fields.active === "yes" || fields.active === "true";
+  if (!isSuperAdmin(employee.role) && normalizeBillRates(billRates).length) {
+    denyUnlessSuperAdmin(employee);
+  }
   return createCompany(
     db,
     {
@@ -481,6 +507,9 @@ export async function createCompanyFromUpload(db, employee, req) {
       overtimeTerms: fields.overtimeTerms ?? "",
       billRates,
       proposal,
+      siteLat: fields.siteLat,
+      siteLng: fields.siteLng,
+      geofenceRadiusFt: fields.geofenceRadiusFt,
     },
     adminActor(employee),
   );
@@ -497,14 +526,27 @@ export function updateCompanyFromBody(db, employee, id, body) {
     "active",
     "overtimeTerms",
     "billRates",
+    "siteLat",
+    "siteLng",
+    "geofenceRadiusFt",
   ]);
   if (Object.keys(patch).length === 0) fail(400, "Nothing to change.");
+  if (!isSuperAdmin(employee.role) && Object.hasOwn(patch, "billRates")) {
+    const nextRates = normalizeBillRates(patch.billRates);
+    if (billRatesChanged(currentBillRates(db, id), nextRates)) denyUnlessSuperAdmin(employee);
+  }
   return updateCompany(db, id, patch, adminActor(employee));
 }
 
 export function setCompanyOwnerFromBody(db, employee, id, body) {
   const input = pick(body, ["ownerId"]);
   return setCompanyOwner(db, id, input.ownerId, adminActor(employee));
+}
+
+export function deleteCompanyFromBody(db, employee, id, body, uploadDir) {
+  const input = pick(body, ["confirm"]);
+  if (input.confirm !== true) fail(400, "Confirm permanent deletion.");
+  return deleteCompany(db, id, adminActor(employee), { uploadDir });
 }
 
 export function assignProjectFromBody(db, employee, projectId, body) {
@@ -735,9 +777,13 @@ export function placeWorkerFromBody(db, employee, workerId, body, now = new Date
     },
     adminActor(employee),
   );
-  let hourlyRate = null;
-  if (input.hourlyRate != null && input.hourlyRate !== "") {
-    hourlyRate = setWorkerPayRateFromBody(db, employee, workerId, { hourlyRate: input.hourlyRate }, now).hourlyRate;
+  let hourlyRate = currentHourlyRate(db, workerId, todayChicago(now));
+  if (hourlyRateProvided(input.hourlyRate)) {
+    const nextRate = typeof input.hourlyRate === "string" ? Number(String(input.hourlyRate).trim()) : input.hourlyRate;
+    if (Number(hourlyRate) !== Number(nextRate)) {
+      if (!isSuperAdmin(employee.role)) denyUnlessSuperAdmin(employee);
+      hourlyRate = setWorkerPayRateFromBody(db, employee, workerId, { hourlyRate: input.hourlyRate }, now).hourlyRate;
+    }
   }
   return {
     ...assignment,
@@ -748,6 +794,7 @@ export function placeWorkerFromBody(db, employee, workerId, body, now = new Date
 }
 
 export function setWorkerPayRateFromBody(db, employee, workerId, body, now = new Date()) {
+  denyUnlessSuperAdmin(employee);
   const input = pick(body, ["hourlyRate"]);
   if (!Object.hasOwn(input, "hourlyRate") || input.hourlyRate == null || input.hourlyRate === "") {
     fail(400, "Enter an hourly rate.");

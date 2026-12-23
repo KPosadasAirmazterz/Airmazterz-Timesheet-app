@@ -6,6 +6,7 @@ const ACTION_LABELS = {
   "proposal.remove": "Removed proposal",
   "company.create": "Created company",
   "company.update": "Edited company",
+  "company.delete": "Deleted company",
   "company.attachment": "Uploaded file",
   "company.set_owner": "Changed owner",
   "company.portal": "Updated company login",
@@ -13,6 +14,7 @@ const ACTION_LABELS = {
   "company.foreman_remove": "Removed foreman",
   "timesheet.approve": "Approved timesheet",
   "punch.correct": "Corrected hours",
+  "punch.add": "Added missed punch",
   "mailbox.flag": "Flagged a problem",
   "mailbox.open": "Opened the week",
   "mailbox.handle": "Marked handled",
@@ -95,6 +97,9 @@ const FIELD_LABELS = {
   weekEnding: "Week ending",
   clockInAt: "Clock in",
   clockOutAt: "Clock out",
+  siteLat: "Site latitude",
+  siteLng: "Site longitude",
+  geofenceRadiusFt: "Geofence radius (feet)",
   approvedBy: "Approved by",
   label: "Label",
   status: "Status",
@@ -142,6 +147,9 @@ const FIELD_ORDER = [
   "weekEnding",
   "clockInAt",
   "clockOutAt",
+  "siteLat",
+  "siteLng",
+  "geofenceRadiusFt",
   "approvedBy",
   "label",
   "status",
@@ -175,7 +183,7 @@ export function isSecretValue(value) {
 export function actionLabel(action, entry) {
   if (action === "employee.deactivate" || action === "employee.delete") {
     const role = entry?.before?.role || entry?.after?.role;
-    if (role === "admin") return t(action === "employee.delete" ? "Deleted admin" : "Deactivated admin");
+    if (role === "admin" || role === "superadmin") return t(action === "employee.delete" ? "Deleted admin" : "Deactivated admin");
   }
   if (ACTION_LABELS[action]) return t(ACTION_LABELS[action]);
   if (typeof action !== "string" || !action.trim()) return t("Updated record");

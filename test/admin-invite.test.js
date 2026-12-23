@@ -372,6 +372,51 @@ test("create-admin-invite prints a one-time link and stores only its hash", asyn
   }
 });
 
+test("super admin and regular admin can both manage invite links", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const superAdmin = await createEmployee(db, {
+      username: "p.mireles",
+      name: "Patrick Mireles",
+      pin: ADMIN_PASS,
+      role: "admin",
+    });
+    assert.equal(db.prepare("SELECT role FROM employees WHERE id = ?").get(superAdmin.id).role, "superadmin");
+    await createEmployee(db, { username: "t.do", name: "T Do", pin: ADMIN_PASS, role: "admin" });
+    const superLogin = await login(base, "p.mireles", ADMIN_PASS);
+    assert.equal(superLogin.response.status, 200);
+    const listed = await request(base, "/api/admin/admins", { token: superLogin.data.token });
+    assert.equal(listed.response.status, 200);
+    assert.equal(listed.data.admins.some((row) => row.username === "p.mireles"), true);
+    assert.equal(listed.data.admins.some((row) => row.username === "t.do"), true);
+
+    const invite = await request(base, `/api/admin/admins/${superAdmin.id}/invite`, {
+      method: "POST",
+      token: superLogin.data.token,
+      body: {},
+    });
+    assert.equal(invite.response.status, 201);
+    const token = tokenFromUrl(invite.data.url);
+    const saved = await request(base, `/api/admin-setup/${token}`, {
+      method: "POST",
+      body: { password: NEXT_PASS, confirmPassword: NEXT_PASS },
+    });
+    assert.equal(saved.response.status, 200);
+    const again = await login(base, "p.mireles", NEXT_PASS);
+    assert.equal(again.response.status, 200);
+    assert.equal(again.data.employee.role, "superadmin");
+
+    const regular = await login(base, "t.do", ADMIN_PASS);
+    const regularList = await request(base, "/api/admin/admins", { token: regular.data.token });
+    assert.equal(regularList.response.status, 200);
+    const invoice = await request(base, "/api/admin/invoice", { token: regular.data.token });
+    assert.equal(invoice.response.status, 403);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("invite helper hashes tokens the same way sessions do", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-invite-hash-"));
   const db = openDatabase(path.join(dir, "app.sqlite"));

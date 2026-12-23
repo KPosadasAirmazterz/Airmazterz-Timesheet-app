@@ -1,5 +1,5 @@
+import { siteCheck } from "./geofence.js";
 import { summarizePunches } from "./hours.js";
-import { projectLabel } from "./labels.js";
 import { mapPunch } from "./timesheet.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { correctPunch } from "./agent.js";
@@ -25,8 +25,9 @@ export function adminWeek(db, weekEndingInput) {
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
   const rows = db
     .prepare(
-      `SELECT p.*, pr.name AS project_name,
-              c.name AS company_name, c.address AS company_address, c.city AS company_city,
+      `SELECT p.*, pr.name AS project_name, pr.site_address AS site_address,
+              c.name AS company_name,
+              c.site_lat, c.site_lng, c.geofence_radius_ft,
               e.display_name AS employee_name, e.username AS employee_username, e.in_house_foreman
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
@@ -52,12 +53,10 @@ export function adminWeek(db, weekEndingInput) {
         punches: [],
       });
     }
-    row.project_name = projectLabel({
-      name: row.project_name,
-      companyName: row.company_name,
-      companyAddress: row.company_address,
-      companyCity: row.company_city,
-    });
+    row.project_name = [row.company_name, row.site_address, row.project_name]
+      .map((part) => (typeof part === "string" ? part.trim() : ""))
+      .filter(Boolean)
+      .join(" — ") || row.project_name;
     byEmployee.get(row.employee_id).punches.push(row);
   }
 
@@ -87,7 +86,12 @@ export function adminWeek(db, weekEndingInput) {
         const projectSummary = summarizePunches(employee.punches, ending, punch.project_id);
         const projectPunches = employee.punches
           .filter((row) => row.project_id === punch.project_id)
-          .map(mapPunch);
+          .map((row) => {
+            const mapped = mapPunch(row);
+            mapped.clockInSite = siteCheck(mapped.clockInLocation, row);
+            mapped.clockOutSite = siteCheck(mapped.clockOutLocation, row);
+            return mapped;
+          });
         const key = `${employee.id}:${punch.project_id}`;
         const sheet = sheetFor.get(key);
         const flag = flagFor.get(key);

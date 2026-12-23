@@ -1,7 +1,14 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { cleanName, normalizeUsername } from "./accounts.js";
 import { centralStamp, recordAdminAudit } from "./audit.js";
+import { DEFAULT_GEOFENCE_RADIUS_FT } from "./geofence.js";
 import { billRatesText, inspectProposal, safeFilename } from "./proposal.js";
+import { isOfficeAdmin } from "./roles.js";
+
+const STORED_ATTACHMENT =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(docx|xlsx|pdf|jpg|png|gif|webp|doc|xls)$/;
 
 function fail(status, message) {
   const error = new Error(message);
@@ -37,6 +44,54 @@ function reservedName(name) {
   }
 }
 
+function blankToNull(value) {
+  if (value == null) return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  return value;
+}
+
+function parseCoord(value, label, min, max) {
+  const raw = blankToNull(value);
+  if (raw == null) return null;
+  const number = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(number) || number < min || number > max) {
+    fail(400, `${label} is invalid.`);
+  }
+  return number;
+}
+
+function parseRadius(value) {
+  const raw = blankToNull(value);
+  if (raw == null) return null;
+  const number = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(number) || number < 50 || number > 52800) {
+    fail(400, "Geofence radius must be between 50 and 52800 feet.");
+  }
+  return Math.round(number);
+}
+
+export function normalizeGeofence(input, current = {}) {
+  const hasLat = input && Object.hasOwn(input, "siteLat");
+  const hasLng = input && Object.hasOwn(input, "siteLng");
+  const hasRadius = input && Object.hasOwn(input, "geofenceRadiusFt");
+  const siteLat = hasLat ? parseCoord(input.siteLat, "Site latitude", -90, 90) : current.site_lat ?? current.siteLat ?? null;
+  const siteLng = hasLng ? parseCoord(input.siteLng, "Site longitude", -180, 180) : current.site_lng ?? current.siteLng ?? null;
+  if ((siteLat == null) !== (siteLng == null)) {
+    fail(400, "Enter both site latitude and site longitude, or leave both blank.");
+  }
+  let geofenceRadiusFt = hasRadius
+    ? parseRadius(input.geofenceRadiusFt)
+    : current.geofence_radius_ft ?? current.geofenceRadiusFt ?? null;
+  if (siteLat != null && siteLng != null && geofenceRadiusFt == null) {
+    geofenceRadiusFt = DEFAULT_GEOFENCE_RADIUS_FT;
+  }
+  return {
+    siteLat: siteLat == null ? null : siteLat,
+    siteLng: siteLng == null ? null : siteLng,
+    geofenceRadiusFt: geofenceRadiusFt == null ? null : geofenceRadiusFt,
+  };
+}
+
 export function requireActiveAdmin(db, ownerId) {
   if (typeof ownerId !== "string" || !ownerId.trim()) {
     fail(400, "Owner is required and must be an active admin.");
@@ -44,7 +99,7 @@ export function requireActiveAdmin(db, ownerId) {
   const row = db
     .prepare("SELECT id, username, display_name AS name, role, active FROM employees WHERE id = ?")
     .get(ownerId.trim());
-  if (!row || row.role !== "admin" || row.active !== 1) fail(400, "Owner must be an active admin.");
+  if (!row || !isOfficeAdmin(row.role) || row.active !== 1) fail(400, "Owner must be an active admin.");
   return row;
 }
 
@@ -54,7 +109,7 @@ export function adminIdByUsername(db, username) {
   const row = db
     .prepare("SELECT id, role, active FROM employees WHERE username = ?")
     .get(normalized);
-  if (!row || row.role !== "admin" || row.active !== 1) {
+  if (!row || !isOfficeAdmin(row.role) || row.active !== 1) {
     fail(400, `No active admin with username ${normalized}.`);
   }
   return row.id;
@@ -69,6 +124,17 @@ function loadBillRates(db, companyId) {
        ORDER BY position`,
     )
     .all(companyId);
+}
+
+export function currentBillRates(db, companyId) {
+  return loadBillRates(db, companyId);
+}
+
+export function billRatesChanged(current, next) {
+  if (current.length !== next.length) return true;
+  return current.some(
+    (rate, index) => rate.trade !== next[index].trade || Number(rate.rate) !== Number(next[index].rate),
+  );
 }
 
 function proposalFilename(db, companyId) {
@@ -97,6 +163,9 @@ function companySnapshot(db, row) {
     overtimeTerms: row.overtime_terms || "",
     billRates: billRatesText(loadBillRates(db, row.id)),
     proposalFile: proposalFilename(db, row.id),
+    siteLat: row.site_lat == null ? null : row.site_lat,
+    siteLng: row.site_lng == null ? null : row.site_lng,
+    geofenceRadiusFt: row.geofence_radius_ft == null ? null : row.geofence_radius_ft,
   };
 }
 
@@ -230,6 +299,7 @@ export function createCompany(db, input, actor) {
   const overtimeTerms = cleanOptional(input?.overtimeTerms, "Overtime terms", 500);
   const billRates = normalizeBillRates(input?.billRates);
   const proposal = storedProposal(input?.proposal);
+  const geofence = normalizeGeofence(input || {});
   const clash = db.prepare("SELECT id FROM companies WHERE name = ?").get(name);
   if (clash) fail(400, `Company "${name}" already exists.`);
   const id = crypto.randomUUID();
@@ -248,13 +318,33 @@ export function createCompany(db, input, actor) {
     overtimeTerms,
     billRates: billRatesText(billRates),
     proposalFile: proposal?.filename || "",
+    siteLat: geofence.siteLat,
+    siteLng: geofence.siteLng,
+    geofenceRadiusFt: geofence.geofenceRadiusFt,
   };
   db.transaction(() => {
     db.prepare(
       `INSERT INTO companies (
-         id, name, contact_name, phone, email, city, address, active, owner_id, overtime_terms, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, name, contactName, phone, email, city, address, active ? 1 : 0, owner.id, overtimeTerms, now, now);
+         id, name, contact_name, phone, email, city, address, active, owner_id, overtime_terms,
+         site_lat, site_lng, geofence_radius_ft, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      name,
+      contactName,
+      phone,
+      email,
+      city,
+      address,
+      active ? 1 : 0,
+      owner.id,
+      overtimeTerms,
+      geofence.siteLat,
+      geofence.siteLng,
+      geofence.geofenceRadiusFt,
+      now,
+      now,
+    );
     replaceBillRates(db, id, billRates);
     if (proposal) insertProposalFile(db, id, proposal, actor, nowDate);
     recordAdminAudit(db, {
@@ -283,6 +373,7 @@ export function updateCompany(db, id, patch, actor) {
     overtimeTerms:
       patch?.overtimeTerms == null ? current.overtime_terms || "" : cleanOptional(patch.overtimeTerms, "Overtime terms", 500),
   };
+  const geofence = normalizeGeofence(patch || {}, current);
   const nextRates = Object.hasOwn(patch || {}, "billRates") ? normalizeBillRates(patch.billRates) : loadBillRates(db, current.id);
   reservedName(next.name);
   if (next.name.toLowerCase() !== current.name.toLowerCase()) {
@@ -296,13 +387,17 @@ export function updateCompany(db, id, patch, actor) {
     ownerId: current.owner_id,
     billRates: billRatesText(nextRates),
     proposalFile: before.proposalFile,
+    siteLat: geofence.siteLat,
+    siteLng: geofence.siteLng,
+    geofenceRadiusFt: geofence.geofenceRadiusFt,
   };
   if (same(before, after)) return after;
   const now = new Date().toISOString();
   db.transaction(() => {
     db.prepare(
       `UPDATE companies
-       SET name = ?, contact_name = ?, phone = ?, email = ?, city = ?, address = ?, active = ?, overtime_terms = ?, updated_at = ?
+       SET name = ?, contact_name = ?, phone = ?, email = ?, city = ?, address = ?, active = ?, overtime_terms = ?,
+           site_lat = ?, site_lng = ?, geofence_radius_ft = ?, updated_at = ?
        WHERE id = ?`,
     ).run(
       next.name,
@@ -313,6 +408,9 @@ export function updateCompany(db, id, patch, actor) {
       next.address,
       next.active ? 1 : 0,
       next.overtimeTerms,
+      geofence.siteLat,
+      geofence.siteLng,
+      geofence.geofenceRadiusFt,
       now,
       current.id,
     );
@@ -470,6 +568,111 @@ export function getCompanyProposalFile(db, companyId, proposalId) {
     .get(proposalId, company.id);
   if (!row) fail(404, "That proposal was not found.");
   return { filename: row.filename, contentType: row.content_type, body: row.body };
+}
+
+function tableExists(db, name) {
+  return Boolean(db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+}
+
+function projectHasHistory(db, projectId) {
+  const checks = [
+    "SELECT 1 AS ok FROM punches WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM timesheets WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM mailbox_items WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM hour_resets WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM timesheet_flags WHERE project_id = ? LIMIT 1",
+  ];
+  return checks.some((sql) => db.prepare(sql).get(projectId));
+}
+
+function unlinkAttachment(uploadDir, storedName) {
+  if (!uploadDir || typeof storedName !== "string" || !STORED_ATTACHMENT.test(storedName)) return;
+  const root = path.resolve(uploadDir);
+  const full = path.resolve(root, storedName);
+  if (path.dirname(full) !== root) return;
+  try {
+    fs.unlinkSync(full);
+  } catch {
+    // A missing file should not undo a completed company delete.
+  }
+}
+
+/**
+ * Permanently removes a company. Partner logins, sessions, foremen, bill rates,
+ * proposals, and uploaded files go with it. Workers stay on the roster and are
+ * unassigned from the company. Job sites with no punches, timesheets, mailbox
+ * items, hour resets, or flags are deleted. Job sites with that history stay,
+ * detached from the company, so hours remain. Approved timesheet company ids
+ * are cleared; the stored company name on those sheets stays.
+ */
+export function deleteCompany(db, id, actor, { uploadDir } = {}) {
+  const current = getCompany(db, id);
+  if (!current) fail(404, "Company not found.");
+  const before = companySnapshot(db, current);
+  const attachments = db
+    .prepare("SELECT stored_name FROM company_attachments WHERE company_id = ?")
+    .all(current.id);
+  const projects = db.prepare("SELECT id, name FROM projects WHERE company_id = ?").all(current.id);
+  const removedSites = [];
+  const keptSites = [];
+  db.transaction(() => {
+    db.prepare("DELETE FROM company_sessions WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM company_foremen WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM timesheet_flags WHERE company_id = ?").run(current.id);
+    // Approved sheets are locked against edits. Clear the company id, then restore the lock.
+    db.exec("DROP TRIGGER IF EXISTS timesheets_lock_approved");
+    db.prepare("UPDATE timesheets SET approved_company_id = NULL WHERE approved_company_id = ?").run(current.id);
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS timesheets_lock_approved
+      BEFORE UPDATE ON timesheets
+      WHEN OLD.approved_at IS NOT NULL
+      BEGIN
+        SELECT RAISE(ABORT, 'approved timesheet is locked');
+      END;
+    `);
+    db.prepare("UPDATE employees SET company_id = NULL WHERE company_id = ?").run(current.id);
+    for (const project of projects) {
+      if (projectHasHistory(db, project.id)) {
+        db.prepare("UPDATE projects SET company_id = NULL WHERE id = ?").run(project.id);
+        keptSites.push(project.name);
+        continue;
+      }
+      db.prepare("UPDATE employees SET assigned_project_id = NULL WHERE assigned_project_id = ?").run(project.id);
+      db.prepare("DELETE FROM projects WHERE id = ?").run(project.id);
+      removedSites.push(project.name);
+    }
+    db.prepare("DELETE FROM company_bill_rates WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM company_proposal_files WHERE company_id = ?").run(current.id);
+    if (tableExists(db, "company_proposals")) {
+      db.prepare("DELETE FROM company_proposals WHERE company_id = ?").run(current.id);
+    }
+    if (tableExists(db, "company_proposal_imports")) {
+      db.prepare("DELETE FROM company_proposal_imports WHERE company_id = ?").run(current.id);
+    }
+    db.prepare("DELETE FROM company_attachments WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM companies WHERE id = ?").run(current.id);
+    recordAdminAudit(db, {
+      actor: actorOf(actor),
+      action: "company.delete",
+      targetType: "company",
+      targetId: current.id,
+      before,
+      after: {
+        name: current.name,
+        status: "deleted",
+        removedSites,
+        keptSites,
+      },
+    });
+  })();
+  for (const row of attachments) unlinkAttachment(uploadDir, row.stored_name);
+  return {
+    id: current.id,
+    name: current.name,
+    deleted: true,
+    removedSites,
+    keptSites,
+  };
 }
 
 export function companyDirectory(db) {
