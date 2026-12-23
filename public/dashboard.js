@@ -56,6 +56,7 @@ const state = {
   invoice: null,
   retention: null,
   pendingDelete: null,
+  pendingCompanyDelete: null,
   bound: false,
   passkeyReady: false,
   companyTab: null,
@@ -969,6 +970,7 @@ function renderCompanyCard(company, payload) {
   addSite.type = "submit";
   siteForm.append(el("h3", "span-2", t("Add site / project")), field(t("Site name or address"), siteName, "span-2"), addSite);
   view.append(siteForm);
+  view.append(renderCompanyDelete(company, payload));
 
   const form = el("form", "company-edit dash-form");
   form.hidden = true;
@@ -1038,6 +1040,76 @@ function renderCompanyCard(company, payload) {
 
   card.append(view, form);
   return card;
+}
+
+function companyDeleteCounts(company, payload) {
+  return {
+    sites: (company.sites || []).length,
+    crew: companyWorkers(company, payload).length,
+    foremen: (company.foremen || []).length + (company.inactiveForemen || []).length,
+    files: (company.attachments || []).length + (company.proposals || []).length,
+    login: company.portalUsername ? 1 : 0,
+  };
+}
+
+function renderCompanyDelete(company, payload) {
+  const block = el("section", "company-delete");
+  block.append(el("h3", null, t("Delete company")));
+  block.append(el("p", "hint", t("This permanently removes the company from the site.")));
+  const pending = state.pendingCompanyDelete;
+  if (!pending || pending.id !== company.id) {
+    const button = el("button", "primary-red", t("Delete company"));
+    button.type = "button";
+    button.dataset.deleteCompany = company.id;
+    button.dataset.companyName = company.name;
+    block.append(button);
+    return block;
+  }
+  const counts = companyDeleteCounts(company, payload);
+  const box = el("div", "banner failure company-delete-box");
+  box.setAttribute("role", "alert");
+  if (pending.step === 1) {
+    box.id = "company-delete-step1";
+    box.append(el("p", null, t("Permanently delete {name}?", { name: company.name })));
+    box.append(
+      el(
+        "p",
+        null,
+        t("This removes the company from the site. Partner login and foremen are removed. Job sites with no hours are deleted. Job sites with hours stay as unassigned. Workers stay on the roster. Hours and timesheets stay."),
+      ),
+    );
+    box.append(
+      el(
+        "p",
+        "hint",
+        t("This company has {sites} job sites, {crew} assigned workers, {foremen} foremen, {login} partner login, and {files} files.", counts),
+      ),
+    );
+    const row = el("div", "button-row");
+    const confirm = el("button", "primary-dark", t("Confirm"));
+    confirm.type = "button";
+    confirm.dataset.confirmCompanyDelete = company.id;
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.type = "button";
+    cancel.dataset.cancelCompanyDelete = "1";
+    row.append(confirm, cancel);
+    box.append(row);
+  } else {
+    box.id = "company-delete-step2";
+    box.append(el("p", null, t("Last chance: permanently delete {name}? This cannot be undone.", { name: company.name })));
+    const row = el("div", "button-row");
+    const wipe = el("button", "primary-dark", t("Permanently delete"));
+    wipe.type = "button";
+    wipe.dataset.permanentDeleteCompany = company.id;
+    wipe.dataset.companyName = company.name;
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.type = "button";
+    cancel.dataset.cancelCompanyDelete = "1";
+    row.append(wipe, cancel);
+    box.append(row);
+  }
+  block.append(box);
+  return block;
 }
 
 function renderPortal(company) {
@@ -3229,6 +3301,7 @@ function bind() {
     const tab = event.target.closest("[data-company-tab]");
     if (tab) {
       state.companyTab = tab.dataset.companyTab;
+      state.pendingCompanyDelete = null;
       if (state.companiesPayload && state.assignmentsPayload) {
         renderCompanies(state.companiesPayload, state.assignmentsPayload);
       } else {
@@ -3240,6 +3313,39 @@ function bind() {
     }
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.deleteCompany) {
+      state.pendingCompanyDelete = { id: button.dataset.deleteCompany, step: 1 };
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.cancelCompanyDelete) {
+      state.pendingCompanyDelete = null;
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.confirmCompanyDelete) {
+      state.pendingCompanyDelete = { id: button.dataset.confirmCompanyDelete, step: 2 };
+      if (state.companiesPayload && state.assignmentsPayload) {
+        renderCompanies(state.companiesPayload, state.assignmentsPayload);
+      }
+      return;
+    }
+    if (button.dataset.permanentDeleteCompany) {
+      const id = button.dataset.permanentDeleteCompany;
+      const name = button.dataset.companyName;
+      guard(async () => {
+        await api(`/api/admin/companies/${id}/delete`, { method: "POST", body: { confirm: true } });
+        state.pendingCompanyDelete = null;
+        if (state.companyTab === id) state.companyTab = null;
+        await loadCompanies();
+        setStatus(t("Deleted {name}.", { name }));
+      });
+      return;
+    }
     if (button.dataset.editCompanyWorker) {
       guard(async () => {
         await openWorker(button.dataset.editCompanyWorker, "companies");

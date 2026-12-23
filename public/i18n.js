@@ -474,6 +474,18 @@ const spanish = {
   "Error": "Error",
   "No companies in Mine.": "No hay compañías en Mías.",
   "No companies yet.": "Todavía no hay compañías.",
+  "Delete company": "Eliminar compañía",
+  "This permanently removes the company from the site.": "Esto quita la compañía del sitio de forma permanente.",
+  "Permanently delete {name}?": "¿Eliminar {name} de forma permanente?",
+  "This removes the company from the site. Partner login and foremen are removed. Job sites with no hours are deleted. Job sites with hours stay as unassigned. Workers stay on the roster. Hours and timesheets stay.":
+    "Esto quita la compañía del sitio. Se quitan el acceso de socio y los encargados. Las obras sin horas se eliminan. Las obras con horas se quedan sin compañía. Los trabajadores se quedan en la lista. Las horas y las hojas firmadas se quedan.",
+  "This company has {sites} job sites, {crew} assigned workers, {foremen} foremen, {login} partner login, and {files} files.":
+    "Esta compañía tiene {sites} obras, {crew} trabajadores asignados, {foremen} encargados, {login} acceso de socio y {files} archivos.",
+  "Last chance: permanently delete {name}? This cannot be undone.":
+    "Última oportunidad: ¿eliminar {name} de forma permanente? Esto no se puede deshacer.",
+  "Permanently delete": "Eliminar de forma permanente",
+  "Deleted {name}.": "Se eliminó {name}.",
+  "Confirm permanent deletion.": "Confirma la eliminación permanente.",
   "Job sites with no company. Existing projects stay here until you assign them.":
     "Obras sin compañía. Los proyectos que ya existen se quedan aquí hasta que los asignes.",
   "Newest first. This log is append-only.": "Lo más nuevo primero. Este registro solo agrega, no se borra.",
@@ -493,6 +505,7 @@ const spanish = {
   "Updated the job site owner.": "Se actualizó el responsable de la obra.",
   "Created company": "Compañía creada",
   "Edited company": "Compañía editada",
+  "Deleted company": "Compañía eliminada",
   "Changed owner": "Cambió el responsable",
   "Updated company login": "Actualizó el acceso de la compañía",
   "Added foreman": "Agregó al encargado",

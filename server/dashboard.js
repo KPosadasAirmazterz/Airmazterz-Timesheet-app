@@ -7,6 +7,7 @@ import {
   addCompanyProposal,
   assignProject,
   createCompany,
+  deleteCompany,
   removeCompanyProposal,
   setCompanyOwner,
   setProjectOwner,
@@ -505,6 +506,12 @@ export function updateCompanyFromBody(db, employee, id, body) {
 export function setCompanyOwnerFromBody(db, employee, id, body) {
   const input = pick(body, ["ownerId"]);
   return setCompanyOwner(db, id, input.ownerId, adminActor(employee));
+}
+
+export function deleteCompanyFromBody(db, employee, id, body, uploadDir) {
+  const input = pick(body, ["confirm"]);
+  if (input.confirm !== true) fail(400, "Confirm permanent deletion.");
+  return deleteCompany(db, id, adminActor(employee), { uploadDir });
 }
 
 export function assignProjectFromBody(db, employee, projectId, body) {

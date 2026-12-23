@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { cleanName, normalizeUsername } from "./accounts.js";
 import { centralStamp, recordAdminAudit } from "./audit.js";
 import { billRatesText, inspectProposal, safeFilename } from "./proposal.js";
+
+const STORED_ATTACHMENT =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(docx|xlsx|pdf|jpg|png|gif|webp|doc|xls)$/;
 
 function fail(status, message) {
   const error = new Error(message);
@@ -470,6 +475,111 @@ export function getCompanyProposalFile(db, companyId, proposalId) {
     .get(proposalId, company.id);
   if (!row) fail(404, "That proposal was not found.");
   return { filename: row.filename, contentType: row.content_type, body: row.body };
+}
+
+function tableExists(db, name) {
+  return Boolean(db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+}
+
+function projectHasHistory(db, projectId) {
+  const checks = [
+    "SELECT 1 AS ok FROM punches WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM timesheets WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM mailbox_items WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM hour_resets WHERE project_id = ? LIMIT 1",
+    "SELECT 1 AS ok FROM timesheet_flags WHERE project_id = ? LIMIT 1",
+  ];
+  return checks.some((sql) => db.prepare(sql).get(projectId));
+}
+
+function unlinkAttachment(uploadDir, storedName) {
+  if (!uploadDir || typeof storedName !== "string" || !STORED_ATTACHMENT.test(storedName)) return;
+  const root = path.resolve(uploadDir);
+  const full = path.resolve(root, storedName);
+  if (path.dirname(full) !== root) return;
+  try {
+    fs.unlinkSync(full);
+  } catch {
+    // A missing file should not undo a completed company delete.
+  }
+}
+
+/**
+ * Permanently removes a company. Partner logins, sessions, foremen, bill rates,
+ * proposals, and uploaded files go with it. Workers stay on the roster and are
+ * unassigned from the company. Job sites with no punches, timesheets, mailbox
+ * items, hour resets, or flags are deleted. Job sites with that history stay,
+ * detached from the company, so hours remain. Approved timesheet company ids
+ * are cleared; the stored company name on those sheets stays.
+ */
+export function deleteCompany(db, id, actor, { uploadDir } = {}) {
+  const current = getCompany(db, id);
+  if (!current) fail(404, "Company not found.");
+  const before = companySnapshot(db, current);
+  const attachments = db
+    .prepare("SELECT stored_name FROM company_attachments WHERE company_id = ?")
+    .all(current.id);
+  const projects = db.prepare("SELECT id, name FROM projects WHERE company_id = ?").all(current.id);
+  const removedSites = [];
+  const keptSites = [];
+  db.transaction(() => {
+    db.prepare("DELETE FROM company_sessions WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM company_foremen WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM timesheet_flags WHERE company_id = ?").run(current.id);
+    // Approved sheets are locked against edits. Clear the company id, then restore the lock.
+    db.exec("DROP TRIGGER IF EXISTS timesheets_lock_approved");
+    db.prepare("UPDATE timesheets SET approved_company_id = NULL WHERE approved_company_id = ?").run(current.id);
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS timesheets_lock_approved
+      BEFORE UPDATE ON timesheets
+      WHEN OLD.approved_at IS NOT NULL
+      BEGIN
+        SELECT RAISE(ABORT, 'approved timesheet is locked');
+      END;
+    `);
+    db.prepare("UPDATE employees SET company_id = NULL WHERE company_id = ?").run(current.id);
+    for (const project of projects) {
+      if (projectHasHistory(db, project.id)) {
+        db.prepare("UPDATE projects SET company_id = NULL WHERE id = ?").run(project.id);
+        keptSites.push(project.name);
+        continue;
+      }
+      db.prepare("UPDATE employees SET assigned_project_id = NULL WHERE assigned_project_id = ?").run(project.id);
+      db.prepare("DELETE FROM projects WHERE id = ?").run(project.id);
+      removedSites.push(project.name);
+    }
+    db.prepare("DELETE FROM company_bill_rates WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM company_proposal_files WHERE company_id = ?").run(current.id);
+    if (tableExists(db, "company_proposals")) {
+      db.prepare("DELETE FROM company_proposals WHERE company_id = ?").run(current.id);
+    }
+    if (tableExists(db, "company_proposal_imports")) {
+      db.prepare("DELETE FROM company_proposal_imports WHERE company_id = ?").run(current.id);
+    }
+    db.prepare("DELETE FROM company_attachments WHERE company_id = ?").run(current.id);
+    db.prepare("DELETE FROM companies WHERE id = ?").run(current.id);
+    recordAdminAudit(db, {
+      actor: actorOf(actor),
+      action: "company.delete",
+      targetType: "company",
+      targetId: current.id,
+      before,
+      after: {
+        name: current.name,
+        status: "deleted",
+        removedSites,
+        keptSites,
+      },
+    });
+  })();
+  for (const row of attachments) unlinkAttachment(uploadDir, row.stored_name);
+  return {
+    id: current.id,
+    name: current.name,
+    deleted: true,
+    removedSites,
+    keptSites,
+  };
 }
 
 export function companyDirectory(db) {

@@ -43,6 +43,7 @@ import {
   setWorkerPayRateFromBody,
   updateCompanyFromBody,
   deactivateJobSite,
+  deleteCompanyFromBody,
   workerNotes,
 } from "./dashboard.js";
 import { listWorkerDocuments, readWorkerDocument, saveWorkerDocument } from "./documents.js";
@@ -606,6 +607,14 @@ export function createApp(db, options = {}) {
   app.post("/api/admin/companies/:id/owner", requireAdmin, (req, res, next) => {
     try {
       res.json(setCompanyOwnerFromBody(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/companies/:id/delete", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(deleteCompanyFromBody(db, req.employee, req.params.id, req.body, uploadDir));
     } catch (error) {
       next(error);
     }
