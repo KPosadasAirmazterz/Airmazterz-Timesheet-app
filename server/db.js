@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { centralStamp } from "./audit.js";
 import { SUPER_ADMIN_USERNAME } from "./roles.js";
+import { backfillSiteTimeZones } from "./timezone.js";
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -673,6 +674,8 @@ function migrate(db) {
   ensureColumn(db, "new_hire_packets", "reviewed_by", "TEXT NOT NULL DEFAULT ''");
   allowSuperAdminRole(db);
   upgradeNamedSuperAdmin(db);
+  ensureColumn(db, "projects", "time_zone", "TEXT NOT NULL DEFAULT 'America/Chicago'");
+  backfillSiteTimeZones(db);
 }
 
 function allowSuperAdminRole(db) {

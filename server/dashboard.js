@@ -31,7 +31,8 @@ import {
   setForemanPin,
 } from "./portal.js";
 import { inspectProposal, previewProposal, PROPOSAL_MAX_BYTES, safeFilename } from "./proposal.js";
-import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { attachTimeZones, clockLabel, punchLocalDate, timeZoneForProject, zoneLabel } from "./timezone.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -60,25 +61,8 @@ function pick(body, allowed) {
   return body;
 }
 
-export function centralClockLabel(instant) {
-  const date = instant instanceof Date ? instant : new Date(instant);
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h12",
-  });
-  const parts = {};
-  for (const part of fmt.formatToParts(date)) {
-    if (part.type !== "literal") parts[part.type] = part.value;
-  }
-  const period = String(parts.dayPeriod || "")
-    .replace(/\s/g, "")
-    .toUpperCase();
-  return `${parts.weekday}, ${parts.month} ${parts.day}, ${parts.hour}:${parts.minute} ${period} CT`;
+export function centralClockLabel(instant, timeZone = "America/Chicago") {
+  return clockLabel(instant, timeZone);
 }
 
 function mapUrl(latitude, longitude) {
@@ -98,9 +82,10 @@ function weeklyOvertimeByEmployee(db, now = new Date()) {
          AND clock_in_at < ?`,
     )
     .all(`${addDays(ending, -8)}T00:00:00.000Z`, `${addDays(ending, 2)}T00:00:00.000Z`);
+  const zoned = attachTimeZones(db, rows);
   const byEmployee = new Map();
-  for (const row of rows) {
-    const date = chicagoDate(row.clock_in_at);
+  for (const row of zoned) {
+    const date = punchLocalDate(row);
     if (date < weekStart || date > ending) continue;
     if (!byEmployee.has(row.employee_id)) byEmployee.set(row.employee_id, []);
     byEmployee.get(row.employee_id).push(row);
@@ -127,6 +112,7 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
          e.display_name AS employee_name,
          pr.id AS project_id,
          pr.name AS project_name,
+         pr.time_zone,
          pr.owner_id AS project_owner_id,
          pr.company_id,
          c.name AS company_name, c.address AS company_address, c.city AS company_city,
@@ -177,7 +163,8 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
       employeeId: row.employee_id,
       name: row.employee_name,
       clockInAt: row.clock_in_at,
-      clockInCentral: centralClockLabel(row.clock_in_at),
+      timeZone: timeZoneForProject(db, row.project_id),
+      clockInCentral: centralClockLabel(row.clock_in_at, row.time_zone),
       hoursSoFar: hoursBetween(row.clock_in_at, now.toISOString()),
       weeklyOvertime: weeklyOvertime.get(row.employee_id) || 0,
       longShift: Number.isFinite(elapsed) && elapsed > LONG_SHIFT_MS,
@@ -248,6 +235,8 @@ function siteOf(row, company) {
     }),
     active: row.active === 1,
     owner: ownerOf(row),
+    timeZone: row.time_zone || "America/Chicago",
+    timeZoneLabel: zoneLabel(row.time_zone),
   };
 }
 
@@ -273,7 +262,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .all();
   const projectRows = db
     .prepare(
-      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id,
+      `SELECT p.id, p.name, p.active, p.company_id, p.owner_id, p.time_zone,
               e.display_name AS owner_name, e.username AS owner_username
        FROM projects p
        LEFT JOIN employees e ON e.id = p.owner_id
@@ -689,7 +678,7 @@ export function assignmentPage(db, now = new Date()) {
     .all(today);
   const projects = db
     .prepare(
-      `SELECT p.id, p.name, p.company_id, c.name AS company_name, c.address AS company_address, c.city AS company_city
+      `SELECT p.id, p.name, p.company_id, p.time_zone, c.name AS company_name, c.address AS company_address, c.city AS company_city
        FROM projects p
        LEFT JOIN companies c ON c.id = p.company_id
        WHERE p.active = 1
@@ -721,6 +710,7 @@ export function assignmentPage(db, now = new Date()) {
         companyAddress: project.company_address || null,
         companyCity: project.company_city || null,
       }),
+      timeZone: project.time_zone || "America/Chicago",
     })),
   };
 }

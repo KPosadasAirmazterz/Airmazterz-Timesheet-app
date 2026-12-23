@@ -4,7 +4,8 @@ import { adminActor, recordAdminAudit } from "./audit.js";
 import { bearerToken, clientKeyFromRequest, hashToken } from "./auth.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
 import { denyUnlessSuperAdmin, isOfficeAdmin } from "./roles.js";
-import { chicagoDate, isValidISODate, snapToSunday } from "./time.js";
+import { isValidISODate, snapToSunday } from "./time.js";
+import { attachTimeZones, punchLocalDate, timeZoneForProject } from "./timezone.js";
 
 export const AGENT_LIMIT = 60;
 export const AGENT_WINDOW_MS = 60_000;
@@ -212,8 +213,8 @@ function punchCorrect(db, args) {
        WHERE id = ?`,
     ).run(punch.id);
   }
-  const weekEnding = snapToSunday(chicagoDate(clockInAt));
-  const punches = db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(punch.employee_id);
+  const weekEnding = snapToSunday(punchLocalDate({ clock_in_at: clockInAt, time_zone: timeZoneForProject(db, punch.project_id) }));
+  const punches = attachTimeZones(db, db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(punch.employee_id));
   const summary = summarizePunches(punches, weekEnding);
   return {
     punchId: punch.id,

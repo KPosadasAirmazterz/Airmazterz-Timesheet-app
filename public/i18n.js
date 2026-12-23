@@ -53,8 +53,8 @@ const spanish = {
   "Notes": "Notas",
   "Notes, optional": "Notas, opcionales",
   "Optional notes about the week": "Notas de la semana, si quieres",
-  "Submit the week. Your foreman signs it with his own login. The date is today, Central Time, and is set by the server.":
-    "Envía la semana. Tu encargado la firma con su propio acceso. La fecha es hoy, hora del centro, y la marca el sistema.",
+  "Submit the week. Your foreman signs it with his own login. The date is today at the job site, and is set by the server.":
+    "Envía la semana. Tu encargado la firma con su propio acceso. La fecha es hoy en el sitio de trabajo, y la marca el sistema.",
   "Submit timesheet": "Enviar hoja de horas",
   "Week review": "Revisión de la semana",
   "Dashboard": "Panel",
@@ -126,8 +126,8 @@ const spanish = {
   "Existing employee sign-up": "Alta de empleado actual",
   "No last 4 is on file.": "No hay últimos 4 guardados.",
   "Week ending": "Semana que termina",
-  "Monday through Sunday, Central Time. The date snaps to Sunday.":
-    "De lunes a domingo, hora del centro. La fecha se ajusta al domingo.",
+  "Monday through Sunday, job site local time. The date snaps to Sunday.":
+    "De lunes a domingo, hora local del sitio. La fecha se ajusta al domingo.",
   "No punches for this week.": "No hay registros esta semana.",
   "Turn on JavaScript to use the timesheet.": "Activa JavaScript para usar la hoja de horas.",
   "Turn on JavaScript to use the admin dashboard.": "Activa JavaScript para usar el panel de administración.",
@@ -165,7 +165,8 @@ const spanish = {
   "still in": "sigue adentro",
   "In": "Entrada",
   "Out": "Salida",
-  "Monday {start} through Sunday {end}, Central Time.": "Del lunes {start} al domingo {end}, hora del centro.",
+  "Monday {start} through Sunday {end}.": "Del lunes {start} al domingo {end}.",
+  "Time zone: {zone}": "Zona horaria: {zone}",
   "Approved by {name} on {when}.": "Aprobado por {name} el {when}.",
   "Waiting for approval": "Esperando aprobación",
   "The office changed your hours. You'll need to sign again.": "La oficina cambió tus horas. Tienes que firmar otra vez.",
@@ -1085,13 +1086,13 @@ export function translateError(message) {
 /** Server clock labels look like "Sat, Dec 12, 3:45 PM CT". */
 export function translateClockLabel(label) {
   if (getLang() !== "es" || typeof label !== "string") return label || "";
-  const match = /^([A-Z][a-z]{2}), ([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) (AM|PM) CT$/.exec(label);
+  const match = /^([A-Z][a-z]{2}), ([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) (AM|PM) ([A-Z]{2,4})$/.exec(label);
   if (!match) return label;
   const weekday = Object.hasOwn(es, match[1]) ? t(match[1]) : match[1];
   const monthIndex = MONTH_EN.indexOf(match[2]);
   const month = monthIndex === -1 ? match[2] : MONTH_ES[monthIndex];
   const suffix = match[6] === "AM" ? "a.m." : "p.m.";
-  return `${weekday} ${match[3]} ${month}, ${match[4]}:${match[5]} ${suffix} CT`;
+  return `${weekday} ${match[3]} ${month}, ${match[4]}:${match[5]} ${suffix} ${match[7]}`;
 }
 
 export function applyStatic(root = typeof document === "undefined" ? null : document) {

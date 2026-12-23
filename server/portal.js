@@ -15,7 +15,8 @@ import {
 import { decryptString } from "./field-crypto.js";
 import { emptyDays, round2, summarizePunches } from "./hours.js";
 import { randomPin, sealPin } from "./pin-store.js";
-import { addDays, chicagoDate, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { attachTimeZones, punchLocalDate, timeZoneForProject } from "./timezone.js";
 
 const PIN_RE = /^\d{6,8}$/;
 const NOTE_MAX = 500;
@@ -644,7 +645,7 @@ function hourEditReasons(db, employeeId, projectId, weekEnding) {
   const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
   const rows = db
     .prepare(
-      `SELECT clock_in_at, correction_reason
+      `SELECT clock_in_at, correction_reason, project_id
        FROM punches
        WHERE employee_id = ? AND project_id = ? AND clock_out_at IS NOT NULL
          AND correction_reason IS NOT NULL AND correction_reason != ''
@@ -653,8 +654,8 @@ function hourEditReasons(db, employeeId, projectId, weekEnding) {
     )
     .all(employeeId, projectId, rangeStart, rangeEnd);
   const reasons = [];
-  for (const row of rows) {
-    const date = chicagoDate(row.clock_in_at);
+  for (const row of attachTimeZones(db, rows)) {
+    const date = punchLocalDate(row);
     if (date < weekStart || date > weekEnding) continue;
     const reason = String(row.correction_reason).replace(/\s+/g, " ").trim();
     if (reason && !reasons.includes(reason)) reasons.push(reason);
@@ -753,7 +754,7 @@ export function portalDashboard(db, company) {
 
   const openPunches = db
     .prepare(
-      `SELECT p.employee_id, p.project_id, p.clock_in_at
+      `SELECT p.employee_id, p.project_id, p.clock_in_at, pr.time_zone AS time_zone
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
        WHERE p.clock_out_at IS NULL AND pr.company_id = ?`,
@@ -789,6 +790,7 @@ export function portalDashboard(db, company) {
       trade: tradeLabel(worker.trade),
       siteName: site?.name || "",
       clockInAt: punch.clock_in_at,
+      timeZone: punch.time_zone || timeZoneForProject(db, punch.project_id),
       status: "on_site",
     });
   }
@@ -808,6 +810,7 @@ export function portalDashboard(db, company) {
         trade,
         onSite: onThisSite,
         clockInAt: onThisSite ? open.clock_in_at : null,
+        timeZone: timeZoneForProject(db, site.id),
         status: onThisSite ? "on_site" : "assigned",
       });
     }
@@ -815,6 +818,7 @@ export function portalDashboard(db, company) {
       id: site.id,
       name: site.name,
       address,
+      timeZone: timeZoneForProject(db, site.id),
       trades: [...groups.entries()]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([trade, people]) => ({ trade, workers: people })),
@@ -859,7 +863,7 @@ function weekPunchesFor(db, employeeId, weekEnding) {
 function companyWeekHours(db, employeeId, companyId, now) {
   const weekEnding = weekEndingForInstant(now);
   const weekStart = weekStartMonday(weekEnding);
-  const punches = weekPunchesFor(db, employeeId, weekEnding);
+  const punches = attachTimeZones(db, weekPunchesFor(db, employeeId, weekEnding));
   const companyIds = new Set(companyProjectIds(db, companyId));
   const days = emptyDays(weekStart).map((day) => ({ ...day, punches: [] }));
   let regular = 0;
@@ -877,7 +881,7 @@ function companyWeekHours(db, employeeId, companyId, now) {
   }
   for (const punch of punches) {
     if (!companyIds.has(punch.project_id)) continue;
-    const date = chicagoDate(punch.clock_in_at);
+    const date = punchLocalDate(punch);
     if (date < weekStart || date > weekEnding) continue;
     const slot = days.find((row) => row.date === date);
     if (!slot) continue;
@@ -885,6 +889,7 @@ function companyWeekHours(db, employeeId, companyId, now) {
       clockInAt: punch.clock_in_at,
       clockOutAt: punch.clock_out_at,
       hours: punch.clock_out_at ? punch.hours : null,
+      timeZone: punch.time_zone,
     });
   }
   return { weekStart, weekEnding, days, regular, overtime, total };
@@ -944,7 +949,7 @@ function openCompanyPunch(db, employeeId, companyId) {
   return (
     db
       .prepare(
-        `SELECT p.clock_in_at
+        `SELECT p.clock_in_at, pr.id AS project_id, pr.time_zone AS time_zone
          FROM punches p
          JOIN projects pr ON pr.id = p.project_id
          WHERE p.employee_id = ? AND p.clock_out_at IS NULL AND pr.company_id = ?
@@ -989,6 +994,7 @@ export function portalWorkerQuickView(db, company, employeeId, now = new Date())
     phone: workerPhone(db, worker.id),
     onSite: Boolean(open),
     clockInAt: open?.clock_in_at || null,
+    timeZone: open?.time_zone || timeZoneForProject(db, worker.assigned_project_id),
     thisWeek: companyWeekHours(db, worker.id, company.id, now),
     recentTimesheets: recentCompanyTimesheets(db, worker.id, company.id),
   };

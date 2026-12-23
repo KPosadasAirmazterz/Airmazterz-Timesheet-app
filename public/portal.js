@@ -1,5 +1,6 @@
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { isValidISODate } from "./shared/dates.js";
+import { formatPunchClock, formatPunchWhen } from "./shared/timezone.js";
 
 const TOKEN_KEY = "airmazterz.portal";
 
@@ -57,12 +58,12 @@ function formatWhen(iso) {
   }).format(new Date(iso));
 }
 
-function formatClockTime(iso) {
-  return new Intl.DateTimeFormat(locale(), {
-    timeZone: "America/Chicago",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+function formatPunchTime(iso, timeZone) {
+  return formatPunchWhen(iso, timeZone, locale());
+}
+
+function formatClockTime(iso, timeZone) {
+  return formatPunchClock(iso, timeZone, locale());
 }
 
 function formatHours(value) {
@@ -255,7 +256,7 @@ function renderOnSite(people) {
     trade.textContent = tradeText(person.trade);
     const status = document.createElement("span");
     status.className = "worker-status on-site";
-    status.textContent = t("Clocked in at {when}", { when: formatWhen(person.clockInAt) });
+    status.textContent = t("Clocked in at {when}", { when: formatPunchTime(person.clockInAt, person.timeZone) });
     const copy = document.createElement("span");
     copy.className = "worker-copy";
     copy.append(trade, status);
@@ -294,7 +295,7 @@ function renderSite(site) {
       const status = document.createElement("span");
       status.className = worker.onSite ? "worker-status on-site" : "worker-status";
       status.textContent = worker.onSite
-        ? t("Clocked in at {when}", { when: formatWhen(worker.clockInAt) })
+        ? t("Clocked in at {when}", { when: formatPunchTime(worker.clockInAt, worker.timeZone) })
         : t("Assigned");
       list.append(workerRow(worker, status));
     }
@@ -366,7 +367,7 @@ function fillWorkerDrop(drop, payload) {
   const status = document.createElement("p");
   status.className = payload.onSite ? "worker-status on-site" : "hint";
   status.textContent = payload.onSite
-    ? t("Clocked in at {when}", { when: formatWhen(payload.clockInAt) })
+    ? t("Clocked in at {when}", { when: formatPunchTime(payload.clockInAt, payload.timeZone) })
     : t("Assigned");
   drop.append(status);
 
@@ -505,7 +506,7 @@ function priorFlagLine(flag) {
 }
 
 function weekLine(sheet) {
-  return t("Monday {start} through Sunday {end}, Central Time.", {
+  return t("Monday {start} through Sunday {end}.", {
     start: formatCalendar(sheet.weekStart),
     end: formatCalendar(sheet.weekEnding),
   });
@@ -548,9 +549,9 @@ function weekPunchDays(days) {
       pairs.className = "quick-day-punches";
       for (const punch of punches) {
         const line = document.createElement("p");
-        const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
+        const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt, punch.timeZone) : t("still in");
         const punchHours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
-        line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${punchHours}`;
+        line.textContent = `${formatClockTime(punch.clockInAt, punch.timeZone)} – ${out}${punchHours}`;
         pairs.append(line);
       }
       item.append(pairs);

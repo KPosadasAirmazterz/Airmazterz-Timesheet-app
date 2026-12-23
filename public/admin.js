@@ -1,5 +1,6 @@
 import { locale, t, weekdayShort } from "./i18n.js";
 import { locationCaptured, punchMapUrl, renderMapPreview } from "./map-preview.js";
+import { formatPunchWhen, zonedWall, zonedWallToIso } from "./shared/timezone.js";
 
 export { punchMapUrl };
 
@@ -25,6 +26,11 @@ function formatWhen(iso) {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(iso));
+}
+
+function formatPunchTime(iso, timeZone) {
+  if (!iso) return "";
+  return formatPunchWhen(iso, timeZone, locale());
 }
 
 function accuracyLabel(location) {
@@ -80,23 +86,8 @@ function dayTable(days) {
   return table;
 }
 
-export function chicagoWall(iso) {
-  if (!iso) return "";
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  const parts = {};
-  for (const part of fmt.formatToParts(new Date(iso))) {
-    if (part.type !== "literal") parts[part.type] = part.value;
-  }
-  if (parts.hour === "24") parts.hour = "00";
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+export function chicagoWall(iso, timeZone = "America/Chicago") {
+  return zonedWall(iso, timeZone);
 }
 
 export function punchWallToIso(input) {
@@ -104,34 +95,11 @@ export function punchWallToIso(input) {
   if (input.dataset.originalWall && input.value === input.dataset.originalWall && input.dataset.originalIso) {
     return input.dataset.originalIso;
   }
-  return chicagoWallToIso(input.value);
+  return zonedWallToIso(input.value, input.dataset.timeZone || "America/Chicago");
 }
 
-export function chicagoWallToIso(wall) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(wall || "");
-  if (!match) return null;
-  const desired = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]));
-  let guess = desired;
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  for (let step = 0; step < 4; step += 1) {
-    const parts = {};
-    for (const part of fmt.formatToParts(new Date(guess))) {
-      if (part.type !== "literal") parts[part.type] = part.value;
-    }
-    const hour = parts.hour === "24" ? 0 : Number(parts.hour);
-    const got = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), hour, Number(parts.minute));
-    if (got === desired) break;
-    guess += desired - got;
-  }
-  return new Date(guess).toISOString();
+export function chicagoWallToIso(wall, timeZone = "America/Chicago") {
+  return zonedWallToIso(wall, timeZone);
 }
 
 function punchItem(punch, actions) {
@@ -139,7 +107,7 @@ function punchItem(punch, actions) {
   item.className = "punch";
   const when = document.createElement("p");
   when.className = "punch-when";
-  when.textContent = `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`;
+  when.textContent = `${formatPunchTime(punch.clockInAt, punch.timeZone)} – ${formatPunchTime(punch.clockOutAt, punch.timeZone)}`;
   const hours = document.createElement("p");
   hours.className = "punch-hours";
   hours.textContent = t("{hours} h", { hours: formatHours(punch.hours) });
@@ -163,11 +131,13 @@ function punchItem(punch, actions) {
   const inn = document.createElement("input");
   inn.type = "datetime-local";
   inn.className = "correct-in";
-  inn.value = chicagoWall(punch.clockInAt);
+  inn.value = chicagoWall(punch.clockInAt, punch.timeZone);
+  inn.dataset.timeZone = punch.timeZone || "America/Chicago";
   const out = document.createElement("input");
   out.type = "datetime-local";
   out.className = "correct-out";
-  out.value = chicagoWall(punch.clockOutAt);
+  out.value = chicagoWall(punch.clockOutAt, punch.timeZone);
+  out.dataset.timeZone = punch.timeZone || "America/Chicago";
   const reason = document.createElement("input");
   reason.className = "correct-reason";
   reason.maxLength = 500;
@@ -197,15 +167,17 @@ export function punchEditForm(punch, { openOut = false } = {}) {
   const inn = document.createElement("input");
   inn.type = "datetime-local";
   inn.className = "edit-in";
-  inn.value = punch.clockInWall || chicagoWall(punch.clockInAt);
+  inn.value = punch.clockInWall || chicagoWall(punch.clockInAt, punch.timeZone);
   inn.dataset.originalWall = inn.value;
   inn.dataset.originalIso = punch.clockInAt || "";
+  inn.dataset.timeZone = punch.timeZone || "America/Chicago";
   const out = document.createElement("input");
   out.type = "datetime-local";
   out.className = "edit-out";
-  out.value = punch.clockOutWall || chicagoWall(punch.clockOutAt) || "";
+  out.value = punch.clockOutWall || chicagoWall(punch.clockOutAt, punch.timeZone) || "";
   out.dataset.originalWall = out.value;
   out.dataset.originalIso = punch.clockOutAt || "";
+  out.dataset.timeZone = punch.timeZone || "America/Chicago";
   if (openOut && !out.value) out.placeholder = t("Leave blank to keep the worker clocked in");
   const note = document.createElement("input");
   note.className = "edit-note";

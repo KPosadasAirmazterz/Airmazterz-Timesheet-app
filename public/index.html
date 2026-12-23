@@ -125,7 +125,7 @@
             <h2 id="clock-heading" data-i18n="Time clock">Time clock</h2>
             <div>
               <p id="live-clock" class="live-clock">--:--:--</p>
-              <p id="live-date" class="hint" data-i18n="Central Time">Central Time</p>
+              <p id="live-date" class="hint"></p>
             </div>
           </div>
           <p id="clock-status" data-i18n="You are clocked out.">You are clocked out.</p>
@@ -161,7 +161,7 @@
         </section>
 
         <p id="approval-status" hidden></p>
-        <p class="hint" data-i18n="Submit the week. Your foreman signs it with his own login. The date is today, Central Time, and is set by the server.">Submit the week. Your foreman signs it with his own login. The date is today, Central Time, and is set by the server.</p>
+        <p class="hint" data-i18n="Submit the week. Your foreman signs it with his own login. The date is today at the job site, and is set by the server.">Submit the week. Your foreman signs it with his own login. The date is today at the job site, and is set by the server.</p>
         <div id="form-banner" class="banner" hidden></div>
         <button id="submit-timesheet" type="submit" class="primary-red submit" disabled data-i18n="Submit timesheet">Submit timesheet</button>
       </form>
@@ -226,7 +226,7 @@
       <section class="card">
         <label for="admin-week" data-i18n="Week ending">Week ending</label>
         <input id="admin-week" type="date">
-        <p id="admin-week-help" class="hint" data-i18n="Monday through Sunday, Central Time. The date snaps to Sunday.">Monday through Sunday, Central Time. The date snaps to Sunday.</p>
+        <p id="admin-week-help" class="hint" data-i18n="Monday through Sunday, job site local time. The date snaps to Sunday.">Monday through Sunday, job site local time. The date snaps to Sunday.</p>
       </section>
       <p id="admin-error" class="form-error" hidden></p>
       <div id="admin-rows" class="stack"></div>
