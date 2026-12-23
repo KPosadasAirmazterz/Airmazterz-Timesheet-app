@@ -668,6 +668,16 @@ button.full {
     grid-template-columns: 1fr 1fr;
     gap: 8px 16px;
   }
+
+  .app-shell .topbar {
+    align-items: center;
+  }
+
+  .app-shell .top-actions {
+    flex-direction: row;
+    justify-content: flex-end;
+    max-width: 28rem;
+  }
 }
 
 .apply-tabs {
@@ -974,4 +984,25 @@ a.ghost.packet-link {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.top-actions #change-pin,
+.top-actions #logout {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+#pin-changed-banner,
+#change-pin-card {
+  margin: 0 0 14px;
+}
+
+#queue-empty {
+  margin: 0;
+}
+
+#queue-empty p {
+  margin: 0;
 }

@@ -2,7 +2,6 @@ import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18
 import { isValidISODate } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.portal";
-const PIN_CHANGED_KEY = "airmazterz.portal.pinChanged";
 
 const loginView = document.querySelector("#login-view");
 const appView = document.querySelector("#app-view");
@@ -19,13 +18,18 @@ const queue = document.querySelector("#queue");
 const queueEmpty = document.querySelector("#queue-empty");
 const queueError = document.querySelector("#queue-error");
 const changePinCard = document.querySelector("#change-pin-card");
+const changePinButton = document.querySelector("#change-pin");
+const changePinForm = document.querySelector("#change-pin-form");
+const changePinCancel = document.querySelector("#change-pin-cancel");
+const changePinError = document.querySelector("#change-pin-error");
+const changePinSubmit = document.querySelector("#change-pin-submit");
 const pinChangedBanner = document.querySelector("#pin-changed-banner");
-const showChangePinButton = document.querySelector("#show-change-pin");
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || "",
   company: null,
   foreman: null,
+  pinChanged: false,
 };
 
 function formatCalendar(iso) {
@@ -107,28 +111,55 @@ function showLogin(message) {
   loginError.textContent = message || "";
   loginSubmit.disabled = false;
   loginSubmit.textContent = t("Log in");
+  loginPin.value = "";
 }
 
-function pinAlreadyChanged() {
-  return sessionStorage.getItem(PIN_CHANGED_KEY) === "1";
+function paintPinChangedBanner() {
+  pinChangedBanner.hidden = !state.pinChanged;
+  pinChangedBanner.textContent = state.pinChanged ? t("PIN changed.") : "";
 }
 
-function paintPinChangeState() {
-  const changed = pinAlreadyChanged();
-  changePinCard.hidden = changed;
-  showChangePinButton.hidden = !changed;
-  pinChangedBanner.hidden = !changed;
-  pinChangedBanner.textContent = changed ? t("PIN changed.") : "";
+function resetChangePinForm() {
+  changePinForm.reset();
+  changePinError.hidden = true;
+  changePinError.textContent = "";
+  changePinSubmit.disabled = false;
 }
 
-function markPinChanged() {
-  sessionStorage.setItem(PIN_CHANGED_KEY, "1");
-  paintPinChangeState();
+function closeChangePin({ restoreFocus = false } = {}) {
+  changePinCard.hidden = true;
+  changePinButton.setAttribute("aria-expanded", "false");
+  resetChangePinForm();
+  if (restoreFocus && !appView.hidden) changePinButton.focus();
 }
 
-function clearPinChanged() {
-  sessionStorage.removeItem(PIN_CHANGED_KEY);
-  paintPinChangeState();
+function openChangePin() {
+  state.pinChanged = false;
+  paintPinChangedBanner();
+  resetChangePinForm();
+  changePinCard.hidden = false;
+  changePinButton.setAttribute("aria-expanded", "true");
+  changePinForm.currentPin.focus();
+}
+
+function clearPortalChrome() {
+  state.pinChanged = false;
+  paintPinChangedBanner();
+  closeChangePin();
+  queueError.hidden = true;
+  queueError.textContent = "";
+  queue.replaceChildren();
+  queueEmpty.hidden = true;
+}
+
+function endPortalSession(message) {
+  state.token = "";
+  state.company = null;
+  state.foreman = null;
+  sessionStorage.removeItem(TOKEN_KEY);
+  clearPortalChrome();
+  loginForm.reset();
+  showLogin(message);
 }
 
 function formatFlagDate(iso) {
@@ -264,7 +295,7 @@ async function loadQueue() {
   for (const sheet of sheets) queue.append(renderSheet(sheet));
   loginView.hidden = true;
   appView.hidden = false;
-  paintPinChangeState();
+  paintPinChangedBanner();
 }
 
 async function onLogin(event) {
@@ -282,7 +313,7 @@ async function onLogin(event) {
     });
     state.token = data.token;
     sessionStorage.setItem(TOKEN_KEY, data.token);
-    clearPinChanged();
+    clearPortalChrome();
     loginPin.value = "";
     await loadQueue();
   } catch (error) {
@@ -295,12 +326,7 @@ async function onLogin(event) {
 
 async function onLogout() {
   const token = state.token;
-  state.token = "";
-  state.company = null;
-  state.foreman = null;
-  sessionStorage.removeItem(TOKEN_KEY);
-  clearPinChanged();
-  showLogin("");
+  endPortalSession("");
   if (!token) return;
   try {
     await fetch("/api/portal/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
@@ -351,15 +377,25 @@ async function onQueueClick(event) {
   }
 }
 
-const changePinForm = document.querySelector("#change-pin-form");
+changePinButton.addEventListener("click", () => {
+  if (changePinCard.hidden) openChangePin();
+  else closeChangePin({ restoreFocus: true });
+});
+
+changePinCancel.addEventListener("click", () => {
+  closeChangePin({ restoreFocus: true });
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || changePinCard.hidden || appView.hidden) return;
+  event.preventDefault();
+  closeChangePin({ restoreFocus: true });
+});
+
 changePinForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const errorEl = document.querySelector("#change-pin-error");
-  const successEl = document.querySelector("#change-pin-success");
-  const submit = document.querySelector("#change-pin-submit");
-  errorEl.hidden = true;
-  successEl.hidden = true;
-  submit.disabled = true;
+  changePinError.hidden = true;
+  changePinSubmit.disabled = true;
   try {
     await api("/api/portal/pin", {
       method: "POST",
@@ -369,31 +405,27 @@ changePinForm.addEventListener("submit", async (event) => {
         repeatPin: changePinForm.repeatPin.value,
       },
     });
-    changePinForm.reset();
-    successEl.hidden = true;
-    successEl.textContent = "";
-    markPinChanged();
+    state.pinChanged = true;
+    closeChangePin();
+    paintPinChangedBanner();
     try {
       await loadQueue();
     } catch (loadError) {
       queueError.hidden = false;
       queueError.textContent = loadError.displayMessage || translateError(loadError.message || "Could not save that.");
     }
+    pinChangedBanner.focus();
+    window.scrollTo(0, 0);
   } catch (error) {
-    if (error.status === 401) return;
-    errorEl.hidden = false;
-    errorEl.textContent = error.displayMessage || translateError(error.message || "Could not change the PIN.");
+    if (error.status === 401 || error.status === 403) {
+      endPortalSession("");
+      return;
+    }
+    changePinError.hidden = false;
+    changePinError.textContent = error.displayMessage || translateError(error.message || "Could not change the PIN.");
   } finally {
-    submit.disabled = false;
+    changePinSubmit.disabled = false;
   }
-});
-
-showChangePinButton.addEventListener("click", () => {
-  clearPinChanged();
-  changePinCard.hidden = false;
-  showChangePinButton.hidden = true;
-  pinChangedBanner.hidden = true;
-  changePinForm.currentPin.focus();
 });
 
 loginForm.addEventListener("submit", onLogin);
@@ -402,9 +434,7 @@ queue.addEventListener("click", onQueueClick);
 
 if (state.token) {
   loadQueue().catch((error) => {
-    state.token = "";
-    sessionStorage.removeItem(TOKEN_KEY);
-    showLogin(error.status === 401 || error.status === 403 ? "" : (error.displayMessage || translateError(error.message)));
+    endPortalSession(error.status === 401 || error.status === 403 ? "" : (error.displayMessage || translateError(error.message)));
   });
 }
 
@@ -414,7 +444,7 @@ onLanguageChange(() => {
   }
   if (state.company && !appView.hidden) {
     paintSignin();
-    paintPinChangeState();
+    paintPinChangedBanner();
     loadQueue().catch((error) => {
       queueError.hidden = false;
       queueError.textContent = error.displayMessage || translateError(error.message || "Could not save that.");

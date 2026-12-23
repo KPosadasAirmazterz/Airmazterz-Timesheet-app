@@ -1017,7 +1017,6 @@ async function onCompanyLogin(event) {
       return;
     }
     sessionStorage.setItem(PORTAL_TOKEN_KEY, data.token);
-    sessionStorage.removeItem("airmazterz.portal.pinChanged");
     document.querySelector("#company-login-pin").value = "";
     location.replace("/portal");
   } catch (error) {
