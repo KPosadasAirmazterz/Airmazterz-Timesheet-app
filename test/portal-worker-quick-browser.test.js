@@ -43,6 +43,7 @@ async function seed(db) {
     "214-555-0100",
     hvac.id,
   );
+  db.prepare("UPDATE projects SET site_address = ? WHERE id = ?").run("2500 Commerce St, Dallas, TX", site.id);
   const monday = weekStartMonday(weekEndingForInstant(new Date()));
   db.prepare(
     `INSERT INTO punches (
@@ -87,10 +88,13 @@ async function openAndAssert(page) {
   assert.equal(Math.round(closedSvg.height), 22);
   const drop = await row.locator(".worker-drop").textContent();
   assert.match(drop, /Commercial HVAC/);
-  assert.match(drop, /ZZ Demo Yard/);
+  assert.equal(drop.includes("Job site"), false);
+  assert.equal(drop.includes("ZZ Demo Yard"), false);
   assert.match(drop, /214-555-0100/);
   assert.match(drop, /Hours this week/);
   assert.match(drop, /8/);
+  assert.match(drop, /AM|PM/);
+  assert.match(drop, /–/);
   assert.equal(drop.includes("22.5"), false);
   await row.locator(".row-toggle").click();
   await row.locator(".worker-drop").waitFor({ state: "hidden" });
@@ -124,6 +128,10 @@ test("partner roster rows expand and collapse with the name or the arrow", { tim
     await desk.locator(".worker-row").first().locator(".row-toggle").click();
     await desk.locator(".worker-row").first().locator(".worker-drop").waitFor({ state: "visible" });
     await desk.getByText("Hours this week").waitFor();
+    const deskDrop = await desk.locator(".worker-row").first().locator(".worker-drop").textContent();
+    assert.equal(deskDrop.includes("Job site"), false);
+    assert.equal(deskDrop.includes("ZZ Demo Yard"), false);
+    assert.match(deskDrop, /AM|PM/);
     assert.equal((await desk.locator("body").textContent()).includes("Pay rate"), false);
     assert.deepEqual(deskErrors, []);
   } finally {

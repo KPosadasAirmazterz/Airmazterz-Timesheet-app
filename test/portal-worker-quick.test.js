@@ -73,6 +73,14 @@ function insertClosedPunch(db, { employeeId, projectId, clockIn, clockOut, hours
   ).run(crypto.randomUUID(), employeeId, projectId, clockIn, clockOut, hours);
 }
 
+function insertOpenPunch(db, { employeeId, projectId, clockIn }) {
+  db.prepare(
+    `INSERT INTO punches (
+       id, employee_id, project_id, clock_in_at, clock_out_at, hours, in_status, out_status
+     ) VALUES (?, ?, ?, ?, NULL, NULL, 'no_location', NULL)`,
+  ).run(crypto.randomUUID(), employeeId, projectId, clockIn);
+}
+
 function insertTimesheet(db, { employeeId, projectId, weekEnding, total, approved = false }) {
   db.prepare(
     `INSERT INTO timesheets (
@@ -217,13 +225,23 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     assert.equal(view.response.status, 200);
     assert.equal(view.data.name, "Ana HVAC");
     assert.equal(view.data.trade, "Commercial HVAC");
-    assert.equal(view.data.assignedSite, "ZZ Demo Yard");
+    assert.equal(Object.hasOwn(view.data, "assignedSite"), false);
+    assert.equal(Object.hasOwn(view.data, "siteName"), false);
     assert.equal(view.data.assignedForeman, "Test Foreman");
     assert.equal(view.data.phone, "214-555-0100");
     assert.equal(view.data.thisWeek.total, 8);
     assert.equal(view.data.thisWeek.regular, 8);
     assert.equal(view.data.thisWeek.overtime, 0);
-    assert.equal(view.data.thisWeek.days.find((day) => day.date === monday).hours, 8);
+    const mondayHours = view.data.thisWeek.days.find((day) => day.date === monday);
+    assert.equal(mondayHours.hours, 8);
+    assert.equal(mondayHours.punches.length, 1);
+    assert.equal(mondayHours.punches[0].clockInAt, `${monday}T15:00:00.000Z`);
+    assert.equal(mondayHours.punches[0].clockOutAt, `${monday}T23:00:00.000Z`);
+    assert.equal(mondayHours.punches[0].hours, 8);
+    const tuesday = addDays(monday, 1);
+    const tuesdayHours = view.data.thisWeek.days.find((day) => day.date === tuesday);
+    assert.equal(tuesdayHours.hours, 0);
+    assert.deepEqual(tuesdayHours.punches, []);
     assert.equal(view.data.recentTimesheets.length, 1);
     assert.equal(view.data.recentTimesheets[0].total, 8);
     assert.equal(view.data.recentTimesheets[0].approved, true);
@@ -268,6 +286,97 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     const otherCrew = await request(base, `/api/portal/workers/${metal.id}`, { token: foremanLogin.data.token });
     assert.equal(otherCrew.response.status, 404);
     assert.equal(otherCrew.text.includes("214-555-0199"), false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("partner worker week lists each company punch and marks an open punch still in", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const admin = await createEmployee(db, {
+      username: "office.admin",
+      name: "Office Admin",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const hvac = await createEmployee(db, {
+      username: "ana.hvac",
+      name: "Ana HVAC",
+      pin: "246810",
+    });
+    const site = createProject(db, { name: "ZZ Demo Yard", ownerId: admin.id });
+    const otherSite = createProject(db, { name: "Other Yard", ownerId: admin.id });
+    const company = createCompany(
+      db,
+      { name: "ZZ Demo Mechanical", ownerId: admin.id, address: "100 Main St", city: "Dallas" },
+      "test",
+    );
+    const otherCompany = createCompany(
+      db,
+      { name: "ZZ Other Mechanical", ownerId: admin.id, address: "9 Hidden Rd", city: "Fort Worth" },
+      "test",
+    );
+    assignProject(db, site.id, company.id, "test");
+    assignProject(db, otherSite.id, otherCompany.id, "test");
+    db.prepare(
+      "UPDATE employees SET trade = ?, assigned_project_id = ?, assigned_foreman = ?, company_id = ? WHERE id = ?",
+    ).run("Commercial HVAC", site.id, "Test Foreman", company.id, hvac.id);
+
+    const weekEnding = weekEndingForInstant(new Date());
+    const monday = weekStartMonday(weekEnding);
+    const tuesday = addDays(monday, 1);
+    insertClosedPunch(db, {
+      employeeId: hvac.id,
+      projectId: site.id,
+      clockIn: `${monday}T14:00:00.000Z`,
+      clockOut: `${monday}T18:00:00.000Z`,
+      hours: 4,
+    });
+    insertClosedPunch(db, {
+      employeeId: hvac.id,
+      projectId: site.id,
+      clockIn: `${monday}T19:00:00.000Z`,
+      clockOut: `${monday}T23:00:00.000Z`,
+      hours: 4,
+    });
+    insertClosedPunch(db, {
+      employeeId: hvac.id,
+      projectId: otherSite.id,
+      clockIn: `${tuesday}T15:00:00.000Z`,
+      clockOut: `${tuesday}T19:00:00.000Z`,
+      hours: 4,
+    });
+    insertOpenPunch(db, {
+      employeeId: hvac.id,
+      projectId: site.id,
+      clockIn: `${tuesday}T15:00:00.000Z`,
+    });
+    await setCompanyPortal(db, company.id, { username: "zz.demo", pin: "135790", active: true }, "test");
+
+    const companyLogin = await request(base, "/api/portal/login", {
+      method: "POST",
+      body: { username: "zz.demo", pin: "135790" },
+    });
+    const view = await request(base, `/api/portal/workers/${hvac.id}`, { token: companyLogin.data.token });
+    assert.equal(view.response.status, 200);
+    const mondayHours = view.data.thisWeek.days.find((day) => day.date === monday);
+    assert.equal(mondayHours.hours, 8);
+    assert.equal(mondayHours.punches.length, 2);
+    assert.equal(mondayHours.punches[0].clockInAt, `${monday}T14:00:00.000Z`);
+    assert.equal(mondayHours.punches[0].clockOutAt, `${monday}T18:00:00.000Z`);
+    assert.equal(mondayHours.punches[1].clockInAt, `${monday}T19:00:00.000Z`);
+    assert.equal(mondayHours.punches[1].clockOutAt, `${monday}T23:00:00.000Z`);
+    const tuesdayHours = view.data.thisWeek.days.find((day) => day.date === tuesday);
+    assert.equal(tuesdayHours.hours, 0);
+    assert.equal(tuesdayHours.punches.length, 1);
+    assert.equal(tuesdayHours.punches[0].clockInAt, `${tuesday}T15:00:00.000Z`);
+    assert.equal(tuesdayHours.punches[0].clockOutAt, null);
+    assert.equal(tuesdayHours.punches[0].hours, null);
+    assert.equal(view.data.thisWeek.total, 8);
+    assert.equal(view.text.includes("Other Yard"), false);
+    assert.equal(view.text.includes(`${tuesday}T19:00:00.000Z`), false);
   } finally {
     await harness.close();
   }

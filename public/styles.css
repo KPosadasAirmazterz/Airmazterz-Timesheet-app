@@ -1165,6 +1165,39 @@ a.ghost.packet-link {
   margin: 0;
 }
 
+.quick-days {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.quick-day {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.quick-day:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.quick-day-punches {
+  text-align: right;
+}
+
+.quick-day-punches p {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-day-punches p + p {
+  margin-top: 4px;
+}
+
 .quick-sheets {
   list-style: none;
   margin: 8px 0 0;
