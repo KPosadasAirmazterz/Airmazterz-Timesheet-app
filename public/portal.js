@@ -171,12 +171,15 @@ function tradeText(trade) {
   return t(value);
 }
 
+const CHEVRON_DOWN = "M6 9l6 6 6-6";
+const CHEVRON_UP = "M6 15l6-6 6 6";
+
 function chevronIcon() {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M6 9l6 6 6-6");
+  path.setAttribute("d", CHEVRON_DOWN);
   path.setAttribute("fill", "none");
   path.setAttribute("stroke", "currentColor");
   path.setAttribute("stroke-width", "2.4");
@@ -325,6 +328,8 @@ function setRowOpen(row, open) {
     "aria-label",
     t(open ? "Hide details for {name}" : "Show details for {name}", { name: row.dataset.workerName }),
   );
+  const chevron = arrow.querySelector("path");
+  if (chevron) chevron.setAttribute("d", open ? CHEVRON_UP : CHEVRON_DOWN);
 }
 
 function collapseOpenRows() {

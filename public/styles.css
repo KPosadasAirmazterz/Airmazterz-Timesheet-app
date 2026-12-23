@@ -1144,11 +1144,6 @@ a.ghost.packet-link {
   width: 22px;
   height: 22px;
   margin: 0 auto;
-  transition: transform 0.15s ease;
-}
-
-.worker-row.open .row-toggle svg {
-  transform: rotate(180deg);
 }
 
 .worker-drop {

@@ -64,6 +64,7 @@ async function assertClosed(page) {
   await row.waitFor();
   assert.equal(await row.locator(".worker-drop").isHidden(), true);
   assert.equal(await row.locator(".row-toggle").getAttribute("aria-expanded"), "false");
+  assert.equal(await row.locator(".row-toggle path").getAttribute("d"), "M6 9l6 6 6-6");
   const box = await row.locator(".row-toggle").boundingBox();
   const head = await row.locator(".worker-row-head").boundingBox();
   assert.ok(box && head);
@@ -77,6 +78,12 @@ async function openAndAssert(page) {
   await row.locator(".worker-drop").waitFor({ state: "visible" });
   await row.getByText("Hours this week").waitFor();
   assert.equal(await row.locator(".row-toggle").getAttribute("aria-expanded"), "true");
+  assert.equal(await row.locator(".row-toggle path").getAttribute("d"), "M6 15l6-6 6 6");
+  const closedBox = await row.locator(".row-toggle").boundingBox();
+  const closedSvg = await row.locator(".row-toggle svg").boundingBox();
+  assert.ok(closedBox && closedSvg);
+  assert.equal(Math.round(closedSvg.width), 22);
+  assert.equal(Math.round(closedSvg.height), 22);
   const drop = await row.locator(".worker-drop").textContent();
   assert.match(drop, /Commercial HVAC/);
   assert.match(drop, /ZZ Demo Yard/);
