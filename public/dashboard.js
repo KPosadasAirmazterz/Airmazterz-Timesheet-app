@@ -946,7 +946,6 @@ function renderCompanyCard(company, payload) {
   edit.type = "button";
   edit.dataset.edit = "1";
   view.append(edit);
-  view.append(renderCompanyDelete(company, payload));
 
   const ownerPair = el("div", "dash-pair");
   const ownerSelect = selectEl(ownerChoices(payload.admins, company.owner), company.owner.id);
@@ -971,6 +970,7 @@ function renderCompanyCard(company, payload) {
   addSite.type = "submit";
   siteForm.append(el("h3", "span-2", t("Add site / project")), field(t("Site name or address"), siteName, "span-2"), addSite);
   view.append(siteForm);
+  view.append(renderCompanyDelete(company, payload));
 
   const form = el("form", "company-edit dash-form");
   form.hidden = true;
@@ -1053,10 +1053,12 @@ function companyDeleteCounts(company, payload) {
 }
 
 function renderCompanyDelete(company, payload) {
-  const block = el("div", "company-delete");
+  const block = el("section", "company-delete");
+  block.append(el("h3", null, t("Delete company")));
+  block.append(el("p", "hint", t("This permanently removes the company from the site.")));
   const pending = state.pendingCompanyDelete;
   if (!pending || pending.id !== company.id) {
-    const button = el("button", "ghost", t("Delete"));
+    const button = el("button", "primary-red", t("Delete company"));
     button.type = "button";
     button.dataset.deleteCompany = company.id;
     button.dataset.companyName = company.name;

@@ -447,7 +447,8 @@ const spanish = {
   "Error": "Error",
   "No companies in Mine.": "No hay compañías en Mías.",
   "No companies yet.": "Todavía no hay compañías.",
-  "Delete": "Eliminar",
+  "Delete company": "Eliminar compañía",
+  "This permanently removes the company from the site.": "Esto quita la compañía del sitio de forma permanente.",
   "Permanently delete {name}?": "¿Eliminar {name} de forma permanente?",
   "This removes the company from the site. Partner login and foremen are removed. Job sites with no hours are deleted. Job sites with hours stay as unassigned. Workers stay on the roster. Hours and timesheets stay.":
     "Esto quita la compañía del sitio. Se quitan el acceso de socio y los encargados. Las obras sin horas se eliminan. Las obras con horas se quedan sin compañía. Los trabajadores se quedan en la lista. Las horas y las hojas firmadas se quedan.",

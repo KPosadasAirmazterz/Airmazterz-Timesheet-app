@@ -12,4 +12,4 @@ In-house foreman approval is the **Approve** button on that same week review, an
 
 A company foreman is added with **Add foreman** and removed with **Remove** on that company's card. He then signs in at `/portal` with the company username, his name, and his PIN. The main company login uses the company PIN, can view every submitted timesheet for that company, and can Approve or Flag with the company PIN. A foreman still uses his own PIN and can Approve or Flag only his own crew.
 
-A company is permanently removed with **Delete** on that company's card. The first confirmation names the company. The second confirmation is **Permanently delete**. The button calls `/api/admin/companies/:id/delete`.
+A company is permanently removed with **Delete company** at the bottom of that company's card. The first confirmation names the company. The second confirmation is **Permanently delete**. The button calls `/api/admin/companies/:id/delete`.
