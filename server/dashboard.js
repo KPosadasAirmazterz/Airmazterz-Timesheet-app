@@ -16,6 +16,7 @@ import {
   setProjectOwner,
   updateCompany,
 } from "./companies.js";
+import { siteCheck } from "./geofence.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
 import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { projectLabel } from "./labels.js";
@@ -121,6 +122,7 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
          p.in_status,
          p.in_lat,
          p.in_lng,
+         p.in_address,
          e.id AS employee_id,
          e.display_name AS employee_name,
          pr.id AS project_id,
@@ -128,6 +130,7 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
          pr.owner_id AS project_owner_id,
          pr.company_id,
          c.name AS company_name, c.address AS company_address, c.city AS company_city,
+         c.site_lat, c.site_lng, c.geofence_radius_ft,
          c.owner_id AS company_owner_id
        FROM punches p
        JOIN employees e ON e.id = p.employee_id
@@ -184,6 +187,11 @@ export function outNow(db, { scope, viewerId, now = new Date() }) {
         longitude: captured ? row.in_lng : null,
         mapUrl: captured ? mapUrl(row.in_lat, row.in_lng) : null,
       },
+      clockInAddress: row.in_address || "",
+      siteCheck: siteCheck(
+        captured ? { status: "captured", latitude: row.in_lat, longitude: row.in_lng } : null,
+        row,
+      ),
     });
   }
 
@@ -256,6 +264,7 @@ export function companiesPage(db, { scope, viewerId }) {
     .prepare(
       `SELECT c.id, c.name, c.contact_name, c.phone, c.email, c.city, c.address, c.active, c.owner_id,
               c.overtime_terms, c.portal_username, c.portal_active,
+              c.site_lat, c.site_lng, c.geofence_radius_ft,
               e.display_name AS owner_name, e.username AS owner_username
        FROM companies c
        JOIN employees e ON e.id = c.owner_id
@@ -330,6 +339,9 @@ export function companiesPage(db, { scope, viewerId }) {
       foremen: foremenByCompany.get(company.id) || [],
       inactiveForemen: inactiveByCompany.get(company.id) || [],
       overtimeTerms: company.overtime_terms || "",
+      siteLat: company.site_lat == null ? null : company.site_lat,
+      siteLng: company.site_lng == null ? null : company.site_lng,
+      geofenceRadiusFt: company.geofence_radius_ft == null ? null : company.geofence_radius_ft,
       billRates: ratesByCompany.get(company.id) || [],
       proposals: proposalsByCompany.get(company.id) || [],
       sites,
@@ -389,6 +401,9 @@ export function createCompanyFromBody(db, employee, body) {
     "ownerId",
     "overtimeTerms",
     "billRates",
+    "siteLat",
+    "siteLng",
+    "geofenceRadiusFt",
   ]);
   if (!input.ownerId) input.ownerId = employee.id;
   if (!isSuperAdmin(employee.role) && normalizeBillRates(input.billRates).length) {
@@ -492,6 +507,9 @@ export async function createCompanyFromUpload(db, employee, req) {
       overtimeTerms: fields.overtimeTerms ?? "",
       billRates,
       proposal,
+      siteLat: fields.siteLat,
+      siteLng: fields.siteLng,
+      geofenceRadiusFt: fields.geofenceRadiusFt,
     },
     adminActor(employee),
   );
@@ -508,6 +526,9 @@ export function updateCompanyFromBody(db, employee, id, body) {
     "active",
     "overtimeTerms",
     "billRates",
+    "siteLat",
+    "siteLng",
+    "geofenceRadiusFt",
   ]);
   if (Object.keys(patch).length === 0) fail(400, "Nothing to change.");
   if (!isSuperAdmin(employee.role) && Object.hasOwn(patch, "billRates")) {

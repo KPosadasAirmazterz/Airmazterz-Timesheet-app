@@ -525,6 +525,130 @@ button.full {
 
 .loc-line a { color: inherit; }
 
+.loc-block,
+.map-preview {
+  margin: 8px 0 0;
+}
+
+.map-preview-label {
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+
+.map-preview-link {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.map-preview-frame {
+  position: relative;
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: 140px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.map-preview-tiles {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 256px);
+  width: 768px;
+  height: 768px;
+}
+
+.map-preview-tiles img {
+  width: 256px;
+  height: 256px;
+  display: block;
+  background: var(--soft);
+}
+
+.map-preview-pin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -16px 0 0 -8px;
+  border-radius: 50% 50% 50% 0;
+  background: #c41212;
+  transform: rotate(-45deg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  z-index: 1;
+}
+
+.map-preview-pin::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.map-preview-credit {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  z-index: 1;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 252, 248, 0.86);
+  color: #3d3832;
+  font-size: 10px;
+}
+
+.map-preview-caption {
+  font-weight: 700;
+}
+
+.site-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 750;
+}
+
+.site-badge.on-site {
+  background: var(--good-bg);
+  color: var(--good-ink);
+}
+
+.site-badge.off-site {
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+}
+
+.punch-edit {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.punch-edit label {
+  display: grid;
+  gap: 4px;
+}
+
+:root[data-theme="dark"] .map-preview-credit {
+  background: rgba(18, 21, 28, 0.86);
+  color: #f4f1ea;
+}
+
 .punch-log .empty {
   padding: 8px 0 0;
   color: var(--muted);

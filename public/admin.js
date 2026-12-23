@@ -1,4 +1,7 @@
-import { locale, t, translateError, weekdayShort } from "./i18n.js";
+import { locale, t, weekdayShort } from "./i18n.js";
+import { locationCaptured, punchMapUrl, renderMapPreview } from "./map-preview.js";
+
+export { punchMapUrl };
 
 function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
@@ -24,21 +27,6 @@ function formatWhen(iso) {
   }).format(new Date(iso));
 }
 
-export function punchMapUrl(latitude, longitude) {
-  return `https://www.google.com/maps?q=${latitude},${longitude}`;
-}
-
-function locationCaptured(location) {
-  return Boolean(
-    location &&
-      location.status === "captured" &&
-      location.latitude != null &&
-      location.longitude != null &&
-      Number.isFinite(Number(location.latitude)) &&
-      Number.isFinite(Number(location.longitude)),
-  );
-}
-
 function accuracyLabel(location) {
   if (location?.accuracy == null || location.accuracy === "") return "";
   const meters = Number(location.accuracy);
@@ -46,25 +34,20 @@ function accuracyLabel(location) {
   return ` ${t("±{meters} m", { meters: Math.round(meters) })}`;
 }
 
-function locationLine(label, location) {
-  const line = document.createElement("p");
-  line.className = "loc-line";
-  const placeLabel = t(label);
-  if (!locationCaptured(location)) {
-    const reason = location?.reason ? ` (${translateError(location.reason)})` : "";
-    line.textContent = t("{label}: No location{reason}", { label: placeLabel, reason });
-    return line;
+function locationLine(label, location, siteCheck) {
+  const wrap = document.createElement("div");
+  wrap.className = "loc-block";
+  wrap.append(renderMapPreview(location, { label, siteCheck }));
+  if (locationCaptured(location)) {
+    const accuracy = accuracyLabel(location);
+    if (accuracy) {
+      const line = document.createElement("p");
+      line.className = "loc-line";
+      line.textContent = accuracy.trim();
+      wrap.append(line);
+    }
   }
-  line.append(`${placeLabel}: `);
-  const link = document.createElement("a");
-  link.href = punchMapUrl(location.latitude, location.longitude);
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = t("Map");
-  line.append(link);
-  const accuracy = accuracyLabel(location);
-  if (accuracy) line.append(accuracy);
-  return line;
+  return wrap;
 }
 
 function dayTable(days) {
@@ -97,7 +80,7 @@ function dayTable(days) {
   return table;
 }
 
-function chicagoWall(iso) {
+export function chicagoWall(iso) {
   if (!iso) return "";
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Chicago",
@@ -114,6 +97,14 @@ function chicagoWall(iso) {
   }
   if (parts.hour === "24") parts.hour = "00";
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+export function punchWallToIso(input) {
+  if (!input?.value) return undefined;
+  if (input.dataset.originalWall && input.value === input.dataset.originalWall && input.dataset.originalIso) {
+    return input.dataset.originalIso;
+  }
+  return chicagoWallToIso(input.value);
 }
 
 export function chicagoWallToIso(wall) {
@@ -155,14 +146,18 @@ function punchItem(punch, actions) {
   item.append(
     when,
     hours,
-    locationLine("In", punch.clockInLocation),
-    locationLine("Out", punch.clockOutLocation),
+    locationLine("In", punch.clockInLocation, punch.clockInSite),
+    locationLine("Out", punch.clockOutLocation, punch.clockOutSite),
   );
   if (punch.clockInAddress) {
     const site = document.createElement("p");
     site.className = "loc-line";
     site.textContent = t("Work site: {address}", { address: punch.clockInAddress });
     item.append(site);
+  }
+  if (actions?.edit) {
+    item.append(punchEditForm(punch, { openOut: !punch.clockOutAt }));
+    return item;
   }
   if (!actions?.correct) return item;
   const inn = document.createElement("input");
@@ -194,6 +189,52 @@ function punchItem(punch, actions) {
   reasonLabel.append(reason);
   item.append(inLabel, outLabel, reasonLabel, save);
   return item;
+}
+
+export function punchEditForm(punch, { openOut = false } = {}) {
+  const box = document.createElement("div");
+  box.className = "punch-edit";
+  const inn = document.createElement("input");
+  inn.type = "datetime-local";
+  inn.className = "edit-in";
+  inn.value = punch.clockInWall || chicagoWall(punch.clockInAt);
+  inn.dataset.originalWall = inn.value;
+  inn.dataset.originalIso = punch.clockInAt || "";
+  const out = document.createElement("input");
+  out.type = "datetime-local";
+  out.className = "edit-out";
+  out.value = punch.clockOutWall || chicagoWall(punch.clockOutAt) || "";
+  out.dataset.originalWall = out.value;
+  out.dataset.originalIso = punch.clockOutAt || "";
+  if (openOut && !out.value) out.placeholder = t("Leave blank to keep the worker clocked in");
+  const note = document.createElement("input");
+  note.className = "edit-note";
+  note.maxLength = 500;
+  note.placeholder = t("Optional note");
+  const inLabel = document.createElement("label");
+  inLabel.textContent = t("Clock in");
+  inLabel.append(inn);
+  const outLabel = document.createElement("label");
+  outLabel.textContent = t("Clock out");
+  outLabel.append(out);
+  const noteLabel = document.createElement("label");
+  noteLabel.textContent = t("Note");
+  noteLabel.append(note);
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "ghost";
+  save.textContent = t("Edit time");
+  save.dataset.editPunch = punch.id;
+  box.append(inLabel, outLabel, noteLabel, save);
+  if (openOut) {
+    const clockOut = document.createElement("button");
+    clockOut.type = "button";
+    clockOut.className = "primary-dark";
+    clockOut.textContent = t("Clock out");
+    clockOut.dataset.clockOutPunch = punch.id;
+    box.append(clockOut);
+  }
+  return box;
 }
 
 export function renderAdminBoard(root, empty, payload, actions) {

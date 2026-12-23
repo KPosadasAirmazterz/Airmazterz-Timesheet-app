@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { adminActor, recordAdminAudit } from "./audit.js";
+import { siteCheck } from "./geofence.js";
 import { projectLabel } from "./labels.js";
+import { mapPunch } from "./timesheet.js";
 import { openPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekStartMonday, zonedParts } from "./time.js";
 
@@ -68,11 +70,18 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
   const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
   const rows = db
     .prepare(
-      `SELECT id, clock_in_at, clock_out_at, hours
-       FROM punches
-       WHERE employee_id = ? AND project_id = ? AND clock_out_at IS NOT NULL
-         AND clock_in_at >= ? AND clock_in_at < ?
-       ORDER BY clock_in_at, id`,
+      `SELECT p.id, p.employee_id, p.project_id, p.clock_in_at, p.clock_out_at, p.hours,
+              p.in_status, p.in_reason, p.in_lat, p.in_lng, p.in_accuracy, p.in_captured_at,
+              p.out_status, p.out_reason, p.out_lat, p.out_lng, p.out_accuracy, p.out_captured_at,
+              p.in_address,
+              pr.name AS project_name,
+              c.site_lat, c.site_lng, c.geofence_radius_ft
+       FROM punches p
+       JOIN projects pr ON pr.id = p.project_id
+       LEFT JOIN companies c ON c.id = pr.company_id
+       WHERE p.employee_id = ? AND p.project_id = ? AND p.clock_out_at IS NOT NULL
+         AND p.clock_in_at >= ? AND p.clock_in_at < ?
+       ORDER BY p.clock_in_at, p.id`,
     )
     .all(employeeId, projectId, rangeStart, rangeEnd);
   return rows
@@ -80,14 +89,22 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
       const date = chicagoDate(row.clock_in_at);
       return date >= weekStart && date <= weekEnding;
     })
-    .map((row) => ({
-      id: row.id,
-      clockInAt: row.clock_in_at,
-      clockOutAt: row.clock_out_at,
-      clockInWall: wallClock(row.clock_in_at),
-      clockOutWall: wallClock(row.clock_out_at),
-      hours: row.hours,
-    }));
+    .map((row) => {
+      const mapped = mapPunch(row);
+      return {
+        id: row.id,
+        clockInAt: row.clock_in_at,
+        clockOutAt: row.clock_out_at,
+        clockInWall: wallClock(row.clock_in_at),
+        clockOutWall: wallClock(row.clock_out_at),
+        hours: row.hours,
+        clockInLocation: mapped.clockInLocation,
+        clockOutLocation: mapped.clockOutLocation,
+        clockInAddress: mapped.clockInAddress,
+        clockInSite: siteCheck(mapped.clockInLocation, row),
+        clockOutSite: siteCheck(mapped.clockOutLocation, row),
+      };
+    });
 }
 
 export function addMailboxItem(

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cleanName, normalizeUsername } from "./accounts.js";
 import { centralStamp, recordAdminAudit } from "./audit.js";
+import { DEFAULT_GEOFENCE_RADIUS_FT } from "./geofence.js";
 import { billRatesText, inspectProposal, safeFilename } from "./proposal.js";
 import { isOfficeAdmin } from "./roles.js";
 
@@ -41,6 +42,54 @@ function reservedName(name) {
   if (name.toLowerCase() === "unassigned") {
     fail(400, 'Company name "Unassigned" is reserved.');
   }
+}
+
+function blankToNull(value) {
+  if (value == null) return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  return value;
+}
+
+function parseCoord(value, label, min, max) {
+  const raw = blankToNull(value);
+  if (raw == null) return null;
+  const number = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(number) || number < min || number > max) {
+    fail(400, `${label} is invalid.`);
+  }
+  return number;
+}
+
+function parseRadius(value) {
+  const raw = blankToNull(value);
+  if (raw == null) return null;
+  const number = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(number) || number < 50 || number > 52800) {
+    fail(400, "Geofence radius must be between 50 and 52800 feet.");
+  }
+  return Math.round(number);
+}
+
+export function normalizeGeofence(input, current = {}) {
+  const hasLat = input && Object.hasOwn(input, "siteLat");
+  const hasLng = input && Object.hasOwn(input, "siteLng");
+  const hasRadius = input && Object.hasOwn(input, "geofenceRadiusFt");
+  const siteLat = hasLat ? parseCoord(input.siteLat, "Site latitude", -90, 90) : current.site_lat ?? current.siteLat ?? null;
+  const siteLng = hasLng ? parseCoord(input.siteLng, "Site longitude", -180, 180) : current.site_lng ?? current.siteLng ?? null;
+  if ((siteLat == null) !== (siteLng == null)) {
+    fail(400, "Enter both site latitude and site longitude, or leave both blank.");
+  }
+  let geofenceRadiusFt = hasRadius
+    ? parseRadius(input.geofenceRadiusFt)
+    : current.geofence_radius_ft ?? current.geofenceRadiusFt ?? null;
+  if (siteLat != null && siteLng != null && geofenceRadiusFt == null) {
+    geofenceRadiusFt = DEFAULT_GEOFENCE_RADIUS_FT;
+  }
+  return {
+    siteLat: siteLat == null ? null : siteLat,
+    siteLng: siteLng == null ? null : siteLng,
+    geofenceRadiusFt: geofenceRadiusFt == null ? null : geofenceRadiusFt,
+  };
 }
 
 export function requireActiveAdmin(db, ownerId) {
@@ -114,6 +163,9 @@ function companySnapshot(db, row) {
     overtimeTerms: row.overtime_terms || "",
     billRates: billRatesText(loadBillRates(db, row.id)),
     proposalFile: proposalFilename(db, row.id),
+    siteLat: row.site_lat == null ? null : row.site_lat,
+    siteLng: row.site_lng == null ? null : row.site_lng,
+    geofenceRadiusFt: row.geofence_radius_ft == null ? null : row.geofence_radius_ft,
   };
 }
 
@@ -247,6 +299,7 @@ export function createCompany(db, input, actor) {
   const overtimeTerms = cleanOptional(input?.overtimeTerms, "Overtime terms", 500);
   const billRates = normalizeBillRates(input?.billRates);
   const proposal = storedProposal(input?.proposal);
+  const geofence = normalizeGeofence(input || {});
   const clash = db.prepare("SELECT id FROM companies WHERE name = ?").get(name);
   if (clash) fail(400, `Company "${name}" already exists.`);
   const id = crypto.randomUUID();
@@ -265,13 +318,33 @@ export function createCompany(db, input, actor) {
     overtimeTerms,
     billRates: billRatesText(billRates),
     proposalFile: proposal?.filename || "",
+    siteLat: geofence.siteLat,
+    siteLng: geofence.siteLng,
+    geofenceRadiusFt: geofence.geofenceRadiusFt,
   };
   db.transaction(() => {
     db.prepare(
       `INSERT INTO companies (
-         id, name, contact_name, phone, email, city, address, active, owner_id, overtime_terms, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, name, contactName, phone, email, city, address, active ? 1 : 0, owner.id, overtimeTerms, now, now);
+         id, name, contact_name, phone, email, city, address, active, owner_id, overtime_terms,
+         site_lat, site_lng, geofence_radius_ft, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      name,
+      contactName,
+      phone,
+      email,
+      city,
+      address,
+      active ? 1 : 0,
+      owner.id,
+      overtimeTerms,
+      geofence.siteLat,
+      geofence.siteLng,
+      geofence.geofenceRadiusFt,
+      now,
+      now,
+    );
     replaceBillRates(db, id, billRates);
     if (proposal) insertProposalFile(db, id, proposal, actor, nowDate);
     recordAdminAudit(db, {
@@ -300,6 +373,7 @@ export function updateCompany(db, id, patch, actor) {
     overtimeTerms:
       patch?.overtimeTerms == null ? current.overtime_terms || "" : cleanOptional(patch.overtimeTerms, "Overtime terms", 500),
   };
+  const geofence = normalizeGeofence(patch || {}, current);
   const nextRates = Object.hasOwn(patch || {}, "billRates") ? normalizeBillRates(patch.billRates) : loadBillRates(db, current.id);
   reservedName(next.name);
   if (next.name.toLowerCase() !== current.name.toLowerCase()) {
@@ -313,13 +387,17 @@ export function updateCompany(db, id, patch, actor) {
     ownerId: current.owner_id,
     billRates: billRatesText(nextRates),
     proposalFile: before.proposalFile,
+    siteLat: geofence.siteLat,
+    siteLng: geofence.siteLng,
+    geofenceRadiusFt: geofence.geofenceRadiusFt,
   };
   if (same(before, after)) return after;
   const now = new Date().toISOString();
   db.transaction(() => {
     db.prepare(
       `UPDATE companies
-       SET name = ?, contact_name = ?, phone = ?, email = ?, city = ?, address = ?, active = ?, overtime_terms = ?, updated_at = ?
+       SET name = ?, contact_name = ?, phone = ?, email = ?, city = ?, address = ?, active = ?, overtime_terms = ?,
+           site_lat = ?, site_lng = ?, geofence_radius_ft = ?, updated_at = ?
        WHERE id = ?`,
     ).run(
       next.name,
@@ -330,6 +408,9 @@ export function updateCompany(db, id, patch, actor) {
       next.address,
       next.active ? 1 : 0,
       next.overtimeTerms,
+      geofence.siteLat,
+      geofence.siteLng,
+      geofence.geofenceRadiusFt,
       now,
       current.id,
     );
