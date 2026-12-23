@@ -38,8 +38,8 @@ const spanish = {
   "Time clock": "Reloj",
   "Central Time": "Hora del centro",
   "You are clocked out.": "No has marcado entrada.",
-  "Location is captured on clock in and clock out. If GPS fails, the punch still saves.":
-    "La ubicación se guarda al marcar entrada y salida. Si el GPS falla, el registro se guarda igual.",
+  "Clock in needs GPS. Clock out still saves if GPS fails.":
+    "La entrada necesita GPS. La salida se guarda aunque falle el GPS.",
   "Clock in": "Marcar entrada",
   "Clock out": "Marcar salida",
   "Retry GPS": "Reintentar GPS",
@@ -218,6 +218,9 @@ const spanish = {
   "Assigned": "Asignado",
   "Site address": "Dirección del sitio",
   "No address on file.": "No hay dirección registrada.",
+  "Awaiting clock-in GPS": "Esperando el GPS de la entrada",
+  "Clock in needs a GPS location.": "Para marcar entrada se necesita la ubicación GPS.",
+  "Work site: {address}": "Sitio de trabajo: {address}",
   "Unspecified": "Sin especificar",
   "No bill rate set.": "No hay tarifa de cobro.",
   "Bill rate {rate}": "Tarifa de cobro {rate}",

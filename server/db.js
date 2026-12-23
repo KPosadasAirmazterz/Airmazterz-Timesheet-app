@@ -255,6 +255,17 @@ function migrate(db) {
   ensureColumn(db, "companies", "portal_active", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "companies", "bill_rate", "REAL");
   ensureColumn(db, "projects", "bill_rate", "REAL");
+  ensureColumn(db, "projects", "site_address", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "punches", "in_address", "TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS geo_address_cache (
+      lat_key TEXT NOT NULL,
+      lng_key TEXT NOT NULL,
+      address TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (lat_key, lng_key)
+    );
+  `);
   ensureColumn(db, "timesheets", "approved_at", "TEXT");
   ensureColumn(db, "timesheets", "approved_company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "timesheets", "approved_company_name", "TEXT");

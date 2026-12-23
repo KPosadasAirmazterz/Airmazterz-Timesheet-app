@@ -208,7 +208,7 @@ function renderSite(site) {
   address.className = "site-meta";
   address.textContent = site.address
     ? `${t("Site address")}: ${site.address}`
-    : t("No address on file.");
+    : t("Awaiting clock-in GPS");
   const rate = document.createElement("p");
   rate.className = "bill-rate-line";
   rate.textContent = site.billRate == null ? t("No bill rate set.") : t("Bill rate {rate}", { rate: money(site.billRate) });

@@ -12,7 +12,6 @@ import {
   SESSION_HOURS,
   verifyStoredSecret,
 } from "./auth.js";
-import { projectLabel } from "./labels.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekStartMonday } from "./time.js";
 
@@ -682,11 +681,31 @@ function priorFlags(db, companyId, employeeId, projectId, weekEnding) {
     }));
 }
 
-function siteAddress(address, city) {
-  return [address, city]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
-    .filter(Boolean)
-    .join(", ");
+function workSiteAddress(db, siteId) {
+  const project = db.prepare("SELECT site_address FROM projects WHERE id = ?").get(siteId);
+  const stored = String(project?.site_address || "").trim();
+  if (stored) return stored;
+  const punch = db
+    .prepare(
+      `SELECT in_address, in_lat, in_lng
+       FROM punches
+       WHERE project_id = ? AND in_address != ''
+       ORDER BY clock_in_at DESC, id DESC
+       LIMIT 1`,
+    )
+    .get(siteId);
+  if (punch?.in_address) return punch.in_address;
+  const located = db
+    .prepare(
+      `SELECT in_lat, in_lng
+       FROM punches
+       WHERE project_id = ? AND in_lat IS NOT NULL AND in_lng IS NOT NULL
+       ORDER BY clock_in_at DESC, id DESC
+       LIMIT 1`,
+    )
+    .get(siteId);
+  if (located) return `${Number(located.in_lat).toFixed(4)}, ${Number(located.in_lng).toFixed(4)}`;
+  return "";
 }
 
 function tradeLabel(value) {
@@ -788,8 +807,8 @@ export function portalDashboard(db, company) {
     });
   }
 
-  const address = siteAddress(companyRow.address, companyRow.city);
   const siteCards = sites.map((site) => {
+    const address = workSiteAddress(db, site.id);
     const assigned = workers.filter((worker) => worker.assigned_project_id === site.id);
     const groups = new Map();
     for (const worker of assigned) {
@@ -836,7 +855,7 @@ export function portalQueue(db, company) {
       `SELECT t.id, t.employee_id, t.project_id, t.week_ending, t.foreman, t.days_json, t.submitted_at,
               t.regular_hours, t.overtime_hours, t.total_hours,
               e.display_name AS worker_name, e.assigned_foreman, pr.name AS project_name,
-              c.name AS company_name, c.address AS company_address, c.city AS company_city
+              pr.site_address AS site_address, c.name AS company_name
        FROM timesheets t
        JOIN employees e ON e.id = t.employee_id
        JOIN projects pr ON pr.id = t.project_id
@@ -856,12 +875,10 @@ export function portalQueue(db, company) {
     timesheets: rows.map((row) => ({
       id: row.id,
       workerName: row.worker_name,
-      projectName: projectLabel({
-        name: row.project_name,
-        companyName: row.company_name,
-        companyAddress: row.company_address,
-        companyCity: row.company_city,
-      }),
+      projectName: [row.company_name, row.project_name]
+        .map((part) => (typeof part === "string" ? part.trim() : ""))
+        .filter(Boolean)
+        .join(" — ") || row.project_name,
       foreman: row.foreman,
       weekEnding: row.week_ending,
       weekStart: weekStartMonday(row.week_ending),

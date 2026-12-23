@@ -202,7 +202,7 @@ test("crew APIs neither return nor accept notes, and an admin can read and write
         action: "in",
         projectId: project.id,
         notes: "Crew clock note",
-        location: { status: "no_location", reason: "GPS permission was denied." },
+        location: { status: "captured", latitude: 32.78, longitude: -96.8, accuracy: 10, capturedAt: new Date().toISOString() },
       },
     });
     assert.equal(clocked.response.status, 200);

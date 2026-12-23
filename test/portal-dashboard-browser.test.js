@@ -91,9 +91,10 @@ test("partner login lands on the dashboard with site, trade, and bill rate", { t
   ).run(crypto.randomUUID(), pipe.id, site.id, `${monday}T15:00:00.000Z`, `${monday}T23:00:00.000Z`, 8);
   db.prepare(
     `INSERT INTO punches (
-       id, employee_id, project_id, clock_in_at, clock_out_at, hours, in_status, out_status
-     ) VALUES (?, ?, ?, ?, NULL, NULL, 'no_location', NULL)`,
-  ).run(crypto.randomUUID(), hvac.id, site.id, new Date().toISOString());
+       id, employee_id, project_id, clock_in_at, clock_out_at, hours, in_status, out_status, in_lat, in_lng, in_address
+     ) VALUES (?, ?, ?, ?, NULL, NULL, 'captured', NULL, 32.7766, -96.7970, ?)`,
+  ).run(crypto.randomUUID(), hvac.id, site.id, new Date().toISOString(), "2500 Commerce St, Dallas, TX");
+  db.prepare("UPDATE projects SET site_address = ? WHERE id = ?").run("2500 Commerce St, Dallas, TX", site.id);
   await setCompanyPortal(db, company.id, { username: "zz.demo", pin: "135790", active: true }, "test");
 
   const app = createApp(db);
@@ -130,7 +131,8 @@ test("partner login lands on the dashboard with site, trade, and bill rate", { t
     const dash = await page.locator("#partner-dashboard").textContent();
     assert.match(dash, /Who's on site/);
     assert.match(dash, /Ana HVAC/);
-    assert.match(dash, /100 Main St, Dallas/);
+    assert.match(dash, /2500 Commerce St, Dallas, TX/);
+    assert.equal(dash.includes("100 Main St"), false);
     assert.match(dash, /Commercial HVAC/);
     assert.match(dash, /Sheet Metal/);
     assert.match(dash, /Pipefitting/);

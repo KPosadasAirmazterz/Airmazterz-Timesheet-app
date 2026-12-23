@@ -65,12 +65,13 @@ function assertNoPayLeak(value, path = "$") {
   }
 }
 
-function insertOpenPunch(db, { employeeId, projectId, clockIn }) {
+function insertOpenPunch(db, { employeeId, projectId, clockIn, address }) {
   db.prepare(
     `INSERT INTO punches (
-       id, employee_id, project_id, clock_in_at, clock_out_at, hours, in_status, out_status, in_lat, in_lng
-     ) VALUES (?, ?, ?, ?, NULL, NULL, 'captured', NULL, 32.78, -96.8)`,
-  ).run(crypto.randomUUID(), employeeId, projectId, clockIn);
+       id, employee_id, project_id, clock_in_at, clock_out_at, hours, in_status, out_status, in_lat, in_lng, in_address
+     ) VALUES (?, ?, ?, ?, NULL, NULL, 'captured', NULL, 32.78, -96.8, ?)`,
+  ).run(crypto.randomUUID(), employeeId, projectId, clockIn, address);
+  db.prepare("UPDATE projects SET site_address = ? WHERE id = ?").run(address, projectId);
 }
 
 test("partner dashboard is company-scoped and never returns pay rates", async () => {
@@ -178,9 +179,24 @@ test("partner dashboard is company-scoped and never returns pay rates", async ()
       otherCompany.id,
       other.id,
     );
-    insertOpenPunch(db, { employeeId: hvac.id, projectId: site.id, clockIn: "2026-12-23T14:00:00.000Z" });
-    insertOpenPunch(db, { employeeId: metal.id, projectId: site.id, clockIn: "2026-12-23T14:15:00.000Z" });
-    insertOpenPunch(db, { employeeId: other.id, projectId: otherSite.id, clockIn: "2026-12-23T14:05:00.000Z" });
+    insertOpenPunch(db, {
+      employeeId: hvac.id,
+      projectId: site.id,
+      clockIn: "2026-12-23T14:00:00.000Z",
+      address: "2500 Commerce St, Dallas, TX",
+    });
+    insertOpenPunch(db, {
+      employeeId: metal.id,
+      projectId: site.id,
+      clockIn: "2026-12-23T14:15:00.000Z",
+      address: "2500 Commerce St, Dallas, TX",
+    });
+    insertOpenPunch(db, {
+      employeeId: other.id,
+      projectId: otherSite.id,
+      clockIn: "2026-12-23T14:05:00.000Z",
+      address: "800 Hidden Site Rd, Fort Worth, TX",
+    });
 
     await setCompanyPortal(db, company.id, { username: "zz.demo", pin: "135790", active: true }, "test");
     await setCompanyPortal(db, otherCompany.id, { username: "zz.other", pin: "246810", active: true }, "test");
@@ -221,7 +237,9 @@ test("partner dashboard is company-scoped and never returns pay rates", async ()
     assert.equal(dash.data.sites.length, 1);
     const card = dash.data.sites[0];
     assert.equal(card.name, "ZZ Demo Yard");
-    assert.equal(card.address, "100 Main St, Dallas");
+    assert.equal(card.address, "2500 Commerce St, Dallas, TX");
+    assert.notEqual(card.address, "100 Main St, Dallas");
+    assert.equal(dash.text.includes("100 Main St, Dallas"), false);
     assert.equal(card.billRate, 60);
     assert.deepEqual(
       card.billRates.map((row) => `${row.trade}:${row.rate}`),
