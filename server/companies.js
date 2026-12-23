@@ -160,6 +160,7 @@ function companySnapshot(db, row) {
     city: row.city,
     address: row.address,
     active: row.active === 1,
+    archived: row.archived === 1,
     ownerId: row.owner_id,
     overtimeTerms: row.overtime_terms || "",
     billRates: billRatesText(loadBillRates(db, row.id)),
@@ -271,6 +272,17 @@ function actorOf(actor) {
 export function getCompany(db, id) {
   if (typeof id !== "string" || !id) return null;
   return db.prepare("SELECT * FROM companies WHERE id = ?").get(id) || null;
+}
+
+export function companyIsArchived(company) {
+  return company?.archived === 1;
+}
+
+export function requireOpenCompany(db, companyId) {
+  const company = getCompany(db, companyId);
+  if (!company) fail(400, "Company not found.");
+  if (companyIsArchived(company)) fail(400, "That company is archived.");
+  return company;
 }
 
 export function companyByName(db, name) {
@@ -461,8 +473,7 @@ export function assignProject(db, projectId, companyId, actor) {
   const project = loadProject(db, projectId);
   if (!project) fail(404, "Project not found.");
   if (companyId != null) {
-    const company = getCompany(db, companyId);
-    if (!company) fail(400, "Company not found.");
+    requireOpenCompany(db, companyId);
   }
   const before = projectSnapshot(project);
   const after = { ...before, companyId: companyId ?? null };
@@ -609,6 +620,35 @@ function unlinkAttachment(uploadDir, storedName) {
  * detached from the company, so hours remain. Approved timesheet company ids
  * are cleared; the stored company name on those sheets stays.
  */
+function setCompanyArchived(db, id, archived, actor) {
+  const current = getCompany(db, id);
+  if (!current) fail(404, "Company not found.");
+  const before = companySnapshot(db, current);
+  if (companyIsArchived(current) === archived) return before;
+  const now = new Date().toISOString();
+  const after = { ...before, archived };
+  db.transaction(() => {
+    db.prepare("UPDATE companies SET archived = ?, updated_at = ? WHERE id = ?").run(archived ? 1 : 0, now, current.id);
+    recordAdminAudit(db, {
+      actor: actorOf(actor),
+      action: archived ? "company.archive" : "company.unarchive",
+      targetType: "company",
+      targetId: current.id,
+      before,
+      after,
+    });
+  })();
+  return after;
+}
+
+export function archiveCompany(db, id, actor) {
+  return setCompanyArchived(db, id, true, actor);
+}
+
+export function unarchiveCompany(db, id, actor) {
+  return setCompanyArchived(db, id, false, actor);
+}
+
 export function deleteCompany(db, id, actor, { uploadDir } = {}) {
   const current = getCompany(db, id);
   if (!current) fail(404, "Company not found.");

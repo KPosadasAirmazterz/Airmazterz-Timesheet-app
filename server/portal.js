@@ -89,7 +89,7 @@ export function readCompanySession(db, token, now = new Date()) {
   const row = db
     .prepare(
       `SELECT s.id AS session_id, s.expires_at, s.revoked_at, s.foreman_id,
-              c.id, c.name, c.portal_active,
+              c.id, c.name, c.portal_active, c.archived,
               f.name AS foreman_name, f.active AS foreman_active
        FROM company_sessions s
        JOIN companies c ON c.id = s.company_id
@@ -97,7 +97,7 @@ export function readCompanySession(db, token, now = new Date()) {
        WHERE s.token_hash = ?`,
     )
     .get(hashToken(token));
-  if (!row || row.revoked_at || row.portal_active !== 1) return null;
+  if (!row || row.revoked_at || row.portal_active !== 1 || row.archived === 1) return null;
   if (new Date(row.expires_at).getTime() <= now.getTime()) return null;
   if (row.foreman_id && row.foreman_active !== 1) return null;
   return {
@@ -372,7 +372,7 @@ async function foremanPortalLogin(db, req, { username, pin, foremanName, now }) 
   const locked = rejectIfLocked(db, req, account, now, PORTAL_SCOPE);
   if (locked) return locked;
   const company = db
-    .prepare("SELECT id, name, portal_active FROM companies WHERE portal_username = ?")
+    .prepare("SELECT id, name, portal_active, archived FROM companies WHERE portal_username = ?")
     .get(username);
   const foreman = company
     ? db
@@ -395,6 +395,9 @@ async function foremanPortalLogin(db, req, { username, pin, foremanName, now }) 
     });
     if (lockedUntil) return lockoutResult(lockedUntil, now);
     return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+  if (company.archived === 1) {
+    return { status: 403, body: { error: "This company is archived. Contact the office." } };
   }
   const token = crypto.randomBytes(32).toString("base64url");
   const createdAt = now.toISOString();
@@ -445,7 +448,7 @@ export async function portalLogin(db, req, now = new Date()) {
   if (locked) return locked;
   const company = db
     .prepare(
-      `SELECT id, name, portal_pin_hash, portal_active
+      `SELECT id, name, portal_pin_hash, portal_active, archived
        FROM companies WHERE portal_username = ?`,
     )
     .get(username);
@@ -461,6 +464,9 @@ export async function portalLogin(db, req, now = new Date()) {
     });
     if (lockedUntil) return lockoutResult(lockedUntil, now);
     return { status: 401, body: { error: "Invalid username or PIN." } };
+  }
+  if (company.archived === 1) {
+    return { status: 403, body: { error: "This company is archived. Contact the office." } };
   }
   const token = crypto.randomBytes(32).toString("base64url");
   const createdAt = now.toISOString();

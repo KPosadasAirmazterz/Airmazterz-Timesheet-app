@@ -51,7 +51,7 @@ test("company delete asks twice and cancel leaves the company in place", { timeo
     await page.locator("[data-site-name='ZZ Delete Yard']").waitFor();
     const deleteButton = page.locator("[data-delete-company]");
     assert.equal(await deleteButton.innerText(), "Delete company");
-    assert.equal(await page.locator(".company-view > :last-child").getAttribute("class"), "company-delete");
+    assert.equal(await page.locator(".company-view > :last-child").getAttribute("class"), "company-card-footer");
     const deleteFollowsSiteForm = await page.locator(".company-view").evaluate((view) => {
       const siteForm = view.querySelector(".add-site-form");
       const del = view.querySelector(".company-delete");

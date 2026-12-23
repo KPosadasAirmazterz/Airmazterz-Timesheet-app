@@ -588,6 +588,7 @@ function migrate(db) {
   ensureColumn(db, "new_hire_packets", "w9_certified", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "employees", "pin_ciphertext", "TEXT");
   ensureColumn(db, "companies", "portal_pin_ciphertext", "TEXT");
+  ensureColumn(db, "companies", "archived", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "company_foremen", "pin_ciphertext", "TEXT");
   db.exec(`
     CREATE TABLE IF NOT EXISTS pin_notices (
