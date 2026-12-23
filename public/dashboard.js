@@ -1491,8 +1491,8 @@ function renderRosterList(payload) {
         "p",
         "hint",
         t("Hours are Monday {start} through Sunday {end}, Central Time. Open punches count after clock-out.", {
-          start: formatLogDate(payload.weekStart),
-          end: formatLogDate(payload.weekEnd),
+          start: formatWeekDate(payload.weekStart),
+          end: formatWeekDate(payload.weekEnd),
         }),
       ),
     );
@@ -1727,8 +1727,8 @@ function renderProfile(worker) {
         "p",
         "hint",
         t("Monday {start} through Sunday {end}, Central Time.", {
-          start: formatLogDate(worker.weekStart),
-          end: formatLogDate(worker.weekEnd),
+          start: formatWeekDate(worker.weekStart),
+          end: formatWeekDate(worker.weekEnd),
         }),
       ),
     );
@@ -1858,8 +1858,8 @@ function renderProfile(worker) {
           "p",
           "hours-week-total",
           t("Monday {start} through Sunday {end} · {hours} hours", {
-            start: formatLogDate(week.weekStart),
-            end: formatLogDate(week.weekEnd),
+            start: formatWeekDate(week.weekStart),
+            end: formatWeekDate(week.weekEnd),
             hours: formatHours(week.hours),
           }),
         ),
@@ -3690,6 +3690,17 @@ function weekHoursCell(worker) {
   const cell = el("td", null, t("{hours} hours", { hours: formatHours(worker.weekHours) }));
   cell.dataset.weekHours = worker.id;
   return cell;
+}
+
+function formatWeekDate(iso) {
+  if (!isValidISODate(iso)) return iso || "";
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
 function formatLogDate(iso) {
