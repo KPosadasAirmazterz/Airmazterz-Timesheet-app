@@ -538,26 +538,23 @@ function weekPunchDays(days) {
     const label = document.createElement("span");
     label.className = "day-label";
     label.textContent = weekdayShort(day.day);
-    item.append(label);
+    const hours = document.createElement("span");
+    hours.className = "day-hours";
+    hours.textContent = formatHours(day.hours);
+    item.append(label, hours);
     const punches = day.punches || [];
-    if (!punches.length) {
-      const hours = document.createElement("span");
-      hours.className = "day-hours";
-      hours.textContent = formatHours(day.hours);
-      item.append(hours);
-      list.append(item);
-      continue;
+    if (punches.length) {
+      const pairs = document.createElement("div");
+      pairs.className = "quick-day-punches";
+      for (const punch of punches) {
+        const line = document.createElement("p");
+        const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
+        const punchHours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
+        line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${punchHours}`;
+        pairs.append(line);
+      }
+      item.append(pairs);
     }
-    const pairs = document.createElement("div");
-    pairs.className = "quick-day-punches";
-    for (const punch of punches) {
-      const line = document.createElement("p");
-      const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
-      const hours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
-      line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${hours}`;
-      pairs.append(line);
-    }
-    item.append(pairs);
     list.append(item);
   }
   return list;
