@@ -136,7 +136,9 @@ test("partner login lands on the dashboard with site, trade, and bill rate", { t
     assert.match(dash, /Commercial HVAC/);
     assert.match(dash, /Sheet Metal/);
     assert.match(dash, /Pipefitting/);
-    assert.match(dash, /\$60\.00|\$65\.00/);
+    assert.equal(dash.includes("$60.00"), false);
+    assert.equal(dash.includes("$65.00"), false);
+    assert.equal(dash.includes("Bill rate"), false);
     assert.equal(dash.includes("22.5"), false);
     assert.equal(dash.includes("18.75"), false);
     assert.equal(dash.includes("Pay rate"), false);

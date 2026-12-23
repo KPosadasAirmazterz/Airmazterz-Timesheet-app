@@ -61,6 +61,7 @@ import {
   portalDashboard,
   portalLogin,
   portalQueue,
+  portalWorkerQuickView,
   readCompanySession,
   revokeCompanySession,
 } from "./portal.js";
@@ -968,6 +969,14 @@ export function createApp(db, options = {}) {
   app.get("/api/portal/dashboard", requireCompany, (req, res, next) => {
     try {
       res.json(portalDashboard(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/portal/workers/:id", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalWorkerQuickView(db, req.company, req.params.id));
     } catch (error) {
       next(error);
     }

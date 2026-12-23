@@ -12,8 +12,8 @@ import { assignProject, createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
 import { addCompanyForeman, setCompanyPortal } from "../server/portal.js";
 
-const PAY_KEY = /^(pay|payrate|pay_rate|margin|hourlyrate|hourly_rate|grossmargin)$/i;
-const SECRET_TEXT = /22\.5|18\.75|Other Worker|Other Yard|payRate|hourlyRate|grossMargin/;
+const PAY_KEY = /^(pay|payrate|pay_rate|margin|hourlyrate|hourly_rate|grossmargin|billrate|billrates)$/i;
+const SECRET_TEXT = /22\.5|18\.75|Other Worker|Other Yard|payRate|hourlyRate|grossMargin|billRate/;
 
 async function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-portal-dash-"));
@@ -240,9 +240,16 @@ test("partner dashboard is company-scoped and never returns pay rates", async ()
     assert.equal(card.address, "2500 Commerce St, Dallas, TX");
     assert.notEqual(card.address, "100 Main St, Dallas");
     assert.equal(dash.text.includes("100 Main St, Dallas"), false);
-    assert.equal(card.billRate, 60);
+    assert.equal(Object.hasOwn(card, "billRate"), false);
+    assert.equal(Object.hasOwn(card, "billRates"), false);
+    assert.equal(dash.text.includes("billRate"), false);
+    assert.equal(dash.text.includes("billRates"), false);
+    const adminCompanies = await request(base, "/api/admin/companies?scope=all", { token: adminLogin.data.token });
+    assert.equal(adminCompanies.response.status, 200);
+    const adminCompany = adminCompanies.data.companies.find((row) => row.name === "ZZ Demo Mechanical");
+    assert.ok(adminCompany);
     assert.deepEqual(
-      card.billRates.map((row) => `${row.trade}:${row.rate}`),
+      (adminCompany.billRates || []).map((row) => `${row.trade}:${row.rate}`),
       ["Commercial HVAC:65", "Sheet Metal:62", "Pipefitting:68"],
     );
     const trades = Object.fromEntries(card.trades.map((group) => [group.trade, group.workers.map((worker) => worker.name)]));
