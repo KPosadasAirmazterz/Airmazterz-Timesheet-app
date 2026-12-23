@@ -8,6 +8,8 @@ The hour correction is the **Fix hours** button on the week review. The admin ty
 
 Turning off a phone's fingerprint or face login is the **Revoke this phone** button on the Phones tab of `/admin`. The button calls `/api/admin/passkeys/:id/revoke`.
 
+Adding an admin, or resetting an admin password, is the **Admins** tab of `/admin`. **Add admin** needs a display name and a username. **Create set-password link** makes a one-time link that expires in 72 hours. The other admin opens that link and chooses a password. Nobody types or emails a password for them.
+
 In-house foreman approval is the **Approve** button on that same week review, and only for those sheets.
 
 A company foreman is added with **Add foreman** and removed with **Remove** on that company's card. He then signs in at `/portal` with the company username, his name, and his PIN. The main company login uses the company PIN, can view every submitted timesheet for that company, and can Approve or Flag with the company PIN. A foreman still uses his own PIN and can Approve or Flag only his own crew.

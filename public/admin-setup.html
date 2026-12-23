@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f3ef">
+    <title>Set admin password</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body data-title="Set admin password">
+    <div class="login-screen">
+      <main class="login-card">
+        <button type="button" class="lang-toggle ghost">Español</button>
+        <p class="brand">Airmazterz LLC</p>
+        <h1 data-i18n="Set admin password">Set admin password</h1>
+        <p id="setup-status" class="tagline" data-i18n="Checking this link…">Checking this link…</p>
+        <p id="setup-who" class="session-name" hidden></p>
+        <p id="setup-expires" class="hint" hidden></p>
+        <p id="setup-error" class="form-error" role="alert" hidden></p>
+        <form id="setup-form" hidden>
+          <p class="hint" data-i18n="At least 10 characters, including a letter. Type the password twice.">At least 10 characters, including a letter. Type the password twice.</p>
+          <label for="setup-password" data-i18n="New password">New password</label>
+          <input id="setup-password" name="password" type="password" autocomplete="new-password" required>
+          <label for="setup-confirm" data-i18n="Confirm new password">Confirm new password</label>
+          <input id="setup-confirm" name="confirmPassword" type="password" autocomplete="new-password" required>
+          <button id="setup-submit" type="submit" data-i18n="Save password">Save password</button>
+        </form>
+        <div id="setup-success" hidden>
+          <p class="banner success" role="status" data-i18n="Password saved. Sign in with your username and new password.">Password saved. Sign in with your username and new password.</p>
+        </div>
+        <a id="go-admin-signin" class="text-button" href="/admin" hidden data-i18n="Go to Admin Sign In">Go to Admin Sign In</a>
+      </main>
+    </div>
+    <noscript>
+      <p class="noscript">Turn on JavaScript to set this password.</p>
+    </noscript>
+    <script type="module" src="/admin-setup.js"></script>
+  </body>
+</html>

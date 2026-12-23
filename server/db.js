@@ -514,6 +514,19 @@ function migrate(db) {
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS admin_invites (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      superseded_at TEXT,
+      created_by TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS admin_invites_employee ON admin_invites (employee_id);
   `);
   ensureColumn(db, "employees", "hired_at", "TEXT");
   ensureColumn(db, "employees", "deactivated_at", "TEXT");

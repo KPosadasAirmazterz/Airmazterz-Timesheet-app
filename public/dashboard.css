@@ -414,6 +414,10 @@ body:has(#dash:not([hidden])) .lang-bar {
   max-width: 100%;
 }
 
+#invite-link {
+  overflow-wrap: anywhere;
+}
+
 .dash h2,
 .dash h3,
 .dash p,

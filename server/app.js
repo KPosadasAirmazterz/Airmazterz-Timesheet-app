@@ -5,6 +5,13 @@ import express from "express";
 import { fillHirePage } from "../public/hire-content.js";
 import { defaultReverseGeocode } from "./geocode.js";
 import { adminWeek, approveInHouseTimesheet, correctWorkerPunch } from "./admin.js";
+import {
+  completeAdminInvite,
+  createAdminInvite,
+  createAdminWithInvite,
+  listActiveAdmins,
+  openAdminInvite,
+} from "./admin-invites.js";
 import { geocodeAddress } from "./geocode.js";
 import { readMapTile } from "./map-tile.js";
 import { addMissedPunch, clockOutWorkerPunch, editWorkerPunch } from "./punch-admin.js";
@@ -222,6 +229,19 @@ export function createApp(db, options = {}) {
     if (!agent) return res.status(401).json({ error: session.error });
     req.employee = agent.employee;
     req.sessionId = "api-key";
+    return next();
+  }
+
+  function requireAdminSession(req, res, next) {
+    const token = bearerToken(req);
+    if (!token) return res.status(401).json({ error: "Login required." });
+    const session = readSession(db, token);
+    if (session.error) return res.status(401).json({ error: session.error });
+    req.employee = session.employee;
+    req.sessionId = session.sessionId;
+    if (!isOfficeAdmin(req.employee.role)) {
+      return res.status(403).json({ error: "Administrator login required." });
+    }
     return next();
   }
 
@@ -999,6 +1019,43 @@ export function createApp(db, options = {}) {
     }),
   );
 
+  app.get("/api/admin/admins", requireAdminSession, (req, res) => {
+    res.json({ admins: listActiveAdmins(db) });
+  });
+
+  app.post(
+    "/api/admin/admins",
+    requireAdminSession,
+    asyncRoute(async (req, res) => {
+      const origin = `${req.protocol}://${req.get("host")}`;
+      res.status(201).json(await createAdminWithInvite(db, req.body, req.employee, origin));
+    }),
+  );
+
+  app.post("/api/admin/admins/:id/invite", requireAdminSession, (req, res, next) => {
+    try {
+      const origin = `${req.protocol}://${req.get("host")}`;
+      res.status(201).json(createAdminInvite(db, req.params.id, req.employee, origin));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin-setup/:token", (req, res, next) => {
+    try {
+      res.json(openAdminInvite(db, req.params.token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/admin-setup/:token",
+    asyncRoute(async (req, res) => {
+      res.json(await completeAdminInvite(db, req.params.token, req.body));
+    }),
+  );
+
   app.post(
     "/api/portal/login",
     asyncRoute(async (req, res) => {
@@ -1264,6 +1321,11 @@ export function createApp(db, options = {}) {
   app.get("/admin", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "dashboard.html"));
+  });
+
+  app.get("/admin/setup/:token", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(path.join(publicDir, "admin-setup.html"));
   });
 
   const passkeyBrowser = path.join(

@@ -45,6 +45,7 @@ The acknowledgement sentences on the form are placeholders. A lawyer or Patrick 
 ```bash
 node server/cli.js create-employee --username jordan.lee --name "Jordan Lee" --pin 246810
 node server/cli.js create-admin --username office.admin --name "Office Admin" --password "correct-horse"
+node server/cli.js create-admin-invite office.admin
 node server/cli.js create-company --name "North Client" --owner office.admin --contact "Pat Lee" --phone "214-555-0100" --city Dallas --address "100 Main St"
 node server/cli.js create-project --name "Warehouse" --owner office.admin --company "North Client"
 node server/cli.js list-employees
@@ -55,7 +56,7 @@ node server/cli.js login-attempts
 
 Employee PINs are 6 to 8 digits. They are stored with bcrypt (cost 12). The command does not print the PIN back.
 
-An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen or `/admin`. An admin changes that password on the Password tab of `/admin`.
+An admin uses a password of at least 10 characters that includes a letter, then sees a read-only week review of real punches. Crew accounts cannot open that screen or `/admin`. An admin changes that password on the Password tab of `/admin`. The Admins tab lists active admins, adds an admin with a display name and username, and makes a one-time set-password link that expires in 72 hours. The new admin opens `/admin/setup/…` and chooses a password. The database stores only a SHA-256 hash of that link. `create-admin-invite` prints the same kind of link once.
 
 Other commands: `deactivate-employee`, `delete-employee`, `delete-project`, `update-company`, `assign-project`, `set-company-owner`, `set-project-owner`, `admin-audit`, and `--help`. Deactivate cancels that person's sessions. `delete-employee` and `delete-project` do the same kind of retirement: the person or job site becomes inactive, and every punch and signed timesheet stays. An inactive job site leaves the crew project list and remains in the admin history.
 
@@ -81,6 +82,7 @@ A logged-in admin can open `/admin`. Someone who is not signed in uses the admin
 - **Roster** — the Workers list is first. Search by name, trade, or company, and filter by status or company. **+ Add employee** opens a separate form. **Add employee** needs only a name. Username, PIN, company, pay rate, contact, 1099 / W-9, and emergency contact can stay blank. A blank username is made from the name. A blank PIN is a random PIN, and whatever is in the PIN box when saved is the PIN. An entered Social Security number, ITIN, or EIN is encrypted and stays behind **Show TIN**. Each worker profile has that worker's office note. Admins can read and edit it. Crew cannot see or submit notes. Append-only profile notes stay on this tab too.
 - **Activity Log** — the append-only log, newest first.
 - **Password** — change the signed-in admin's password. The current password is required. Five wrong tries lock the account the same way login does. The new password follows the admin rule, must be different from the current one, and must be typed twice. This browser stays signed in. Other sessions are signed out. The activity log records the change and does not store the password.
+- **Admins** — list active admins by display name, username, and status. **Create set-password link** makes a one-time link for that admin. A new link cancels any unused link for the same admin. **Add admin** needs a display name and a username, then shows the new admin's set-password link. The link expires in 72 hours. **Copy link** copies the full URL.
 - **Phones** — fingerprint and face login for each worker and each admin. **Revoke this phone** turns off one device. The name and PIN, or the admin password, still work. The activity log records the revoke and does not store the key.
 
 Mine is the default and shows companies and job sites owned by the signed-in admin. All shows every company. Ownership is for organizing that list. It does not hide data from other admins, and every admin can change any company or job site.
@@ -109,6 +111,7 @@ The last fix is kept in memory only. Logout clears it, the session token, and an
 ## Security
 
 - Passwords and PINs are bcrypt hashes. Sessions are random tokens stored only as a SHA-256 hash. A session lasts 16 hours and is cancelled on logout. A new PIN login or fingerprint login signs out that person's other sessions, the same way a new PIN login already did.
+- Admin set-password links are random tokens stored only as a SHA-256 hash. A link lasts 72 hours and works once. Using it saves the new password hash and signs out that admin's other sessions. `/api/admin/admins` requires a signed-in admin. No credential is 401, and a crew session is 403.
 - Fingerprint and face login is a passkey (WebAuthn) stored as a credential id, public key, sign count, device label, and created and last-used times. A revoked phone, or a person who has been deactivated, cannot use that passkey. Five bad tries use the same lock as a bad PIN. Set `WEBAUTHN_RP_ID` to the public hostname before a store wrapper ships. The server does not yet host `/.well-known/apple-app-site-association` or `/.well-known/assetlinks.json`; those files need the Apple team id, bundle id, Android package name, and signing certificate, which are not chosen yet. An iOS wrapper needs the Associated Domains entitlement `webcredentials:<rp-id>`. An Android wrapper needs Digital Asset Links relation `delegate_permission/common.get_login_creds` for the same host, or passkeys will not be offered inside the app.
 - `/api/me`, `/api/projects`, `/api/week`, `/api/clock`, and `/api/timesheets` require a crew or admin session. `/api/documents` requires a crew session and always uses that session's worker. An admin session on the document routes is 403. `/api/admin/week`, `/api/admin/password`, `/api/admin/employees/:id/documents/:documentId`, and the other `/admin` dashboard APIs require an admin session or an admin API key: no credential is 401, and a crew session is 403. An API key is not a crew login and does not open company-portal routes. There is no public employee registry. Document bytes are not included in those errors.
 - `POST /api/apply` is public and limited to 8 tries per address every 15 minutes. `/api/admin/applicants` requires an admin session. An application does not create a login.

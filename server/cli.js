@@ -10,6 +10,7 @@ import {
   listLoginAttempts,
   listProjects,
 } from "./accounts.js";
+import { createAdminInviteByUsername } from "./admin-invites.js";
 import { createAgentToken, listAgentAudit, listAgentTokens, revokeAgentToken } from "./agent.js";
 import { listAdminAudit } from "./audit.js";
 import {
@@ -28,16 +29,34 @@ import { defaultDbPath, openDatabase } from "./db.js";
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const opts = {};
+  const positionals = [];
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
-    if (!arg.startsWith("--")) throw new Error(`Unexpected argument ${arg}`);
+    if (!arg.startsWith("--")) {
+      if (command === "create-admin-invite") {
+        positionals.push(arg);
+        continue;
+      }
+      throw new Error(`Unexpected argument ${arg}`);
+    }
     const key = arg.slice(2);
     const value = rest[i + 1];
     if (value == null || value.startsWith("--")) throw new Error(`Missing value for --${key}`);
     opts[key] = value;
     i += 1;
   }
-  return { command, opts };
+  return { command, opts, positionals };
+}
+
+function inviteOrigin(opts) {
+  if (opts.origin) return opts.origin.replace(/\/+$/, "");
+  const fromEnv = (process.env.APP_ORIGIN || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .find(Boolean);
+  if (fromEnv) return fromEnv.replace(/\/+$/, "");
+  const port = process.env.PORT || "3000";
+  return `http://localhost:${port}`;
 }
 
 function printHelp() {
@@ -46,6 +65,7 @@ function printHelp() {
 Usage:
   node server/cli.js create-employee --username <username> --name <display name> --pin <pin>
   node server/cli.js create-admin --username <username> --name <display name> --password <password>
+  node server/cli.js create-admin-invite <username> [--origin <site origin>]
   node server/cli.js create-project --name <project name> --owner <admin username> [--company <company name>]
   node server/cli.js list-employees
   node server/cli.js list-projects
@@ -163,7 +183,7 @@ async function main() {
     printHelp();
     return;
   }
-  const { command, opts } = parseArgs(argv);
+  const { command, opts, positionals } = parseArgs(argv);
   const db = openDatabase(process.env.DB_PATH || defaultDbPath());
   try {
     if (command === "create-employee") {
@@ -188,6 +208,16 @@ async function main() {
         actor: "cli",
       });
       console.log(`Created admin ${employee.username} (${employee.name}) ${employee.id}`);
+      return;
+    }
+    if (command === "create-admin-invite") {
+      const username = opts.username || positionals[0];
+      if (!username) throw new Error("Pass the admin username.");
+      if (positionals.length > 1) throw new Error(`Unexpected argument ${positionals[1]}`);
+      const invite = createAdminInviteByUsername(db, username, inviteOrigin(opts));
+      console.log(`Set-password link for ${invite.admin.username} (shown once)`);
+      console.log(`url: ${invite.url}`);
+      console.log(`expires: ${invite.expiresCentral}`);
       return;
     }
     if (command === "create-project") {
