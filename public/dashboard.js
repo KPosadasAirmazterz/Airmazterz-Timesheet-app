@@ -1485,6 +1485,18 @@ function renderRosterList(payload) {
   const copy = el("div");
   copy.append(el("h2", null, t("Roster")));
   copy.append(el("p", "hint", t("Every worker. Pay rate is the latest rate effective today or earlier.")));
+  if (payload.weekStart && payload.weekEnd) {
+    copy.append(
+      el(
+        "p",
+        "hint",
+        t("Hours are Monday {start} through Sunday {end}, Central Time. Open punches count after clock-out.", {
+          start: formatLogDate(payload.weekStart),
+          end: formatLogDate(payload.weekEnd),
+        }),
+      ),
+    );
+  }
   const add = el("button", "primary-dark", t("+ Add employee"));
   add.type = "button";
   add.id = "roster-add";
@@ -1545,7 +1557,7 @@ function renderRosterList(payload) {
     table.className = "roster-table";
     const head = document.createElement("thead");
     const headRow = document.createElement("tr");
-    for (const label of [t("Name"), t("Trade / profession"), t("Company"), t("Pay rate"), t("Status"), t("Jobs")]) {
+    for (const label of [t("Name"), t("Trade / profession"), t("Company"), t("Pay rate"), t("Status"), t("This week"), t("Jobs")]) {
       headRow.append(el("th", null, label));
     }
     head.append(headRow);
@@ -1561,6 +1573,7 @@ function renderRosterList(payload) {
         assignmentCell(worker),
         el("td", null, formatPay(worker.hourlyRate)),
         statusCell(worker),
+        weekHoursCell(worker),
         el("td", null, String(worker.jobCount)),
       );
       body.append(row);
@@ -1707,6 +1720,19 @@ function renderProfile(worker) {
   card.append(detailLine("Pay rate", formatPay(worker.hourlyRate)));
   card.append(detailLine("Status", statusLabel(worker.active)));
   card.append(detailLine("Jobs", String(worker.jobCount)));
+  card.append(detailLine(t("This week"), t("{hours} hours", { hours: formatHours(worker.weekHours) })));
+  if (worker.weekStart && worker.weekEnd) {
+    card.append(
+      el(
+        "p",
+        "hint",
+        t("Monday {start} through Sunday {end}, Central Time.", {
+          start: formatLogDate(worker.weekStart),
+          end: formatLogDate(worker.weekEnd),
+        }),
+      ),
+    );
+  }
   card.append(detailLine("Username", worker.username));
   if (worker.phone) card.append(detailLine(t("Phone"), worker.phone));
   if (worker.email) card.append(detailLine("Email", worker.email));
@@ -1814,6 +1840,47 @@ function renderProfile(worker) {
     const resetRow = el("div", "dash-pair");
     resetRow.append(field(t("New PIN"), reset.wrap), save);
     card.append(show, revealed, resetRow);
+  }
+  card.append(el("h3", null, t("Hours log")));
+  card.append(el("p", "hint", t("Past dates and hours, newest first. Each week runs Monday through Sunday.")));
+  const hoursLog = worker.hoursLog || [];
+  if (!hoursLog.length) {
+    card.append(el("p", "empty-copy", t("No hours yet.")));
+  } else {
+    const log = el("div", "hours-log");
+    log.id = "hours-log";
+    for (const week of hoursLog) {
+      const block = el("section", "hours-week");
+      block.dataset.weekStart = week.weekStart;
+      block.dataset.weekEnd = week.weekEnd;
+      block.append(
+        el(
+          "p",
+          "hours-week-total",
+          t("Monday {start} through Sunday {end} · {hours} hours", {
+            start: formatLogDate(week.weekStart),
+            end: formatLogDate(week.weekEnd),
+            hours: formatHours(week.hours),
+          }),
+        ),
+      );
+      const days = el("ul", "job-history");
+      for (const day of week.days || []) {
+        const item = el("li");
+        item.dataset.date = day.date;
+        const sites = (day.sites || [])
+          .map((site) => (site.companyName ? `${site.projectName} (${site.companyName})` : site.projectName))
+          .join(", ");
+        const hours = t("{hours} hours", { hours: formatHours(day.hours) });
+        item.textContent = sites
+          ? `${formatLogDate(day.date)} · ${hours} · ${sites}`
+          : `${formatLogDate(day.date)} · ${hours}`;
+        days.append(item);
+      }
+      block.append(days);
+      log.append(block);
+    }
+    card.append(log);
   }
   card.append(el("h3", null, "Job history"));
   if (!worker.jobs.length) {
@@ -3617,6 +3684,24 @@ function bind() {
       }
     });
   });
+}
+
+function weekHoursCell(worker) {
+  const cell = el("td", null, t("{hours} hours", { hours: formatHours(worker.weekHours) }));
+  cell.dataset.weekHours = worker.id;
+  return cell;
+}
+
+function formatLogDate(iso) {
+  if (!isValidISODate(iso)) return iso || "";
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
 function formatCalendar(iso) {

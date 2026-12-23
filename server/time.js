@@ -49,3 +49,9 @@ export function weekEndingForInstant(instant = new Date()) {
 export function todayChicago(instant = new Date()) {
   return chicagoDate(instant);
 }
+
+/** Current Monday–Sunday week in Central Time. */
+export function rosterWeek(instant = new Date()) {
+  const end = weekEndingForInstant(instant);
+  return { start: weekStartMonday(end), end };
+}

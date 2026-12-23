@@ -628,7 +628,7 @@ body:has(#dash:not([hidden])) .lang-bar {
 
 .roster-table {
   width: 100%;
-  min-width: 34rem;
+  min-width: 42rem;
   border-collapse: collapse;
 }
 
@@ -671,6 +671,16 @@ body:has(#dash:not([hidden])) .lang-bar {
 
 .job-history li {
   margin: 6px 0;
+}
+
+.hours-log {
+  display: grid;
+  gap: 12px;
+}
+
+.hours-week-total {
+  margin: 0 0 4px;
+  font-weight: 750;
 }
 
 .document-row {

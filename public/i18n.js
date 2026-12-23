@@ -145,6 +145,9 @@ const spanish = {
   "In": "Entrada",
   "Out": "Salida",
   "Monday {start} through Sunday {end}, Central Time.": "Del lunes {start} al domingo {end}, hora del centro.",
+  "Monday {start} through Sunday {end} · {hours} hours": "Del lunes {start} al domingo {end} · {hours} horas",
+  "Hours are Monday {start} through Sunday {end}, Central Time. Open punches count after clock-out.":
+    "Las horas son del lunes {start} al domingo {end}, hora del centro. Un turno abierto cuenta después de marcar salida.",
   "Approved by {name} on {when}.": "Aprobado por {name} el {when}.",
   "Waiting for approval": "Esperando aprobación",
   "The office changed your hours. You'll need to sign again.": "La oficina cambió tus horas. Tienes que firmar otra vez.",
@@ -762,6 +765,12 @@ const spanish = {
   "Saved assignment.": "Se guardó la asignación.",
   "Work": "Trabajo",
   "Jobs": "Trabajos",
+  "This week": "Esta semana",
+  "{hours} hours": "{hours} horas",
+  "Hours log": "Registro de horas",
+  "Past dates and hours, newest first. Each week runs Monday through Sunday.":
+    "Fechas y horas anteriores, las más recientes primero. Cada semana va de lunes a domingo.",
+  "No hours yet.": "Todavía no hay horas.",
   "Trade is invalid.": "El oficio no es válido.",
   "Choose a company.": "Elige una compañía.",
   "Company not found.": "No se encontró la compañía.",

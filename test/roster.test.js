@@ -12,7 +12,7 @@ import { createApp } from "../server/app.js";
 import { createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
 import { decryptString } from "../server/field-crypto.js";
-import { addDays, chicagoDate } from "../server/time.js";
+import { addDays, chicagoDate, rosterWeek } from "../server/time.js";
 
 const PIN = "918273";
 const RATE = 17.65;
@@ -329,6 +329,8 @@ test("roster is the admin path for workers, profiles, job history, and append-on
     assert.equal(created.data.active, true);
     assert.equal(created.data.jobCount, 0);
     assert.deepEqual(created.data.jobs, []);
+    assert.equal(created.data.weekHours, 0);
+    assert.deepEqual(created.data.hoursLog, []);
     assert.deepEqual(created.data.notes, []);
     assert.equal(created.data.pin, undefined);
     assert.equal(created.text.includes(PIN), false);
@@ -382,8 +384,11 @@ test("roster is the admin path for workers, profiles, job history, and append-on
     insertTimesheet(db, { employeeId: created.data.id, projectId: charlie.id, weekEnding: "2026-12-06", total: 5 });
     insertTimesheet(db, { employeeId: created.data.id, projectId: charlie.id, weekEnding: "2026-12-13", total: 0 });
 
+    const rosterBounds = rosterWeek();
     const roster = await request(base, "/api/admin/roster", { token });
     assert.equal(roster.response.status, 200);
+    assert.equal(roster.data.weekStart, rosterBounds.start);
+    assert.equal(roster.data.weekEnd, rosterBounds.end);
     assert.equal(roster.data.workers.some((worker) => worker.username === "fake.admin"), false);
     const listed = roster.data.workers.find((worker) => worker.name === "ZZ Test Worker");
     assert.ok(listed);
@@ -391,6 +396,14 @@ test("roster is the admin path for workers, profiles, job history, and append-on
     assert.equal(listed.hourlyRate, RATE);
     assert.equal(listed.active, true);
     assert.equal(listed.jobCount, 4);
+    const currentWeekHours = [
+      ["2026-12-01", 8],
+      ["2026-12-02", 6],
+      ["2026-12-08", 8],
+    ]
+      .filter(([date]) => date >= rosterBounds.start && date <= rosterBounds.end)
+      .reduce((sum, [, hours]) => sum + hours, 0);
+    assert.equal(listed.weekHours, currentWeekHours);
     const inactive = roster.data.workers.find((worker) => worker.name === "ZZ Retired");
     assert.equal(inactive.active, false);
     assert.equal(inactive.companyName, "ZZ Closed Co");
@@ -402,6 +415,9 @@ test("roster is the admin path for workers, profiles, job history, and append-on
     const profile = await request(base, `/api/admin/employees/${created.data.id}`, { token });
     assert.equal(profile.response.status, 200);
     assert.equal(profile.data.jobCount, 4);
+    assert.equal(profile.data.weekStart, rosterBounds.start);
+    assert.equal(profile.data.weekEnd, rosterBounds.end);
+    assert.equal(profile.data.weekHours, currentWeekHours);
     assert.deepEqual(
       profile.data.jobs.map((job) => [job.projectName, job.companyName, job.weekEnding, job.hours]),
       [
@@ -411,7 +427,33 @@ test("roster is the admin path for workers, profiles, job history, and append-on
         ["TEST Charlie", "ZZ Fake Co", "2026-12-06", 5],
       ],
     );
+    assert.deepEqual(
+      profile.data.hoursLog.map((entry) => [
+        entry.weekStart,
+        entry.weekEnd,
+        entry.hours,
+        entry.days.map((day) => [day.date, day.hours, day.sites.map((site) => [site.projectName, site.hours])]),
+      ]),
+      [
+        [
+          "2026-12-07",
+          "2026-12-13",
+          8,
+          [["2026-12-08", 8, [["TEST Alpha", 8]]]],
+        ],
+        [
+          "2026-11-30",
+          "2026-12-06",
+          14,
+          [
+            ["2026-12-02", 6, [["TEST Alpha", 4], ["TEST Bravo", 2]]],
+            ["2026-12-01", 8, [["TEST Alpha", 8]]],
+          ],
+        ],
+      ],
+    );
     assert.equal(JSON.stringify(profile.data).includes("crew timesheet note"), false);
+    assert.equal(JSON.stringify(profile.data.hoursLog).includes("TEST Charlie"), false);
 
     const first = await request(base, `/api/admin/employees/${created.data.id}/notes`, {
       method: "POST",
@@ -642,6 +684,88 @@ test("an admin can add an employee with optional fields and an encrypted TIN", a
       .get(created.data.id);
     assert.equal(audit.after_json.includes("912701234"), false);
     assert.equal(audit.after_json.includes("912-70-1234"), false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("roster hours use the Monday–Sunday week and keep a log of past dates", async () => {
+  const harness = await start();
+  const { db, base } = harness;
+  try {
+    const admin = await createEmployee(db, {
+      username: "hours.admin",
+      name: "Hours Admin",
+      pin: "correct-horse",
+      role: "admin",
+    });
+    const worker = await createEmployee(db, { username: "hours.crew", name: "Hours Crew", pin: "246810" });
+    const company = createCompany(db, { name: "ZZ Hours Co", ownerId: admin.id, active: true }, "test");
+    const site = createProject(db, { name: "TEST Hours Site", ownerId: admin.id, companyId: company.id });
+
+    const week = rosterWeek();
+    const previousMonday = addDays(week.start, -7);
+    const previousSunday = addDays(week.start, -1);
+    const openDay = addDays(week.start, 1) <= week.end ? addDays(week.start, 1) : week.start;
+    insertPunch(db, {
+      employeeId: worker.id,
+      projectId: site.id,
+      clockIn: `${previousMonday}T18:00:00.000Z`,
+      hours: 5,
+    });
+    insertPunch(db, {
+      employeeId: worker.id,
+      projectId: site.id,
+      clockIn: `${previousSunday}T18:00:00.000Z`,
+      hours: 4,
+    });
+    insertPunch(db, {
+      employeeId: worker.id,
+      projectId: site.id,
+      clockIn: `${week.start}T18:00:00.000Z`,
+      hours: 7,
+    });
+    insertPunch(db, {
+      employeeId: worker.id,
+      projectId: site.id,
+      clockIn: `${openDay}T19:00:00.000Z`,
+      open: true,
+    });
+
+    const login = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "hours.admin", pin: "correct-horse" },
+    });
+    const token = login.data.token;
+    const crewLogin = await request(base, "/api/login", {
+      method: "POST",
+      body: { username: "hours.crew", pin: "246810" },
+    });
+    const denied = await request(base, `/api/admin/employees/${worker.id}`, { token: crewLogin.data.token });
+    assert.equal(denied.response.status, 403);
+
+    const roster = await request(base, "/api/admin/roster", { token });
+    assert.equal(roster.response.status, 200);
+    assert.equal(roster.data.weekStart, week.start);
+    assert.equal(roster.data.weekEnd, week.end);
+    const listed = roster.data.workers.find((row) => row.id === worker.id);
+    assert.equal(listed.weekHours, 7);
+
+    const profile = await request(base, `/api/admin/employees/${worker.id}`, { token });
+    assert.equal(profile.response.status, 200);
+    assert.equal(profile.data.weekHours, 7);
+    assert.deepEqual(
+      profile.data.hoursLog.map((entry) => [
+        entry.weekStart,
+        entry.weekEnd,
+        entry.hours,
+        entry.days.map((day) => [day.date, day.hours]),
+      ]),
+      [
+        [week.start, week.end, 7, [[week.start, 7]]],
+        [previousMonday, previousSunday, 9, [[previousSunday, 4], [previousMonday, 5]]],
+      ],
+    );
   } finally {
     await harness.close();
   }

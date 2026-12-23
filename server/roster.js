@@ -6,7 +6,7 @@ import { listWorkerDocuments } from "./documents.js";
 import { mailboxJobLabel } from "./mailbox.js";
 import { cleanTradeText, resolveTrade } from "./trades.js";
 import { randomPin } from "./pin-store.js";
-import { chicagoDate, weekEndingForInstant } from "./time.js";
+import { chicagoDate, rosterWeek, snapToSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
 
 const NOTE_MAX = 2000;
 
@@ -184,6 +184,91 @@ export function jobCounts(db) {
   return counts;
 }
 
+/**
+ * Roster hours come from closed punches with hours greater than zero.
+ * A punch lands on the Central Time day of the clock-in, including a shift that
+ * crosses midnight. The roster week is Monday through Sunday.
+ */
+function collectRosterHours(db) {
+  const byEmployee = new Map();
+  const punches = db
+    .prepare(
+      `SELECT p.employee_id, p.project_id, p.hours, p.clock_in_at,
+              pr.name AS project_name, c.name AS company_name
+       FROM punches p
+       JOIN projects pr ON pr.id = p.project_id
+       LEFT JOIN companies c ON c.id = pr.company_id
+       WHERE p.clock_out_at IS NOT NULL`,
+    )
+    .all();
+  for (const row of punches) {
+    const hours = Number(row.hours);
+    if (!(hours > 0) || !row.employee_id || !row.project_id) continue;
+    const date = chicagoDate(row.clock_in_at);
+    if (!byEmployee.has(row.employee_id)) byEmployee.set(row.employee_id, new Map());
+    const days = byEmployee.get(row.employee_id);
+    if (!days.has(date)) days.set(date, { date, hours: 0, sites: new Map() });
+    const day = days.get(date);
+    day.hours = roundHours(day.hours + hours);
+    if (!day.sites.has(row.project_id)) {
+      day.sites.set(row.project_id, {
+        projectId: row.project_id,
+        projectName: row.project_name || "Job site",
+        companyName: row.company_name || null,
+        hours: 0,
+      });
+    }
+    const site = day.sites.get(row.project_id);
+    site.hours = roundHours(site.hours + hours);
+    if (row.project_name) site.projectName = row.project_name;
+    if (row.company_name) site.companyName = row.company_name;
+  }
+  return byEmployee;
+}
+
+function weekHoursFor(days, weekStart, weekEnd) {
+  if (!days) return 0;
+  let total = 0;
+  for (const day of days.values()) {
+    if (day.date >= weekStart && day.date <= weekEnd) total = roundHours(total + day.hours);
+  }
+  return total;
+}
+
+function weekHourTotals(byEmployee, week) {
+  const totals = new Map();
+  for (const [id, days] of byEmployee) totals.set(id, weekHoursFor(days, week.start, week.end));
+  return totals;
+}
+
+function hoursLogFor(byEmployee, employeeId) {
+  const days = byEmployee.get(employeeId);
+  if (!days) return [];
+  const weeks = new Map();
+  for (const day of days.values()) {
+    const weekEnd = snapToSunday(day.date);
+    const weekStart = weekStartMonday(weekEnd);
+    if (!weeks.has(weekStart)) {
+      weeks.set(weekStart, { weekStart, weekEnd, hours: 0, days: [] });
+    }
+    const week = weeks.get(weekStart);
+    week.hours = roundHours(week.hours + day.hours);
+    week.days.push({
+      date: day.date,
+      hours: day.hours,
+      sites: [...day.sites.values()].sort((a, b) =>
+        a.projectName.localeCompare(b.projectName, "en", { sensitivity: "base" }),
+      ),
+    });
+  }
+  return [...weeks.values()]
+    .map((week) => ({
+      ...week,
+      days: week.days.sort((a, b) => (a.date < b.date ? 1 : -1)),
+    }))
+    .sort((a, b) => (a.weekStart < b.weekStart ? 1 : -1));
+}
+
 function workerQuery(db) {
   const today = chicagoDate(new Date());
   return db
@@ -222,7 +307,7 @@ function workerQuery(db) {
     .all(today);
 }
 
-function mapWorker(row, counts) {
+function mapWorker(row, counts, weekHours) {
   const siteLabel = row.site_name
     ? mailboxJobLabel({
         name: row.site_name,
@@ -244,6 +329,7 @@ function mapWorker(row, counts) {
     hourlyRate: row.hourly_rate ?? null,
     active: row.active === 1,
     jobCount: counts.get(row.id) || 0,
+    weekHours: weekHours.get(row.id) || 0,
     phone: row.phone || "",
     email: row.email || "",
     address1: row.address1 || "",
@@ -279,6 +365,8 @@ function notesFor(db, employeeId) {
 
 export function rosterPage(db) {
   const counts = jobCounts(db);
+  const week = rosterWeek();
+  const weekHours = weekHourTotals(collectRosterHours(db), week);
   const companies = db
     .prepare("SELECT id, name, active, address, city FROM companies ORDER BY name COLLATE NOCASE")
     .all()
@@ -301,7 +389,9 @@ export function rosterPage(db) {
         })),
     }));
   return {
-    workers: workerQuery(db).map((row) => mapWorker(row, counts)),
+    weekStart: week.start,
+    weekEnd: week.end,
+    workers: workerQuery(db).map((row) => mapWorker(row, counts, weekHours)),
     companies,
   };
 }
@@ -310,9 +400,15 @@ export function workerProfile(db, employeeId) {
   const row = workerQuery(db).find((worker) => worker.id === employeeId);
   if (!row) fail(404, "Worker not found.");
   const jobs = listedJobs(collectJobs(db), row.id);
+  const week = rosterWeek();
+  const hours = collectRosterHours(db);
+  const weekHours = weekHourTotals(hours, week);
   return {
-    ...mapWorker(row, new Map([[row.id, jobs.length]])),
+    ...mapWorker(row, new Map([[row.id, jobs.length]]), weekHours),
+    weekStart: week.start,
+    weekEnd: week.end,
     jobs,
+    hoursLog: hoursLogFor(hours, row.id),
     notes: notesFor(db, row.id),
     w9: viewW9(db, row.id),
     documents: listWorkerDocuments(db, row.id),

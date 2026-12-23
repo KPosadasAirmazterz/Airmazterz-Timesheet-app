@@ -4,7 +4,7 @@ import { captureLocation } from "../public/location.js";
 import { isSunday, isValidISODate, snapToSunday } from "../public/shared/dates.js";
 import { hoursBetween, splitRegularOvertime, summarizePunches } from "../server/hours.js";
 import { normalizeLocation } from "../server/location.js";
-import { chicagoDate, weekEndingForInstant } from "../server/time.js";
+import { chicagoDate, rosterWeek, weekEndingForInstant } from "../server/time.js";
 
 test("week ending snaps to Sunday and Central Time dates stay on the local day", () => {
   assert.equal(isSunday("2026-12-13"), true);
@@ -15,6 +15,9 @@ test("week ending snaps to Sunday and Central Time dates stay on the local day",
   assert.equal(snapToSunday("2026-12-13"), "2026-12-13");
   assert.equal(chicagoDate("2026-12-10T05:30:00.000Z"), "2026-12-09");
   assert.equal(weekEndingForInstant(new Date("2026-12-09T18:00:00.000Z")), "2026-12-13");
+  assert.deepEqual(rosterWeek(new Date("2026-12-09T18:00:00.000Z")), { start: "2026-12-07", end: "2026-12-13" });
+  assert.deepEqual(rosterWeek(new Date("2026-12-13T18:00:00.000Z")), { start: "2026-12-07", end: "2026-12-13" });
+  assert.deepEqual(rosterWeek(new Date("2026-12-14T18:00:00.000Z")), { start: "2026-12-14", end: "2026-12-20" });
 });
 
 test("weekly overtime starts after 40 hours and overnight stays on the clock-in day", () => {
