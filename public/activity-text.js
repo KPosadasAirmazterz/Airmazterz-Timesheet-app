@@ -6,6 +6,7 @@ const ACTION_LABELS = {
   "proposal.remove": "Removed proposal",
   "company.create": "Created company",
   "company.update": "Edited company",
+  "company.delete": "Deleted company",
   "company.attachment": "Uploaded file",
   "company.set_owner": "Changed owner",
   "company.portal": "Updated company login",

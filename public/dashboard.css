@@ -431,6 +431,20 @@ body:has(#dash:not([hidden])) .lang-bar {
   margin: 2px 0;
 }
 
+.company-delete {
+  margin-top: 12px;
+}
+
+.company-delete-box p {
+  margin: 0 0 8px;
+}
+
+.company-delete .button-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
 .count-badge {
   display: inline-block;
   min-width: 1.4em;
@@ -781,6 +795,11 @@ body:has(#dash:not([hidden])) .lang-bar {
   .dash-pair {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: end;
+  }
+
+  .company-delete .button-row {
+    grid-template-columns: auto auto;
+    justify-content: start;
   }
 
   .dash-actions {
