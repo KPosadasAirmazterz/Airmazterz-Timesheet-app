@@ -69,6 +69,19 @@ async function office(base, db) {
   return login.data.token;
 }
 
+test("after a partner changes the PIN, the portal opens the approval page", () => {
+  const portalPage = fs.readFileSync(new URL("../public/portal.html", import.meta.url), "utf8");
+  const portalScript = fs.readFileSync(new URL("../public/portal.js", import.meta.url), "utf8");
+  assert.match(portalPage, /id="change-pin-card"/);
+  assert.match(portalPage, /id="pin-changed-banner"/);
+  assert.match(portalPage, /id="show-change-pin"/);
+  assert.match(portalPage, /id="queue"/);
+  assert.match(portalScript, /markPinChanged\(\)/);
+  assert.match(portalScript, /changePinCard\.hidden = changed/);
+  assert.match(portalScript, /await loadQueue\(\)/);
+  assert.match(portalScript, /showChangePinButton\.addEventListener\("click"/);
+});
+
 test("portal cards render the server weekly split and the prior-flag sentence", () => {
   const portalScript = fs.readFileSync(new URL("../public/portal.js", import.meta.url), "utf8");
   assert.match(portalScript, /Enter the company PIN/);
