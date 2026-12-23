@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#f6f3ef">
-    <title>Airmazterz Approval</title>
+    <title>Airmazterz Partner Dashboard</title>
     <script src="/theme-boot.js"></script>
     <link rel="stylesheet" href="/styles.css">
   </head>
-  <body data-title="Airmazterz Approval">
+  <body data-title="Airmazterz Partner Dashboard">
     <div id="login-view" class="login-screen">
       <main class="login-card">
         <div class="theme-switch" data-theme-switch></div>
@@ -34,7 +34,7 @@
       <header class="topbar">
         <div class="topbar-copy">
           <p class="brand">Airmazterz LLC</p>
-          <h1 data-i18n="Approval">Approval</h1>
+          <h1 data-i18n="Partner Dashboard">Partner Dashboard</h1>
           <p id="session-name" class="session-name" data-i18n="Signed in">Signed in</p>
           <p id="signin-note" class="hint" hidden></p>
         </div>
@@ -63,6 +63,12 @@
           </div>
         </form>
       </section>
+      <section id="partner-dashboard" class="stack" aria-labelledby="dashboard-heading">
+        <h2 id="dashboard-heading" class="section-heading" data-i18n="Who's on site">Who's on site</h2>
+        <div id="on-site" class="card"></div>
+        <div id="site-list" class="stack"></div>
+      </section>
+      <h2 id="queue-heading" class="section-heading" data-i18n="Timesheets waiting">Timesheets waiting</h2>
       <p id="queue-error" class="form-error" hidden></p>
       <div id="queue" class="stack"></div>
       <section id="queue-empty" class="card queue-empty" hidden>

@@ -17,6 +17,8 @@ const signinNote = document.querySelector("#signin-note");
 const queue = document.querySelector("#queue");
 const queueEmpty = document.querySelector("#queue-empty");
 const queueError = document.querySelector("#queue-error");
+const onSiteBox = document.querySelector("#on-site");
+const siteList = document.querySelector("#site-list");
 const changePinCard = document.querySelector("#change-pin-card");
 const changePinButton = document.querySelector("#change-pin");
 const changePinForm = document.querySelector("#change-pin-form");
@@ -150,6 +152,114 @@ function clearPortalChrome() {
   queueError.textContent = "";
   queue.replaceChildren();
   queueEmpty.hidden = true;
+  onSiteBox.replaceChildren();
+  siteList.replaceChildren();
+}
+
+function money(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "";
+  return new Intl.NumberFormat(locale(), { style: "currency", currency: "USD" }).format(amount);
+}
+
+function tradeText(trade) {
+  const value = String(trade || "").trim();
+  if (!value || value === "Unspecified") return t("Unspecified");
+  return t(value);
+}
+
+function renderOnSite(people) {
+  onSiteBox.replaceChildren();
+  if (!people.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = t("Nobody is on site right now.");
+    onSiteBox.append(empty);
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "on-site-list";
+  for (const person of people) {
+    const item = document.createElement("li");
+    const who = document.createElement("span");
+    who.className = "worker-copy";
+    const name = document.createElement("strong");
+    name.textContent = person.name;
+    const trade = document.createElement("span");
+    trade.className = "hint";
+    trade.textContent = tradeText(person.trade);
+    who.append(name, trade);
+    const status = document.createElement("span");
+    status.className = "worker-status on-site";
+    status.textContent = t("Clocked in at {when}", { when: formatWhen(person.clockInAt) });
+    item.append(who, status);
+    list.append(item);
+  }
+  onSiteBox.append(list);
+}
+
+function renderSite(site) {
+  const card = document.createElement("section");
+  card.className = "card site-card";
+  card.dataset.siteId = site.id;
+  const title = document.createElement("h2");
+  title.textContent = site.name;
+  const address = document.createElement("p");
+  address.className = "site-meta";
+  address.textContent = site.address
+    ? `${t("Site address")}: ${site.address}`
+    : t("No address on file.");
+  const rate = document.createElement("p");
+  rate.className = "bill-rate-line";
+  rate.textContent = site.billRate == null ? t("No bill rate set.") : t("Bill rate {rate}", { rate: money(site.billRate) });
+  card.append(title, address, rate);
+  const tradeRates = Array.isArray(site.billRates) ? site.billRates : [];
+  if (tradeRates.length) {
+    const list = document.createElement("ul");
+    list.className = "trade-workers";
+    for (const row of tradeRates) {
+      const item = document.createElement("li");
+      item.textContent = t("{trade}: {rate}", { trade: tradeText(row.trade), rate: money(row.rate) });
+      list.append(item);
+    }
+    card.append(list);
+  }
+  if (!site.trades?.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = t("No workers assigned yet.");
+    card.append(empty);
+    return card;
+  }
+  for (const group of site.trades) {
+    const wrap = document.createElement("div");
+    wrap.className = "trade-group";
+    const heading = document.createElement("h3");
+    heading.textContent = tradeText(group.trade);
+    const list = document.createElement("ul");
+    list.className = "trade-workers";
+    for (const worker of group.workers || []) {
+      const item = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = worker.name;
+      const status = document.createElement("span");
+      status.className = worker.onSite ? "worker-status on-site" : "worker-status";
+      status.textContent = worker.onSite
+        ? t("Clocked in at {when}", { when: formatWhen(worker.clockInAt) })
+        : t("Assigned");
+      item.append(name, status);
+      list.append(item);
+    }
+    wrap.append(heading, list);
+    card.append(wrap);
+  }
+  return card;
+}
+
+function renderDashboard(payload) {
+  renderOnSite(payload.onSite || []);
+  siteList.replaceChildren();
+  for (const site of payload.sites || []) siteList.append(renderSite(site));
 }
 
 function endPortalSession(message) {
@@ -285,10 +395,14 @@ function finishCard(card, text) {
 
 async function loadQueue() {
   queueError.hidden = true;
-  const payload = await api("/api/portal/timesheets");
+  const [dashboard, payload] = await Promise.all([
+    api("/api/portal/dashboard"),
+    api("/api/portal/timesheets"),
+  ]);
   state.company = payload.company;
   state.foreman = payload.foreman || null;
   paintSignin();
+  renderDashboard(dashboard);
   queue.replaceChildren();
   const sheets = payload.timesheets || [];
   queueEmpty.hidden = sheets.length > 0;

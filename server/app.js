@@ -57,6 +57,7 @@ import {
 import {
   approveTimesheet,
   flagTimesheet,
+  portalDashboard,
   portalLogin,
   portalQueue,
   readCompanySession,
@@ -965,6 +966,14 @@ export function createApp(db, options = {}) {
       res.status(result.status).json(result.body);
     }),
   );
+
+  app.get("/api/portal/dashboard", requireCompany, (req, res, next) => {
+    try {
+      res.json(portalDashboard(db, req.company));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.get("/api/portal/timesheets", requireCompany, (req, res, next) => {
     try {

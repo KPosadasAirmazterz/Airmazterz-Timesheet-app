@@ -86,13 +86,12 @@ async function assertQueueFront(page) {
   assert.equal(await page.locator("#change-pin-card").isHidden(), true);
   assert.equal(await page.locator("#change-pin").isVisible(), true);
   assert.equal(await page.locator("#pin-changed-banner").isHidden(), true);
-  const queueTarget = (await page.locator("#queue-empty").isVisible())
-    ? page.locator("#queue-empty")
-    : page.locator("#queue");
-  const queueBox = await queueTarget.boundingBox();
+  const dashboardBox = await page.locator("#partner-dashboard").boundingBox();
   const headerBox = await page.locator(".topbar").boundingBox();
-  assert.ok(queueBox && headerBox, "queue and header should be on screen");
-  assert.ok(queueBox.y >= headerBox.y + headerBox.height - 1, "queue should sit below the header");
+  assert.ok(dashboardBox && headerBox, "dashboard and header should be on screen");
+  assert.ok(dashboardBox.y >= headerBox.y + headerBox.height - 1, "dashboard should sit below the header");
+  assert.equal(await page.locator("#partner-dashboard").isVisible(), true);
+  assert.equal(await page.locator("#queue-heading").isVisible(), true);
 }
 
 test("partner Change PIN stays behind the header and returns to the queue", { timeout: 120_000 }, async () => {
@@ -109,8 +108,10 @@ test("partner Change PIN stays behind the header and returns to the queue", { ti
     await page.locator("#company-login-submit").click();
     await page.waitForURL("**/portal");
     await assertQueueFront(page);
+    assert.match(await page.locator("#partner-dashboard").textContent(), /Who's on site/);
     assert.match(await page.locator("#queue").textContent(), /Test Worker One/);
     assert.equal(await page.locator("#login-view").isHidden(), true);
+    assert.equal(await page.locator("#change-pin-card").isHidden(), true);
 
     await page.locator("#logout").click();
     await page.locator("#login-view").waitFor({ state: "visible" });

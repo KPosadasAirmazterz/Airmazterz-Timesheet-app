@@ -81,6 +81,8 @@ test("the main screen has four entry tabs and the other entry URLs still serve",
     const portal = await request(harness.base, "/portal");
     assert.match(portal.text, /Company foremen sign in here/);
     assert.match(portal.text, /id="login-form"/);
+    assert.match(portal.text, /id="partner-dashboard"/);
+    assert.match(portal.text, /Partner Dashboard/);
     const apply = await request(harness.base, "/apply");
     assert.match(apply.text, /id="apply-form"/);
     assert.match(apply.text, /Continue/);

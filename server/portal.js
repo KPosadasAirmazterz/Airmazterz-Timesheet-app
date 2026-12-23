@@ -682,6 +682,154 @@ function priorFlags(db, companyId, employeeId, projectId, weekEnding) {
     }));
 }
 
+function siteAddress(address, city) {
+  return [address, city]
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter(Boolean)
+    .join(", ");
+}
+
+function tradeLabel(value) {
+  const cleaned = String(value || "").replace(/\s+/g, " ").trim();
+  return cleaned || "Unspecified";
+}
+
+function billedRate(projectRate, companyRate) {
+  if (projectRate != null && Number.isFinite(Number(projectRate))) return Number(projectRate);
+  if (companyRate != null && Number.isFinite(Number(companyRate))) return Number(companyRate);
+  return null;
+}
+
+function workerVisibleToCompany(company, row) {
+  if (row.in_house_foreman === 1) return false;
+  if (!company?.foreman) return true;
+  return crewName(row.assigned_foreman) === crewName(company.foreman.name);
+}
+
+export function portalDashboard(db, company) {
+  const companyRow = db
+    .prepare("SELECT id, name, address, city, bill_rate FROM companies WHERE id = ?")
+    .get(company.id);
+  if (!companyRow) throw fail(404, "Company not found.");
+
+  const tradeBillRates = db
+    .prepare(
+      `SELECT trade, hourly_rate AS rate
+       FROM company_bill_rates
+       WHERE company_id = ?
+       ORDER BY position`,
+    )
+    .all(company.id)
+    .map((row) => ({ trade: tradeLabel(row.trade), rate: Number(row.rate) }))
+    .filter((row) => Number.isFinite(row.rate));
+
+  const sites = db
+    .prepare(
+      `SELECT id, name, bill_rate
+       FROM projects
+       WHERE company_id = ? AND active = 1
+       ORDER BY name COLLATE NOCASE`,
+    )
+    .all(company.id);
+
+  const workers = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id
+       FROM employees e
+       WHERE e.role = 'employee' AND e.active = 1
+         AND (
+           e.company_id = ?
+           OR e.assigned_project_id IN (SELECT id FROM projects WHERE company_id = ?)
+         )
+       ORDER BY e.display_name COLLATE NOCASE`,
+    )
+    .all(company.id, company.id)
+    .filter((row) => workerVisibleToCompany(company, row));
+
+  const openPunches = db
+    .prepare(
+      `SELECT p.employee_id, p.project_id, p.clock_in_at
+       FROM punches p
+       JOIN projects pr ON pr.id = p.project_id
+       WHERE p.clock_out_at IS NULL AND pr.company_id = ?`,
+    )
+    .all(company.id);
+  const openByWorker = new Map();
+  for (const punch of openPunches) {
+    if (!openByWorker.has(punch.employee_id)) openByWorker.set(punch.employee_id, punch);
+  }
+
+  const clockedIn = db
+    .prepare(
+      `SELECT e.id, e.display_name AS name, e.trade, e.assigned_project_id, e.assigned_foreman,
+              e.in_house_foreman, e.company_id
+       FROM punches p
+       JOIN employees e ON e.id = p.employee_id
+       JOIN projects pr ON pr.id = p.project_id
+       WHERE p.clock_out_at IS NULL AND pr.company_id = ? AND e.role = 'employee' AND e.active = 1`,
+    )
+    .all(company.id)
+    .filter((row) => workerVisibleToCompany(company, row));
+
+  const workersById = new Map(workers.map((worker) => [worker.id, worker]));
+  for (const worker of clockedIn) workersById.set(worker.id, worker);
+  const onSite = [];
+  for (const punch of openPunches) {
+    const worker = workersById.get(punch.employee_id);
+    if (!worker) continue;
+    const site = sites.find((row) => row.id === punch.project_id);
+    onSite.push({
+      name: worker.name,
+      trade: tradeLabel(worker.trade),
+      siteName: site?.name || "",
+      clockInAt: punch.clock_in_at,
+      status: "on_site",
+    });
+  }
+
+  const address = siteAddress(companyRow.address, companyRow.city);
+  const siteCards = sites.map((site) => {
+    const assigned = workers.filter((worker) => worker.assigned_project_id === site.id);
+    const groups = new Map();
+    for (const worker of assigned) {
+      const trade = tradeLabel(worker.trade);
+      if (!groups.has(trade)) groups.set(trade, []);
+      const open = openByWorker.get(worker.id);
+      const onThisSite = Boolean(open && open.project_id === site.id);
+      groups.get(trade).push({
+        name: worker.name,
+        trade,
+        onSite: onThisSite,
+        clockInAt: onThisSite ? open.clock_in_at : null,
+        status: onThisSite ? "on_site" : "assigned",
+      });
+    }
+    return {
+      id: site.id,
+      name: site.name,
+      address,
+      billRate: billedRate(site.bill_rate, companyRow.bill_rate),
+      billRates: tradeBillRates,
+      trades: [...groups.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([trade, people]) => ({ trade, workers: people })),
+    };
+  });
+
+  return {
+    company: {
+      id: companyRow.id,
+      name: companyRow.name,
+      address: companyRow.address || "",
+      city: companyRow.city || "",
+    },
+    foreman: company.foreman || null,
+    onSite,
+    sites: siteCards,
+  };
+}
+
 export function portalQueue(db, company) {
   const rows = db
     .prepare(

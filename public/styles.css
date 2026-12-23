@@ -678,6 +678,24 @@ button.full {
     justify-content: flex-end;
     max-width: 28rem;
   }
+
+  .worker-status {
+    max-width: none;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 799px) {
+  .on-site-list li,
+  .trade-workers li {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .worker-status {
+    text-align: left;
+    max-width: none;
+  }
 }
 
 .apply-tabs {
@@ -1004,5 +1022,71 @@ a.ghost.packet-link {
 }
 
 #queue-empty p {
+  margin: 0;
+}
+
+.section-heading {
+  margin: 8px 0 0;
+  font-size: 1.05rem;
+}
+
+#partner-dashboard {
+  margin: 0 0 18px;
+}
+
+.on-site-list,
+.trade-workers {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.on-site-list li,
+.trade-workers li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.worker-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.worker-copy .hint {
+  margin: 0;
+}
+
+.on-site-list li:first-child,
+.trade-workers li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.worker-status {
+  color: var(--muted);
+  text-align: right;
+}
+
+.worker-status.on-site {
+  color: var(--good-ink);
+  font-weight: 700;
+}
+
+.site-meta,
+.bill-rate-line {
+  margin: 6px 0 0;
+}
+
+.trade-group {
+  margin-top: 12px;
+}
+
+.trade-group h3 {
   margin: 0;
 }
