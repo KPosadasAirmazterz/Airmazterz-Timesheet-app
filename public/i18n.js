@@ -767,6 +767,7 @@ const spanish = {
   "Company not found.": "No se encontró la compañía.",
   "Choose an active job site.": "Elige un sitio de trabajo activo.",
   "Worker not found.": "No se encontró al trabajador.",
+  "Logs": "Registros",
   "Logs & Notes": "Registros y notas",
   "Settings": "Ajustes",
   "Open menu": "Abrir menú",

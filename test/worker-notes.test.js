@@ -355,9 +355,13 @@ test("crew APIs neither return nor accept notes, and an admin can read and write
     assert.doesNotMatch(crewPage.text, /notes-heading/);
     assert.doesNotMatch(crewPage.text, /Optional notes/);
     const adminPage = await request(base, "/admin");
-    assert.match(adminPage.text, /id="tab-notes"/);
-    assert.match(adminPage.text, /id="panel-notes"/);
-    assert.match(adminPage.text, />Notes</);
+    assert.doesNotMatch(adminPage.text, /id="tab-notes"/);
+    assert.doesNotMatch(adminPage.text, /id="panel-notes"/);
+    assert.match(adminPage.text, /id="tab-roster"/);
+    const adminScript = await request(base, "/dashboard.js");
+    assert.match(adminScript.text, /worker-office-note/);
+    assert.match(adminScript.text, /Office note/);
+    assert.match(adminScript.text, /\/api\/admin\/workers\/\$\{state\.workerId\}\/note/);
   } finally {
     await harness.close();
   }
