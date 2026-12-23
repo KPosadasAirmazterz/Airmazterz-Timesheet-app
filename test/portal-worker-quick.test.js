@@ -10,10 +10,11 @@ import { createEmployee, createProject } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { assignProject, createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
+import { encryptString } from "../server/field-crypto.js";
 import { addCompanyForeman, setCompanyPortal } from "../server/portal.js";
 import { addDays, weekEndingForInstant, weekStartMonday } from "../server/time.js";
 
-const PAY_KEY = /^(pay|payrate|pay_rate|margin|hourlyrate|hourly_rate|grossmargin|ssn|tin|phone|email|note)$/i;
+const PAY_KEY = /^(pay|payrate|pay_rate|margin|hourlyrate|hourly_rate|grossmargin|ssn|tin|email|note|billrate|billrates)$/i;
 
 async function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-portal-quick-"));
@@ -187,6 +188,7 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
 
     const anonymous = await request(base, `/api/portal/workers/${hvac.id}`);
     assert.equal(anonymous.response.status, 401);
+    assert.equal(anonymous.text.includes("214-555-0100"), false);
 
     const adminLogin = await request(base, "/api/login", {
       method: "POST",
@@ -194,6 +196,7 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     });
     const adminView = await request(base, `/api/portal/workers/${hvac.id}`, { token: adminLogin.data.token });
     assert.equal(adminView.response.status, 403);
+    assert.equal(adminView.text.includes("214-555-0100"), false);
 
     const crewLogin = await request(base, "/api/login", {
       method: "POST",
@@ -201,6 +204,7 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     });
     const crewView = await request(base, `/api/portal/workers/${hvac.id}`, { token: crewLogin.data.token });
     assert.equal(crewView.response.status, 403);
+    assert.equal(crewView.text.includes("214-555-0100"), false);
 
     const companyLogin = await request(base, "/api/portal/login", {
       method: "POST",
@@ -215,6 +219,7 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     assert.equal(view.data.trade, "Commercial HVAC");
     assert.equal(view.data.assignedSite, "ZZ Demo Yard");
     assert.equal(view.data.assignedForeman, "Test Foreman");
+    assert.equal(view.data.phone, "214-555-0100");
     assert.equal(view.data.thisWeek.total, 8);
     assert.equal(view.data.thisWeek.regular, 8);
     assert.equal(view.data.thisWeek.overtime, 0);
@@ -225,7 +230,7 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     assertNoPrivateLeak(view.data);
     assert.equal(view.text.includes("22.5"), false);
     assert.equal(view.text.includes("18.75"), false);
-    assert.equal(view.text.includes("214-555-0100"), false);
+    assert.equal(view.text.includes("214-555-0100"), true);
     assert.equal(view.text.includes("ana.fake@example.com"), false);
     assert.equal(view.text.includes("office note"), false);
     assert.equal(view.text.includes("Other Yard"), false);
@@ -243,6 +248,7 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     const stolen = await request(base, `/api/portal/workers/${hvac.id}`, { token: otherLogin.data.token });
     assert.equal(stolen.response.status, 404);
     assert.equal(stolen.text.includes("Ana HVAC"), false);
+    assert.equal(stolen.text.includes("214-555-0100"), false);
 
     const foremanLogin = await request(base, "/api/portal/login", {
       method: "POST",
@@ -250,8 +256,18 @@ test("partner worker quick view is company-scoped and hides pay and private fiel
     });
     const ownCrew = await request(base, `/api/portal/workers/${hvac.id}`, { token: foremanLogin.data.token });
     assert.equal(ownCrew.response.status, 200);
+    assert.equal(ownCrew.data.phone, "214-555-0100");
+    const blankPhone = await request(base, `/api/portal/workers/${metal.id}`, { token: companyLogin.data.token });
+    assert.equal(blankPhone.response.status, 200);
+    assert.equal(blankPhone.data.phone, "");
+    db.prepare("UPDATE employees SET phone = ? WHERE id = ?").run(encryptString("214-555-0199"), metal.id);
+    const encrypted = await request(base, `/api/portal/workers/${metal.id}`, { token: companyLogin.data.token });
+    assert.equal(encrypted.response.status, 200);
+    assert.equal(encrypted.data.phone, "214-555-0199");
+    assert.equal(encrypted.text.includes("v1:"), false);
     const otherCrew = await request(base, `/api/portal/workers/${metal.id}`, { token: foremanLogin.data.token });
     assert.equal(otherCrew.response.status, 404);
+    assert.equal(otherCrew.text.includes("214-555-0199"), false);
   } finally {
     await harness.close();
   }

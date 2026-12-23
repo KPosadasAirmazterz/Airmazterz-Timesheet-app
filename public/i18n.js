@@ -229,6 +229,7 @@ const spanish = {
   "Show details for {name}": "Mostrar datos de {name}",
   "Hide details for {name}": "Ocultar datos de {name}",
   "Trade": "Oficio",
+  "No phone on file.": "No hay teléfono registrado.",
   "Recent timesheets": "Hojas de horas recientes",
   "No hours this week.": "No hay horas esta semana.",
   "No timesheets yet.": "Todavía no hay hojas de horas.",

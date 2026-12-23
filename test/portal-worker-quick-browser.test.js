@@ -35,11 +35,12 @@ async function seed(db) {
     "test",
   );
   assignProject(db, site.id, company.id, "test");
-  db.prepare("UPDATE employees SET trade = ?, assigned_project_id = ?, assigned_foreman = ?, company_id = ? WHERE id = ?").run(
+  db.prepare("UPDATE employees SET trade = ?, assigned_project_id = ?, assigned_foreman = ?, company_id = ?, phone = ? WHERE id = ?").run(
     "Commercial HVAC",
     site.id,
     "Test Foreman",
     company.id,
+    "214-555-0100",
     hvac.id,
   );
   const monday = weekStartMonday(weekEndingForInstant(new Date()));
@@ -87,6 +88,7 @@ async function openAndAssert(page) {
   const drop = await row.locator(".worker-drop").textContent();
   assert.match(drop, /Commercial HVAC/);
   assert.match(drop, /ZZ Demo Yard/);
+  assert.match(drop, /214-555-0100/);
   assert.match(drop, /Hours this week/);
   assert.match(drop, /8/);
   assert.equal(drop.includes("22.5"), false);

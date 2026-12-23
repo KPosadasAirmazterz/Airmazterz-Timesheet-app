@@ -12,6 +12,7 @@ import {
   SESSION_HOURS,
   verifyStoredSecret,
 } from "./auth.js";
+import { decryptString } from "./field-crypto.js";
 import { emptyDays, round2, summarizePunches } from "./hours.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekEndingForInstant, weekStartMonday } from "./time.js";
@@ -714,12 +715,6 @@ function tradeLabel(value) {
   return cleaned || "Unspecified";
 }
 
-function billedRate(projectRate, companyRate) {
-  if (projectRate != null && Number.isFinite(Number(projectRate))) return Number(projectRate);
-  if (companyRate != null && Number.isFinite(Number(companyRate))) return Number(companyRate);
-  return null;
-}
-
 function workerVisibleToCompany(company, row) {
   if (row.in_house_foreman === 1) return false;
   if (!company?.foreman) return true;
@@ -728,24 +723,13 @@ function workerVisibleToCompany(company, row) {
 
 export function portalDashboard(db, company) {
   const companyRow = db
-    .prepare("SELECT id, name, address, city, bill_rate FROM companies WHERE id = ?")
+    .prepare("SELECT id, name, address, city FROM companies WHERE id = ?")
     .get(company.id);
   if (!companyRow) throw fail(404, "Company not found.");
 
-  const tradeBillRates = db
-    .prepare(
-      `SELECT trade, hourly_rate AS rate
-       FROM company_bill_rates
-       WHERE company_id = ?
-       ORDER BY position`,
-    )
-    .all(company.id)
-    .map((row) => ({ trade: tradeLabel(row.trade), rate: Number(row.rate) }))
-    .filter((row) => Number.isFinite(row.rate));
-
   const sites = db
     .prepare(
-      `SELECT id, name, bill_rate
+      `SELECT id, name
        FROM projects
        WHERE company_id = ? AND active = 1
        ORDER BY name COLLATE NOCASE`,
@@ -831,8 +815,6 @@ export function portalDashboard(db, company) {
       id: site.id,
       name: site.name,
       address,
-      billRate: billedRate(site.bill_rate, companyRow.bill_rate),
-      billRates: tradeBillRates,
       trades: [...groups.entries()]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([trade, people]) => ({ trade, workers: people })),
@@ -896,6 +878,33 @@ function companyWeekHours(db, employeeId, companyId, now) {
   return { weekStart, weekEnding, days, regular, overtime, total };
 }
 
+function readablePhone(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (!raw.startsWith("v1:")) return raw;
+  try {
+    return String(decryptString(raw) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function workerPhone(db, employeeId) {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(NULLIF(e.phone, ''), (
+         SELECT a.phone FROM applications a
+         WHERE a.hired_employee_id = e.id OR a.pending_employee_id = e.id
+         ORDER BY a.created_at DESC
+         LIMIT 1
+       )) AS phone
+       FROM employees e
+       WHERE e.id = ?`,
+    )
+    .get(employeeId);
+  return readablePhone(row?.phone);
+}
+
 function recentCompanyTimesheets(db, employeeId, companyId) {
   return db
     .prepare(
@@ -937,7 +946,8 @@ function openCompanyPunch(db, employeeId, companyId) {
 /**
  * Partner quick view for one roster name. Same people the dashboard already lists:
  * active crew on this company, or clocked in on one of its sites. Foremen stay
- * limited to their own crew. Pay rates, contact fields, notes, and tax numbers stay off.
+ * limited to their own crew. Phone is included. Pay rates, other contact fields,
+ * notes, and tax numbers stay off.
  */
 export function portalWorkerQuickView(db, company, employeeId, now = new Date()) {
   if (typeof employeeId !== "string" || !employeeId.trim()) throw fail(404, "Worker not found.");
@@ -968,6 +978,7 @@ export function portalWorkerQuickView(db, company, employeeId, now = new Date())
     trade: tradeLabel(worker.trade),
     assignedSite,
     assignedForeman: worker.assigned_foreman || "",
+    phone: workerPhone(db, worker.id),
     onSite: Boolean(open),
     clockInAt: open?.clock_in_at || null,
     siteName: open?.site_name || assignedSite,

@@ -159,12 +159,6 @@ function clearPortalChrome() {
   state.quickCache.clear();
 }
 
-function money(value) {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return "";
-  return new Intl.NumberFormat(locale(), { style: "currency", currency: "USD" }).format(amount);
-}
-
 function tradeText(trade) {
   const value = String(trade || "").trim();
   if (!value || value === "Unspecified") return t("Unspecified");
@@ -273,21 +267,7 @@ function renderSite(site) {
   address.textContent = site.address
     ? `${t("Site address")}: ${site.address}`
     : t("Awaiting clock-in GPS");
-  const rate = document.createElement("p");
-  rate.className = "bill-rate-line";
-  rate.textContent = site.billRate == null ? t("No bill rate set.") : t("Bill rate {rate}", { rate: money(site.billRate) });
-  card.append(title, address, rate);
-  const tradeRates = Array.isArray(site.billRates) ? site.billRates : [];
-  if (tradeRates.length) {
-    const list = document.createElement("ul");
-    list.className = "trade-workers";
-    for (const row of tradeRates) {
-      const item = document.createElement("li");
-      item.textContent = t("{trade}: {rate}", { trade: tradeText(row.trade), rate: money(row.rate) });
-      list.append(item);
-    }
-    card.append(list);
-  }
+  card.append(title, address);
   if (!site.trades?.length) {
     const empty = document.createElement("p");
     empty.className = "hint";
@@ -375,6 +355,7 @@ function fillWorkerDrop(drop, payload) {
   if (payload.assignedForeman) {
     drop.append(infoLine(t("Foreman"), payload.assignedForeman));
   }
+  drop.append(infoLine(t("Phone"), payload.phone || t("No phone on file.")));
   const status = document.createElement("p");
   status.className = payload.onSite ? "worker-status on-site" : "hint";
   status.textContent = payload.onSite
