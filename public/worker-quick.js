@@ -1,5 +1,6 @@
 import { locale, t, weekdayShort } from "./i18n.js";
-import { isValidISODate, weekStartMonday } from "./shared/dates.js";
+import { isFriday, isValidISODate, weekStartForEnding } from "./shared/dates.js";
+import { renderMapPreview } from "./map-preview.js";
 
 export function tradeText(trade) {
   const value = String(trade || "").trim();
@@ -156,7 +157,10 @@ function weekMetrics(week) {
 }
 
 function weekLine(sheet) {
-  return t("Monday {start} through Sunday {end}, Central Time.", {
+  const key = isFriday(sheet.weekEnding)
+    ? "Saturday {start} through Friday {end}, Central Time."
+    : "Monday {start} through Sunday {end}, Central Time.";
+  return t(key, {
     start: formatCalendar(sheet.weekStart),
     end: formatCalendar(sheet.weekEnding),
   });
@@ -164,7 +168,7 @@ function weekLine(sheet) {
 
 function weekRangeText(week) {
   const ending = week?.weekEnding || "";
-  const start = isValidISODate(ending) ? weekStartMonday(ending) : week?.weekStart || "";
+  const start = isValidISODate(ending) ? weekStartForEnding(ending) : week?.weekStart || "";
   if (!start || !ending) return "";
   return `${formatCalendar(start)} – ${formatCalendar(ending)}`;
 }
@@ -209,6 +213,12 @@ export function weekPunchDays(days, options = {}) {
         const punchHours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
         line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${punchHours}`;
         pairs.append(line);
+        if (punch.clockInLocation) {
+          pairs.append(renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }));
+        }
+        if (punch.clockOutAt && punch.clockOutLocation) {
+          pairs.append(renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }));
+        }
         if (punch.editNote) {
           const mark = document.createElement("p");
           mark.className = "punch-edited";

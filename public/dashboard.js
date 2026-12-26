@@ -13,7 +13,7 @@ import {
   showPasskeyLogin,
   signInWithPasskey,
 } from "./passkey.js";
-import { addDays, isValidISODate, snapToSunday } from "./shared/dates.js";
+import { addDays, isFriday, isValidISODate, snapToWeekEnding } from "./shared/dates.js";
 import { randomPin } from "./shared/pin.js";
 import { fillBlankCompanyFields } from "./shared/proposal-fill.js";
 import { applyTradeValue, bindTradeOther, fillTradeSelect, resolvedTrade } from "./shared/trades.js";
@@ -3939,7 +3939,7 @@ function bind() {
       }
       if (hoursButton.dataset.companyHoursWeek) {
         const delta = hoursButton.dataset.companyHoursWeek === "prev" ? -7 : 7;
-        const current = state.companyHoursWeek || snapToSunday(new Date().toISOString().slice(0, 10));
+        const current = state.companyHoursWeek || snapToWeekEnding(new Date().toISOString().slice(0, 10));
         state.companyHoursWeek = addDays(current, delta);
         state.editingPunchId = null;
         guard(async () => {
@@ -4586,10 +4586,15 @@ function paintInvoice(payload) {
   state.invoice = payload;
   const weekInput = document.querySelector("#invoice-week");
   weekInput.value = payload.weekEnding;
-  document.querySelector("#invoice-week-help").textContent = t("Monday {start} through Sunday {end}, Central Time.", {
-    start: formatCalendar(payload.weekStart),
-    end: formatCalendar(payload.weekEnding),
-  });
+  document.querySelector("#invoice-week-help").textContent = isFriday(payload.weekEnding)
+    ? t("Saturday {start} through Friday {end}, Central Time.", {
+        start: formatCalendar(payload.weekStart),
+        end: formatCalendar(payload.weekEnding),
+      })
+    : t("Monday {start} through Sunday {end}, Central Time.", {
+        start: formatCalendar(payload.weekStart),
+        end: formatCalendar(payload.weekEnding),
+      });
   fillCompanies(payload.companyChoices, payload.companyId || "");
   renderInvoice(document.querySelector("#invoice-view"), payload);
   const download = document.querySelector("#download-csv");
@@ -4601,7 +4606,7 @@ function paintInvoice(payload) {
 async function loadInvoice() {
   const weekInput = document.querySelector("#invoice-week");
   if (weekInput.value && isValidISODate(weekInput.value)) {
-    const snapped = snapToSunday(weekInput.value);
+    const snapped = snapToWeekEnding(weekInput.value);
     if (snapped) weekInput.value = snapped;
   }
   const params = new URLSearchParams();

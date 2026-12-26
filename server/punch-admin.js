@@ -3,7 +3,7 @@ import { correctWorkerPunch } from "./admin.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
 import { applyLunchToPunches, currentLunchSetting, summarizeWithLunch } from "./lunch.js";
-import { addDays, chicagoDate, isSunday, snapToSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, dateInWeek, weekBounds, weekEndingForDate, weekEndingForInstant, weekStartForEnding } from "./time.js";
 import { decryptString } from "./field-crypto.js";
 import { mapPunch } from "./timesheet.js";
 
@@ -153,7 +153,7 @@ export function addMissedPunch(db, admin, body, now = new Date()) {
   const note = officeNote(body?.note ?? body?.reason);
   const hours = hoursBetween(clockInAt, clockOutAt);
   const id = crypto.randomUUID();
-  const weekEnding = snapToSunday(chicagoDate(clockInAt));
+  const weekEnding = weekEndingForDate(chicagoDate(clockInAt));
   db.transaction(() => {
     db.prepare(
       `INSERT INTO punches (
@@ -203,14 +203,17 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
     if (!company) throw httpError(404, "Company not found.");
   }
   const ending = weekEndingInput || weekEndingForInstant(new Date());
-  if (!isSunday(ending)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
-  const weekStart = weekStartMonday(ending);
+  const bounds = weekBounds(ending);
+  if (!bounds) {
+    throw httpError(400, "Week ending must be the Friday that ends the week, or the Sunday of an earlier Monday–Sunday week.");
+  }
+  const weekStart = bounds.weekStart;
   const rangeStart = `${addDays(ending, -8)}T00:00:00.000Z`;
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
   const loaded = db
     .prepare(
       `SELECT p.*, pr.name AS project_name, pr.site_address AS site_address, pr.company_id AS project_company_id,
-              c.name AS company_name
+              c.name AS company_name, c.site_lat, c.site_lng, c.geofence_radius_ft
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
        LEFT JOIN companies c ON c.id = pr.company_id
@@ -222,7 +225,7 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
     .all(worker.id, rangeStart, rangeEnd)
     .filter((row) => {
       const date = chicagoDate(row.clock_in_at);
-      return date >= weekStart && date <= ending;
+      return dateInWeek(date, ending);
     });
   const adjusted = applyLunchToPunches(db, worker.id, loaded);
   const adjustedById = new Map(adjusted.punches.map((row) => [row.id, row]));
@@ -231,7 +234,7 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
     .map((row) => adjustedById.get(row.id) || row);
 
   const summary = summarizePunches(rows, ending);
-  const days = emptyDays(weekStart).map((day) => ({
+  const days = emptyDays(weekStart, ending).map((day) => ({
     ...day,
     punches: [],
     lunchMinutes: 0,
@@ -319,7 +322,7 @@ export function adminCompanyWorkerQuickView(db, companyId, employeeId, weekEndin
     .all(employeeId, companyId)
     .map((row) => ({
       weekEnding: row.week_ending,
-      weekStart: weekStartMonday(row.week_ending),
+      weekStart: weekStartForEnding(row.week_ending),
       projectName: row.project_name,
       regular: row.regular_hours,
       overtime: row.overtime_hours,
@@ -351,6 +354,10 @@ export function adminCompanyWorkerQuickView(db, companyId, employeeId, weekEndin
             clockInAt: punch.clockInAt,
             clockOutAt: punch.clockOutAt,
             hours: punch.clockOutAt ? punch.hours : null,
+            clockInLocation: punch.clockInLocation,
+            clockOutLocation: punch.clockOutLocation,
+            clockInSite: punch.clockInSite,
+            clockOutSite: punch.clockOutSite,
           };
           const row = db
             .prepare("SELECT correction_reason, corrected_at, corrected_by FROM punches WHERE id = ?")

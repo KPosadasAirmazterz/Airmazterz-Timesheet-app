@@ -11,7 +11,7 @@ import { createApp } from "../server/app.js";
 import { assignProject, createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
 import { hoursBetween } from "../server/hours.js";
-import { addDays, weekEndingForInstant, weekStartMonday } from "../server/time.js";
+import { addDays, weekEndingForInstant, weekStartForEnding } from "../server/time.js";
 
 async function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-roster-hours-"));
@@ -88,7 +88,7 @@ test("roster hours list a worker week and only office admins can read or edit pu
   try {
     const { worker, company, project } = await seedOffice(db);
     const weekEnding = weekEndingForInstant(new Date());
-    const monday = weekStartMonday(weekEnding);
+    const monday = weekStartForEnding(weekEnding);
     const punch = insertClosedPunch(db, {
       employeeId: worker.id,
       projectId: project.id,
@@ -203,7 +203,7 @@ test("admin punch edit validates times, recomputes hours, and writes the audit l
   try {
     const { worker, company, project } = await seedOffice(db);
     const weekEnding = weekEndingForInstant(new Date());
-    const monday = weekStartMonday(weekEnding);
+    const monday = weekStartForEnding(weekEnding);
     const punch = insertClosedPunch(db, {
       employeeId: worker.id,
       projectId: project.id,
@@ -301,7 +301,7 @@ test("editing hours on an approved week clears the signature and live invoice ho
   try {
     const { worker, company, project } = await seedOffice(db);
     const weekEnding = weekEndingForInstant(new Date());
-    const monday = weekStartMonday(weekEnding);
+    const monday = weekStartForEnding(weekEnding);
     const punch = insertClosedPunch(db, {
       employeeId: worker.id,
       projectId: project.id,
@@ -395,7 +395,7 @@ test("edit notes are required, shown to the company partner, and hidden from oth
   try {
     const { worker, company, project } = await seedOffice(db);
     const weekEnding = weekEndingForInstant(new Date());
-    const monday = weekStartMonday(weekEnding);
+    const monday = weekStartForEnding(weekEnding);
     const punch = insertClosedPunch(db, {
       employeeId: worker.id,
       projectId: project.id,

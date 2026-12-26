@@ -5,7 +5,7 @@ import { adminActor, recordAdminAudit } from "./audit.js";
 import { correctPunch } from "./agent.js";
 import { addMailboxItem } from "./mailbox.js";
 import { lockoutResult, noteCredentialAttempt, rejectIfLocked, verifyStoredSecret } from "./auth.js";
-import { addDays, chicagoDate, isSunday, snapToSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, weekBounds, weekEndingForDate, weekEndingForInstant, weekStartForEnding } from "./time.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -19,8 +19,9 @@ function httpError(status, message) {
  */
 export function adminWeek(db, weekEndingInput) {
   const ending = weekEndingInput || weekEndingForInstant(new Date());
-  if (!isSunday(ending)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
-  const weekStart = weekStartMonday(ending);
+  const bounds = weekBounds(ending);
+  if (!bounds) throw httpError(400, "Week ending must be the Friday that ends the week, or the Sunday of an earlier Monday–Sunday week.");
+  const weekStart = weekStartForEnding(ending);
   const rangeStart = `${addDays(ending, -8)}T00:00:00.000Z`;
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
   const rows = db
@@ -44,6 +45,7 @@ export function adminWeek(db, weekEndingInput) {
   for (const row of rows) {
     const date = chicagoDate(row.clock_in_at);
     if (date < weekStart || date > ending) continue;
+    if (weekEndingForDate(date) !== ending) continue;
     if (!byEmployee.has(row.employee_id)) {
       byEmployee.set(row.employee_id, {
         id: row.employee_id,
@@ -288,8 +290,8 @@ export function correctWorkerPunch(db, admin, punchId, body, now = new Date()) {
   db.prepare("UPDATE punches SET corrected_by = ? WHERE id = ?").run(adminActor(admin), punchId);
   const updated = db.prepare("SELECT clock_in_at, clock_out_at, original_clock_in_at, original_clock_out_at FROM punches WHERE id = ?").get(punchId);
   const weeks = new Set([
-    snapToSunday(chicagoDate(punch.clock_in_at)),
-    snapToSunday(chicagoDate(updated.clock_in_at)),
+    weekEndingForDate(chicagoDate(punch.clock_in_at)),
+    weekEndingForDate(chicagoDate(updated.clock_in_at)),
   ]);
   let resigned = false;
   const nowIso = now.toISOString();
@@ -301,7 +303,7 @@ export function correctWorkerPunch(db, admin, punchId, body, now = new Date()) {
       kind: "hours",
       employeeId: punch.employee_id,
       projectId: punch.project_id,
-      weekEnding: snapToSunday(chicagoDate(updated.clock_in_at)),
+      weekEnding: weekEndingForDate(chicagoDate(updated.clock_in_at)),
       actorName: admin?.name || adminActor(admin),
       note: body.reason.trim(),
       createdAt: nowIso,

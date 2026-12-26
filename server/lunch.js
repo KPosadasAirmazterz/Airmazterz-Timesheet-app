@@ -3,7 +3,7 @@ import { adminActor, recordAdminAudit } from "./audit.js";
 import { round2, summarizePunches } from "./hours.js";
 import { clearWeekPaper } from "./admin.js";
 import { addMailboxItem } from "./mailbox.js";
-import { addDays, chicagoDate, snapToSunday, todayChicago, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, todayChicago, weekBounds, weekEndingForDate } from "./time.js";
 
 const LUNCH_MAX_MINUTES = 240;
 
@@ -94,8 +94,8 @@ function readMinutes(value) {
 }
 
 export function previousWeekStart(now = new Date()) {
-  const currentStart = weekStartMonday(snapToSunday(todayChicago(now)));
-  return addDays(currentStart, -7);
+  const bounds = weekBounds(weekEndingForDate(todayChicago(now)));
+  return addDays(bounds.weekStart, -7);
 }
 
 function affectedLunchWeeks(db, employeeId, effectiveDate) {

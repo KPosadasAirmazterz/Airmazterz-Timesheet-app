@@ -5,7 +5,7 @@ import { bearerToken, clientKeyFromRequest, hashToken } from "./auth.js";
 import { hoursBetween } from "./hours.js";
 import { summarizeWithLunch } from "./lunch.js";
 import { denyUnlessSuperAdmin, isOfficeAdmin } from "./roles.js";
-import { chicagoDate, isValidISODate, snapToSunday } from "./time.js";
+import { chicagoDate, isValidISODate, weekEndingForDate } from "./time.js";
 
 export const AGENT_LIMIT = 60;
 export const AGENT_WINDOW_MS = 60_000;
@@ -224,7 +224,7 @@ function punchCorrect(db, args) {
        WHERE id = ?`,
     ).run(punch.id);
   }
-  const weekEnding = snapToSunday(chicagoDate(clockInAt));
+  const weekEnding = weekEndingForDate(chicagoDate(clockInAt));
   const punches = db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(punch.employee_id);
   const summary = summarizeWithLunch(db, punch.employee_id, punches, weekEnding);
   return {

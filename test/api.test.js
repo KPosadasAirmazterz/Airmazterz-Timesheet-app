@@ -717,7 +717,7 @@ test("a worker session only gets that worker's current week, project, and forema
     const ending = weekEndingForInstant(new Date());
     const monday = weekStartMonday(ending);
     const saturday = addDays(monday, 5);
-    const pastEnding = addDays(ending, -14);
+    const pastEnding = "2026-12-06";
     const pastMonday = weekStartMonday(pastEnding);
     insertClosedPunch(db, {
       employeeId: worker.id,

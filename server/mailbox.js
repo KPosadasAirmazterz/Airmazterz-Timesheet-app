@@ -4,7 +4,7 @@ import { siteCheck } from "./geofence.js";
 import { projectLabel } from "./labels.js";
 import { mapPunch } from "./timesheet.js";
 import { openPin } from "./pin-store.js";
-import { addDays, chicagoDate, weekStartMonday, zonedParts } from "./time.js";
+import { addDays, chicagoDate, dateInWeek, weekStartForEnding, zonedParts } from "./time.js";
 
 const FALLBACK_USERNAMES = ["p.mireles", "k.posadas"];
 
@@ -65,7 +65,7 @@ function responsibleAdmin(row, fallback) {
 }
 
 function weekPunches(db, employeeId, projectId, weekEnding) {
-  const weekStart = weekStartMonday(weekEnding);
+  const weekStart = weekStartForEnding(weekEnding);
   const rangeStart = `${addDays(weekEnding, -8)}T00:00:00.000Z`;
   const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
   const rows = db
@@ -87,7 +87,7 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
   return rows
     .filter((row) => {
       const date = chicagoDate(row.clock_in_at);
-      return date >= weekStart && date <= weekEnding;
+      return dateInWeek(date, weekEnding);
     })
     .map((row) => {
       const mapped = mapPunch(row);
@@ -292,7 +292,7 @@ export function listMailbox(db) {
           companyCity: row.company_city,
         }),
         weekEnding: row.week_ending,
-        weekStart: weekStartMonday(row.week_ending),
+        weekStart: weekStartForEnding(row.week_ending),
         actorName: row.actor_name,
         note: row.note,
         createdAt: row.created_at,

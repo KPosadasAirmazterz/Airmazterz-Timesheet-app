@@ -10,7 +10,7 @@ import { createEmployee, createProject } from "../server/accounts.js";
 import { createApp } from "../server/app.js";
 import { assignProject, createCompany } from "../server/companies.js";
 import { openDatabase } from "../server/db.js";
-import { addDays, snapToSunday, weekEndingForInstant, weekStartMonday } from "../server/time.js";
+import { addDays, weekEndingForDate, weekEndingForInstant, weekStartForEnding } from "../server/time.js";
 
 async function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "airmaz-lunch-"));
@@ -93,7 +93,7 @@ test("lunch defaults off and deducts once per worked day with a zero floor", asy
   try {
     const { worker, company, project } = await seed(db);
     const weekEnding = weekEndingForInstant(new Date());
-    const monday = weekStartMonday(weekEnding);
+    const monday = weekStartForEnding(weekEnding);
     insertPunch(db, {
       employeeId: worker.id,
       projectId: project.id,
@@ -170,7 +170,7 @@ test("changing lunch applies from the previous week start and leaves earlier day
   try {
     const { worker, company, project } = await seed(db);
     const weekEnding = weekEndingForInstant(new Date());
-    const previousStart = addDays(weekStartMonday(weekEnding), -7);
+    const previousStart = addDays(weekStartForEnding(weekEnding), -7);
     const before = addDays(previousStart, -1);
     insertPunch(db, {
       employeeId: worker.id,
@@ -206,12 +206,12 @@ test("changing lunch applies from the previous week start and leaves earlier day
 
     const earlierWeek = await request(
       base,
-      `/api/admin/companies/${company.id}/workers/${worker.id}?weekEnding=${snapToSunday(before)}`,
+      `/api/admin/companies/${company.id}/workers/${worker.id}?weekEnding=${weekEndingForDate(before)}`,
       { token },
     );
     const previousWeek = await request(
       base,
-      `/api/admin/companies/${company.id}/workers/${worker.id}?weekEnding=${snapToSunday(previousStart)}`,
+      `/api/admin/companies/${company.id}/workers/${worker.id}?weekEnding=${weekEndingForDate(previousStart)}`,
       { token },
     );
     const earlier = earlierWeek.data.thisWeek.days.find((day) => day.date === before);
@@ -232,9 +232,9 @@ test("changing lunch clears a signed week so the worker signs again", async () =
     const { worker, company, project } = await seed(db);
     db.prepare("UPDATE employees SET assigned_foreman = ? WHERE id = ?").run("Site Foreman", worker.id);
     const weekEnding = weekEndingForInstant(new Date());
-    const monday = weekStartMonday(weekEnding);
+    const monday = weekStartForEnding(weekEnding);
     const previousEnding = addDays(weekEnding, -7);
-    const previousStart = weekStartMonday(previousEnding);
+    const previousStart = weekStartForEnding(previousEnding);
     insertPunch(db, {
       employeeId: worker.id,
       projectId: project.id,
@@ -320,7 +320,7 @@ test("only office admins can set lunch, and invoice and overtime use the deducte
   try {
     const { worker, company, project } = await seed(db);
     const weekEnding = weekEndingForInstant(new Date());
-    const monday = weekStartMonday(weekEnding);
+    const monday = weekStartForEnding(weekEnding);
     for (let index = 0; index < 5; index += 1) {
       const day = addDays(monday, index);
       insertPunch(db, {
