@@ -1,5 +1,6 @@
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { isValidISODate } from "./shared/dates.js";
+import { fillWorkerDrop, setRowOpen, tradeText, workerRow } from "./worker-quick.js";
 
 const TOKEN_KEY = "airmazterz.portal";
 
@@ -52,14 +53,6 @@ function formatWhen(iso) {
     weekday: "short",
     month: "short",
     day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
-}
-
-function formatClockTime(iso) {
-  return new Intl.DateTimeFormat(locale(), {
-    timeZone: "America/Chicago",
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(iso));
@@ -167,76 +160,6 @@ function clearPortalChrome() {
   state.quickCache.clear();
 }
 
-function tradeText(trade) {
-  const value = String(trade || "").trim();
-  if (!value || value === "Unspecified") return t("Unspecified");
-  return t(value);
-}
-
-const CHEVRON_DOWN = "M6 9l6 6 6-6";
-const CHEVRON_UP = "M6 15l6-6 6 6";
-
-function chevronIcon() {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", CHEVRON_DOWN);
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "2.4");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  svg.append(path);
-  return svg;
-}
-
-function nameButton(person) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "name-link";
-  button.dataset.workerToggle = person.id;
-  button.textContent = person.name;
-  button.setAttribute("aria-expanded", "false");
-  button.setAttribute("aria-controls", "");
-  return button;
-}
-
-function arrowButton(person) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "row-toggle";
-  button.dataset.workerToggle = person.id;
-  button.setAttribute("aria-expanded", "false");
-  button.setAttribute("aria-label", t("Show details for {name}", { name: person.name }));
-  button.append(chevronIcon());
-  return button;
-}
-
-function workerRow(person, statusNode, extraCopy) {
-  const item = document.createElement("li");
-  item.className = "worker-row";
-  item.dataset.workerId = person.id;
-  item.dataset.workerName = person.name;
-  const head = document.createElement("div");
-  head.className = "worker-row-head";
-  const who = document.createElement("span");
-  who.className = "worker-copy";
-  who.append(nameButton(person));
-  if (extraCopy) who.append(extraCopy);
-  if (statusNode) who.append(statusNode);
-  const drop = document.createElement("div");
-  drop.className = "worker-drop";
-  drop.id = `worker-drop-${person.id}-${Math.random().toString(36).slice(2, 8)}`;
-  drop.hidden = true;
-  const name = who.querySelector(".name-link");
-  const arrow = arrowButton(person);
-  name.setAttribute("aria-controls", drop.id);
-  arrow.setAttribute("aria-controls", drop.id);
-  head.append(who, arrow);
-  item.append(head, drop);
-  return item;
-}
 
 function renderOnSite(people) {
   onSiteBox.replaceChildren();
@@ -304,118 +227,8 @@ function renderSite(site) {
   return card;
 }
 
-function setRowOpen(row, open) {
-  const drop = row.querySelector(".worker-drop");
-  const name = row.querySelector(".name-link");
-  const arrow = row.querySelector(".row-toggle");
-  row.classList.toggle("open", open);
-  drop.hidden = !open;
-  name.setAttribute("aria-expanded", open ? "true" : "false");
-  arrow.setAttribute("aria-expanded", open ? "true" : "false");
-  arrow.setAttribute(
-    "aria-label",
-    t(open ? "Hide details for {name}" : "Show details for {name}", { name: row.dataset.workerName }),
-  );
-  const chevron = arrow.querySelector("path");
-  if (chevron) chevron.setAttribute("d", open ? CHEVRON_UP : CHEVRON_DOWN);
-}
-
 function collapseOpenRows() {
   for (const row of partnerDashboard.querySelectorAll(".worker-row.open")) setRowOpen(row, false);
-}
-
-function infoLine(label, value) {
-  const line = document.createElement("p");
-  line.className = "quick-line";
-  const name = document.createElement("span");
-  name.className = "hint";
-  name.textContent = label;
-  const text = document.createElement("span");
-  text.textContent = value;
-  line.append(name, text);
-  return line;
-}
-
-function weekMetrics(week) {
-  const box = document.createElement("div");
-  box.className = "metrics";
-  for (const [label, value, hot] of [
-    [t("Regular"), week.regular, false],
-    [t("Overtime"), week.overtime, Number(week.overtime) > 0],
-    [t("Total"), week.total, false],
-  ]) {
-    const cell = document.createElement("div");
-    if (hot) cell.className = "hot";
-    const caption = document.createElement("span");
-    caption.textContent = label;
-    const amount = document.createElement("strong");
-    amount.textContent = formatHours(value);
-    cell.append(caption, amount);
-    box.append(cell);
-  }
-  return box;
-}
-
-function fillWorkerDrop(drop, payload) {
-  drop.replaceChildren();
-  drop.append(infoLine(t("Trade"), tradeText(payload.trade)));
-  if (payload.assignedForeman) {
-    drop.append(infoLine(t("Foreman"), payload.assignedForeman));
-  }
-  drop.append(infoLine(t("Phone"), payload.phone || t("No phone on file.")));
-  const status = document.createElement("p");
-  status.className = payload.onSite ? "worker-status on-site" : "hint";
-  status.textContent = payload.onSite
-    ? t("Clocked in at {when}", { when: formatWhen(payload.clockInAt) })
-    : t("Assigned");
-  drop.append(status);
-
-  const hoursHeading = document.createElement("h3");
-  hoursHeading.textContent = t("Hours this week");
-  const week = payload.thisWeek || {};
-  const weekHint = document.createElement("p");
-  weekHint.className = "hint";
-  weekHint.textContent = weekLine(week);
-  drop.append(hoursHeading, weekHint);
-  const hasPunches = (week.days || []).some((day) => (day.punches || []).length);
-  if (Number(week.total) > 0 || hasPunches) {
-    drop.append(weekPunchDays(week.days));
-    if (Number(week.total) > 0) drop.append(weekMetrics(week));
-  } else {
-    const emptyHours = document.createElement("p");
-    emptyHours.className = "hint";
-    emptyHours.textContent = t("No hours this week.");
-    drop.append(emptyHours);
-  }
-
-  const recentHeading = document.createElement("h3");
-  recentHeading.textContent = t("Recent timesheets");
-  drop.append(recentHeading);
-  const sheets = payload.recentTimesheets || [];
-  if (!sheets.length) {
-    const emptySheets = document.createElement("p");
-    emptySheets.className = "hint";
-    emptySheets.textContent = t("No timesheets yet.");
-    drop.append(emptySheets);
-    return;
-  }
-  const list = document.createElement("ul");
-  list.className = "quick-sheets";
-  for (const sheet of sheets) {
-    const item = document.createElement("li");
-    const title = document.createElement("strong");
-    title.textContent = sheet.projectName;
-    const when = document.createElement("p");
-    when.className = "hint";
-    when.textContent = weekLine(sheet);
-    const totals = weekTotals(sheet);
-    const statusLine = document.createElement("p");
-    statusLine.className = "hint";
-    statusLine.textContent = sheet.approved ? t("Approved") : t("Waiting for approval");
-    item.append(title, when, totals, statusLine);
-    list.append(item);
-  }
-  drop.append(list);
 }
 
 async function toggleWorkerRow(row) {
@@ -524,37 +337,6 @@ function dayList(days) {
     hours.className = "day-hours";
     hours.textContent = formatHours(day.hours);
     item.append(label, hours);
-    list.append(item);
-  }
-  return list;
-}
-
-function weekPunchDays(days) {
-  const list = document.createElement("ul");
-  list.className = "quick-days";
-  for (const day of days || []) {
-    const item = document.createElement("li");
-    item.className = "quick-day";
-    const label = document.createElement("span");
-    label.className = "day-label";
-    label.textContent = weekdayShort(day.day);
-    const hours = document.createElement("span");
-    hours.className = "day-hours";
-    hours.textContent = formatHours(day.hours);
-    item.append(label, hours);
-    const punches = day.punches || [];
-    if (punches.length) {
-      const pairs = document.createElement("div");
-      pairs.className = "quick-day-punches";
-      for (const punch of punches) {
-        const line = document.createElement("p");
-        const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
-        const punchHours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
-        line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${punchHours}`;
-        pairs.append(line);
-      }
-      item.append(pairs);
-    }
     list.append(item);
   }
   return list;

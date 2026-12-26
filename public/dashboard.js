@@ -13,11 +13,12 @@ import {
   showPasskeyLogin,
   signInWithPasskey,
 } from "./passkey.js";
-import { isValidISODate, snapToSunday } from "./shared/dates.js";
+import { addDays, isValidISODate, snapToSunday } from "./shared/dates.js";
 import { randomPin } from "./shared/pin.js";
 import { fillBlankCompanyFields } from "./shared/proposal-fill.js";
 import { applyTradeValue, bindTradeOther, fillTradeSelect, resolvedTrade } from "./shared/trades.js";
 import { isOfficeAdmin, isSuperAdmin } from "./shared/roles.js";
+import { fillWorkerDrop, setRowOpen, workerRow } from "./worker-quick.js";
 
 const TOKEN_KEY = "airmazterz.session";
 const REFRESH_MS = 60_000;
@@ -75,6 +76,9 @@ const state = {
   rosterStatus: "all",
   rosterCompany: "",
   rosterView: "list",
+  companyOpenWorker: null,
+  companyHoursWeek: "",
+  editingPunchId: null,
 };
 
 function armConfirm(button, message, nextFlag, id) {
@@ -977,17 +981,18 @@ function renderCompanyCrew(company, payload) {
   block.append(el("h3", null, t("Assigned crew")));
   const crew = companyWorkers(company, payload);
   if (!crew.length) block.append(el("p", "hint", t("No workers assigned yet.")));
+  const list = el("ul", "trade-workers company-crew-list");
   for (const worker of crew) {
     const site = (company.sites || []).find((item) => item.id === worker.projectId);
-    const row = el("div", "company-crew-row");
-    row.dataset.workerId = worker.id;
-    const bits = [
-      worker.name,
+    const extra = el("span", "hint");
+    extra.textContent = [
       worker.trade || t("No trade"),
       site ? site.label || site.name : t("No job site"),
       canEditRates() ? (worker.hourlyRate == null ? t("No pay rate") : `$${Number(worker.hourlyRate).toFixed(2)}`) : "",
-    ].filter(Boolean);
-    row.append(el("p", null, bits.join(" · ")));
+    ].filter(Boolean).join(" · ");
+    const row = workerRow(worker, null, extra);
+    row.dataset.companyId = company.id;
+    const actions = el("div", "company-crew-row");
     const edit = el("button", "ghost", t("Edit"));
     edit.type = "button";
     edit.dataset.editCompanyWorker = worker.id;
@@ -995,9 +1000,11 @@ function renderCompanyCrew(company, payload) {
     remove.type = "button";
     remove.dataset.removeCompanyWorker = worker.id;
     remove.dataset.workerName = worker.name;
-    row.append(edit, remove);
-    block.append(row);
+    actions.append(edit, remove);
+    row.append(actions);
+    list.append(row);
   }
+  if (crew.length) block.append(list);
 
   const form = el("form", "dash-form add-company-worker");
   form.dataset.companyId = company.id;
@@ -1763,6 +1770,19 @@ function renderCompanies(payload, assignments) {
     columns.append(loose);
   }
   panels.companies.append(intro, columns);
+  if (state.companyOpenWorker) {
+    const row = panels.companies.querySelector(
+      `.worker-row[data-worker-id="${CSS.escape(state.companyOpenWorker.workerId)}"]`,
+    );
+    if (row) {
+      setRowOpen(row, true);
+      loadCompanyWorkerDrop(row).catch((error) => {
+        if (!error?.redirect) setError(error.message || "Something went wrong.");
+      });
+    } else {
+      state.companyOpenWorker = null;
+    }
+  }
 }
 
 function statusLabel(active) {
@@ -2272,6 +2292,31 @@ function renderProfile(worker) {
   officeNote.append(officeForm);
 
   panels.roster.append(back, card, officeNote, documents, notes);
+}
+
+function renderAdminPunchActions(pairs, punch) {
+  if (state.editingPunchId === punch.id) {
+    pairs.append(punchEditForm(punch, { openOut: !punch.clockOutAt }));
+    const cancel = el("button", "ghost", t("Cancel"));
+    cancel.type = "button";
+    cancel.dataset.cancelPunchEdit = punch.id;
+    pairs.append(cancel);
+    return;
+  }
+  const edit = el("button", "ghost", t("Edit time"));
+  edit.type = "button";
+  edit.dataset.openPunchEdit = punch.id;
+  pairs.append(edit);
+}
+
+function fillCompanyWorkerDrop(drop, payload) {
+  fillWorkerDrop(drop, payload, {
+    weekNav: true,
+    renderPunchActions: renderAdminPunchActions,
+  });
+  drop.append(
+    el("p", "hint", t("Times are Central Time. Changing hours clears that week's signature, and the worker signs again.")),
+  );
 }
 
 function mailboxPunch(punch) {
@@ -2883,6 +2928,46 @@ function showRosterPanel() {
   syncNavGroups("roster");
   closeNavIfMobile();
   armTimer();
+}
+
+async function loadCompanyWorkerDrop(row) {
+  const drop = row.querySelector(".worker-drop");
+  const params = new URLSearchParams();
+  if (state.companyHoursWeek && isValidISODate(state.companyHoursWeek)) {
+    params.set("weekEnding", state.companyHoursWeek);
+  }
+  const query = params.toString();
+  const path = `/api/admin/companies/${encodeURIComponent(row.dataset.companyId)}/workers/${encodeURIComponent(row.dataset.workerId)}`;
+  const payload = await api(query ? `${path}?${query}` : path);
+  state.companyHoursWeek = payload.thisWeek?.weekEnding || "";
+  if (!row.classList.contains("open")) return;
+  fillCompanyWorkerDrop(drop, payload);
+  drop.dataset.loaded = "1";
+}
+
+async function toggleCompanyWorkerRow(row) {
+  if (row.classList.contains("open")) {
+    setRowOpen(row, false);
+    if (state.companyOpenWorker?.workerId === row.dataset.workerId) state.companyOpenWorker = null;
+    state.editingPunchId = null;
+    return;
+  }
+  for (const open of panels.companies.querySelectorAll(".worker-row.open")) setRowOpen(open, false);
+  const drop = row.querySelector(".worker-drop");
+  setRowOpen(row, true);
+  state.companyOpenWorker = { companyId: row.dataset.companyId, workerId: row.dataset.workerId };
+  drop.replaceChildren();
+  drop.append(el("p", "hint", t("Loading…")));
+  await loadCompanyWorkerDrop(row);
+}
+
+async function refreshOpenCompanyWorker() {
+  const open = state.companyOpenWorker;
+  if (!open) return;
+  const row = panels.companies.querySelector(`.worker-row[data-worker-id="${CSS.escape(open.workerId)}"]`);
+  if (!row) return;
+  setRowOpen(row, true);
+  await loadCompanyWorkerDrop(row);
 }
 
 async function openWorker(workerId, origin) {
@@ -3813,12 +3898,100 @@ function bind() {
     button.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
+  panels.companies.addEventListener("change", (event) => {
+    if (!event.target?.classList?.contains("company-hours-week")) return;
+    const value = event.target.value;
+    if (!isValidISODate(value)) return;
+    state.companyHoursWeek = snapToSunday(value);
+    state.editingPunchId = null;
+    guard(async () => {
+      await refreshOpenCompanyWorker();
+    });
+  });
+
   panels.companies.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-worker-toggle]");
+    if (toggle) {
+      const row = toggle.closest(".worker-row");
+      if (!row) return;
+      guard(async () => {
+        await toggleCompanyWorkerRow(row);
+      });
+      return;
+    }
+    const hoursButton = event.target.closest("button");
+    if (hoursButton?.closest(".worker-drop")) {
+      if (hoursButton.dataset.companyHoursWeek) {
+        const delta = hoursButton.dataset.companyHoursWeek === "prev" ? -7 : 7;
+        const current = state.companyHoursWeek || snapToSunday(new Date().toISOString().slice(0, 10));
+        state.companyHoursWeek = addDays(current, delta);
+        state.editingPunchId = null;
+        guard(async () => {
+          await refreshOpenCompanyWorker();
+        });
+        return;
+      }
+      if (hoursButton.dataset.openPunchEdit) {
+        state.editingPunchId = hoursButton.dataset.openPunchEdit;
+        guard(async () => {
+          await refreshOpenCompanyWorker();
+        });
+        return;
+      }
+      if (hoursButton.dataset.cancelPunchEdit) {
+        state.editingPunchId = null;
+        guard(async () => {
+          await refreshOpenCompanyWorker();
+        });
+        return;
+      }
+      if (hoursButton.dataset.editPunch) {
+        const box = hoursButton.closest(".punch-edit");
+        guard(async () => {
+          const note = box.querySelector(".edit-note").value.trim();
+          if (!note) {
+            setError(t("Enter a note before saving the time change."));
+            return;
+          }
+          await api(`/api/admin/punches/${hoursButton.dataset.editPunch}/edit`, {
+            method: "POST",
+            body: {
+              clockInAt: punchWallToIso(box.querySelector(".edit-in")),
+              clockOutAt: punchWallToIso(box.querySelector(".edit-out")),
+              note,
+            },
+          });
+          state.editingPunchId = null;
+          await refreshOpenCompanyWorker();
+          setStatus(t("Saved the time change."));
+        });
+        return;
+      }
+      if (hoursButton.dataset.clockOutPunch) {
+        const box = hoursButton.closest(".punch-edit");
+        guard(async () => {
+          await api(`/api/admin/punches/${hoursButton.dataset.clockOutPunch}/clock-out`, {
+            method: "POST",
+            body: {
+              clockOutAt: punchWallToIso(box.querySelector(".edit-out")),
+              note: box.querySelector(".edit-note").value.trim(),
+            },
+          });
+          state.editingPunchId = null;
+          await refreshOpenCompanyWorker();
+          setStatus(t("Clocked the worker out."));
+        });
+        return;
+      }
+    }
     const tab = event.target.closest("[data-company-tab]");
     if (tab) {
       state.companyTab = tab.dataset.companyTab;
       state.pendingCompanyDelete = null;
       state.pendingCompanyArchive = null;
+      state.companyOpenWorker = null;
+      state.editingPunchId = null;
+      state.companyHoursWeek = "";
       if (state.companiesPayload && state.assignmentsPayload) {
         renderCompanies(state.companiesPayload, state.assignmentsPayload);
       } else {
@@ -4227,13 +4400,18 @@ function bind() {
     if (!button) return;
     const box = button.closest(".punch-edit") || button.closest(".punch") || button.closest(".worker");
     if (button.dataset.editPunch) {
+      const note = box.querySelector(".edit-note").value.trim();
+      if (!note) {
+        setError(t("Enter a note before saving the time change."));
+        return;
+      }
       guard(async () => {
         await api(`/api/admin/punches/${button.dataset.editPunch}/edit`, {
           method: "POST",
           body: {
             clockInAt: punchWallToIso(box.querySelector(".edit-in")),
             clockOutAt: punchWallToIso(box.querySelector(".edit-out")),
-            note: box.querySelector(".edit-note").value.trim(),
+            note,
           },
         });
         await loadOut();

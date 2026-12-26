@@ -201,9 +201,20 @@ function punchCorrect(db, args) {
        original_clock_in_at = COALESCE(original_clock_in_at, ?),
        original_clock_out_at = COALESCE(original_clock_out_at, ?),
        correction_reason = ?,
-       corrected_at = ?
+       corrected_at = ?,
+       corrected_by = ?
      WHERE id = ?`,
-  ).run(clockInAt, clockOutAt, hours, punch.clock_in_at, punch.clock_out_at, reason, correctedAt, punch.id);
+  ).run(
+    clockInAt,
+    clockOutAt,
+    hours,
+    punch.clock_in_at,
+    punch.clock_out_at,
+    reason,
+    correctedAt,
+    "cli",
+    punch.id,
+  );
   if (!punch.clock_out_at && clockOutAt) {
     db.prepare(
       `UPDATE punches

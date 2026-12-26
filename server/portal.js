@@ -852,7 +852,7 @@ function weekPunchesFor(db, employeeId, weekEnding) {
   const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
   return db
     .prepare(
-      `SELECT id, project_id, clock_in_at, clock_out_at, hours
+      `SELECT id, project_id, clock_in_at, clock_out_at, hours, correction_reason, corrected_at, corrected_by
        FROM punches
        WHERE employee_id = ?
          AND clock_in_at >= ?
@@ -862,7 +862,17 @@ function weekPunchesFor(db, employeeId, weekEnding) {
     .all(employeeId, rangeStart, rangeEnd);
 }
 
-function companyWeekHours(db, employeeId, companyId, now) {
+function punchEditMark(punch) {
+  const note = String(punch.correction_reason || "").replace(/\s+/g, " ").trim();
+  if (!note) return null;
+  return {
+    editNote: note,
+    editedBy: punch.corrected_by || "",
+    editedAt: punch.corrected_at || null,
+  };
+}
+
+function companyWeekHours(db, employeeId, companyId, now, { includeEdits = false } = {}) {
   const weekEnding = weekEndingForInstant(now);
   const weekStart = weekStartMonday(weekEnding);
   const punches = weekPunchesFor(db, employeeId, weekEnding);
@@ -887,11 +897,16 @@ function companyWeekHours(db, employeeId, companyId, now) {
     if (date < weekStart || date > weekEnding) continue;
     const slot = days.find((row) => row.date === date);
     if (!slot) continue;
-    slot.punches.push({
+    const mapped = {
       clockInAt: punch.clock_in_at,
       clockOutAt: punch.clock_out_at,
       hours: punch.clock_out_at ? punch.hours : null,
-    });
+    };
+    if (includeEdits) {
+      const mark = punchEditMark(punch);
+      if (mark) Object.assign(mapped, mark);
+    }
+    slot.punches.push(mapped);
   }
   return { weekStart, weekEnding, days, regular, overtime, total };
 }
@@ -995,7 +1010,7 @@ export function portalWorkerQuickView(db, company, employeeId, now = new Date())
     phone: workerPhone(db, worker.id),
     onSite: Boolean(open),
     clockInAt: open?.clock_in_at || null,
-    thisWeek: companyWeekHours(db, worker.id, company.id, now),
+    thisWeek: companyWeekHours(db, worker.id, company.id, now, { includeEdits: !company.foreman }),
     recentTimesheets: recentCompanyTimesheets(db, worker.id, company.id),
   };
 }

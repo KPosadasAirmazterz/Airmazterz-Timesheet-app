@@ -285,6 +285,7 @@ export function correctWorkerPunch(db, admin, punchId, body, now = new Date()) {
     clockOutAt: body?.clockOutAt,
     reason: body?.reason,
   });
+  db.prepare("UPDATE punches SET corrected_by = ? WHERE id = ?").run(adminActor(admin), punchId);
   const updated = db.prepare("SELECT clock_in_at, clock_out_at, original_clock_in_at, original_clock_out_at FROM punches WHERE id = ?").get(punchId);
   const weeks = new Set([
     snapToSunday(chicagoDate(punch.clock_in_at)),

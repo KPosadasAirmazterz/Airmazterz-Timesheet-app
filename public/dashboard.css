@@ -395,6 +395,14 @@ body:has(#dash:not([hidden])) .lang-bar {
   margin: 8px 0;
 }
 
+.company-crew-list {
+  margin-top: 8px;
+}
+
+.company-crew .worker-row .company-crew-row {
+  margin: 0;
+}
+
 .trade-other[hidden] {
   display: none;
 }
@@ -433,6 +441,31 @@ body:has(#dash:not([hidden])) .lang-bar {
 
 .detail {
   margin: 2px 0;
+}
+
+.hours-week-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.hours-week-nav label {
+  display: grid;
+  gap: 4px;
+}
+
+.hours-day {
+  margin-top: 14px;
+}
+
+.hours-day h3 {
+  margin-bottom: 6px;
+}
+
+.quick-day-punches .punch-edit,
+.quick-day-punches .ghost {
+  margin-top: 6px;
 }
 
 .company-card-footer {
@@ -864,6 +897,11 @@ body:has(#dash:not([hidden])) .lang-bar {
   .company-archive .button-row {
     grid-template-columns: auto auto;
     justify-content: start;
+  }
+
+  .hours-week-nav {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: end;
   }
 
   .company-delete .primary-red,
