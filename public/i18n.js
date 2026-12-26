@@ -183,6 +183,7 @@ const spanish = {
   "Clock in failed": "No se pudo marcar la entrada",
   "Clock out failed": "No se pudo marcar la salida",
   "Location saved ({fix}).": "Ubicación guardada ({fix}).",
+  "Location saved.": "Ubicación guardada.",
   "Saved with no location: {reason}": "Se guardó sin ubicación: {reason}",
   "Clocked in. {saved}": "Entrada marcada. {saved}",
   "Clocked out. {saved}": "Salida marcada. {saved}",

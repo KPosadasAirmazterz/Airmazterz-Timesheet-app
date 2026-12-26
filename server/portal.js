@@ -13,6 +13,7 @@ import {
   verifyStoredSecret,
 } from "./auth.js";
 import { decryptString } from "./field-crypto.js";
+import { siteCheck } from "./geofence.js";
 import { emptyDays, round2, summarizePunches } from "./hours.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekEndingForInstant, weekStartMonday } from "./time.js";
@@ -847,17 +848,33 @@ function companyProjectIds(db, companyId) {
     .map((row) => row.id);
 }
 
+function partnerLocation(status, reason, latitude, longitude) {
+  if (!status) return null;
+  const captured = status === "captured" && latitude != null && longitude != null;
+  return {
+    status,
+    reason: reason || null,
+    latitude: captured ? Number(latitude) : null,
+    longitude: captured ? Number(longitude) : null,
+  };
+}
+
 function weekPunchesFor(db, employeeId, weekEnding) {
   const rangeStart = `${addDays(weekEnding, -8)}T00:00:00.000Z`;
   const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
   return db
     .prepare(
-      `SELECT id, project_id, clock_in_at, clock_out_at, hours
-       FROM punches
-       WHERE employee_id = ?
-         AND clock_in_at >= ?
-         AND clock_in_at < ?
-       ORDER BY clock_in_at, id`,
+      `SELECT p.id, p.project_id, p.clock_in_at, p.clock_out_at, p.hours,
+              p.in_status, p.in_reason, p.in_lat, p.in_lng,
+              p.out_status, p.out_reason, p.out_lat, p.out_lng,
+              c.site_lat, c.site_lng, c.geofence_radius_ft
+       FROM punches p
+       JOIN projects pr ON pr.id = p.project_id
+       LEFT JOIN companies c ON c.id = pr.company_id
+       WHERE p.employee_id = ?
+         AND p.clock_in_at >= ?
+         AND p.clock_in_at < ?
+       ORDER BY p.clock_in_at, p.id`,
     )
     .all(employeeId, rangeStart, rangeEnd);
 }
@@ -887,10 +904,18 @@ function companyWeekHours(db, employeeId, companyId, now) {
     if (date < weekStart || date > weekEnding) continue;
     const slot = days.find((row) => row.date === date);
     if (!slot) continue;
+    const clockInLocation = partnerLocation(punch.in_status, punch.in_reason, punch.in_lat, punch.in_lng);
+    const clockOutLocation = punch.clock_out_at
+      ? partnerLocation(punch.out_status, punch.out_reason, punch.out_lat, punch.out_lng)
+      : null;
     slot.punches.push({
       clockInAt: punch.clock_in_at,
       clockOutAt: punch.clock_out_at,
       hours: punch.clock_out_at ? punch.hours : null,
+      clockInLocation,
+      clockOutLocation,
+      clockInSite: siteCheck(clockInLocation, punch),
+      clockOutSite: siteCheck(clockOutLocation, punch),
     });
   }
   return { weekStart, weekEnding, days, regular, overtime, total };

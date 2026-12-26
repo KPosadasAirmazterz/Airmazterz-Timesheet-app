@@ -260,8 +260,9 @@ test("admin week and out-now payloads flag on-site and off-site punches without 
     assert.equal(punch.clockOutLocation.latitude, 32.77672);
 
     const crewWeek = await request(base, "/api/week", { token: workerLogin.data.token });
-    assert.equal(JSON.stringify(crewWeek.data).includes("clockInSite"), false);
-    assert.equal(JSON.stringify(crewWeek.data).includes("Off-site"), false);
+    assert.equal(crewWeek.data.punches[0].clockInSite.status, "off_site");
+    assert.equal(crewWeek.data.punches[0].clockOutSite.status, "on_site");
+    assert.equal(JSON.stringify(crewWeek.data).includes("32.79"), true);
 
     const nowPayload = outNow(db, { scope: "all", viewerId: admin.id });
     assert.equal(nowPayload.openCount, 0);

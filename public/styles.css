@@ -1329,6 +1329,10 @@ a.ghost.packet-link {
   margin-top: 4px;
 }
 
+.quick-day-punches .map-preview {
+  margin-top: 8px;
+}
+
 .quick-sheets {
   list-style: none;
   margin: 8px 0 0;
