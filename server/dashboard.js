@@ -20,7 +20,8 @@ import {
   updateCompany,
 } from "./companies.js";
 import { siteCheck } from "./geofence.js";
-import { hoursBetween, summarizePunches } from "./hours.js";
+import { hoursBetween } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { projectLabel } from "./labels.js";
 import { readMultipart } from "./multipart.js";
@@ -110,7 +111,7 @@ function weeklyOvertimeByEmployee(db, now = new Date()) {
   }
   const overtime = new Map();
   for (const [employeeId, punches] of byEmployee) {
-    overtime.set(employeeId, summarizePunches(punches, ending).overtime);
+    overtime.set(employeeId, summarizeWithLunch(db, employeeId, punches, ending).overtime);
   }
   return overtime;
 }

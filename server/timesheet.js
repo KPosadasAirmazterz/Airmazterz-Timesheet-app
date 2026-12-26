@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { siteCheck } from "./geofence.js";
-import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
+import { emptyDays, hoursBetween } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { resolveWorkSiteAddress } from "./geocode.js";
 import { normalizeLocation } from "./location.js";
 import { addDays, chicagoDate, dateInWeek, todayChicago, weekEndingForInstant, weekStartForEnding } from "./time.js";
@@ -150,7 +151,7 @@ export function weekPayload(db, employeeId) {
     )
     .all(employeeId, rangeStart, rangeEnd);
 
-  const summary = summarizePunches(rows, ending, project.id);
+  const summary = summarizeWithLunch(db, employeeId, rows, ending, project.id);
   const visible = rows
     .filter((row) => row.project_id === project.id && inThisWeek(row, weekStart, ending))
     .map(mapPunch);
@@ -330,7 +331,7 @@ export function submitTimesheet(db, employee, body) {
            AND clock_in_at >= ? AND clock_in_at < ?`,
       )
       .all(employee.id, rangeStart, rangeEnd);
-    const summary = summarizePunches(rows, weekEnding, project.id);
+    const summary = summarizeWithLunch(db, employee.id, rows, weekEnding, project.id);
     if (summary.total <= 0) {
       throw httpError(400, "This week has no hours for that project. Clock in and out before submitting.");
     }

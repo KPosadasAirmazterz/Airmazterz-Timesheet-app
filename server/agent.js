@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { cleanName, createEmployee, issueWorkerPin, normalizeUsername } from "./accounts.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { bearerToken, clientKeyFromRequest, hashToken } from "./auth.js";
-import { hoursBetween, summarizePunches } from "./hours.js";
+import { hoursBetween } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { denyUnlessSuperAdmin, isOfficeAdmin } from "./roles.js";
 import { chicagoDate, isValidISODate, weekEndingForDate } from "./time.js";
 
@@ -201,9 +202,20 @@ function punchCorrect(db, args) {
        original_clock_in_at = COALESCE(original_clock_in_at, ?),
        original_clock_out_at = COALESCE(original_clock_out_at, ?),
        correction_reason = ?,
-       corrected_at = ?
+       corrected_at = ?,
+       corrected_by = ?
      WHERE id = ?`,
-  ).run(clockInAt, clockOutAt, hours, punch.clock_in_at, punch.clock_out_at, reason, correctedAt, punch.id);
+  ).run(
+    clockInAt,
+    clockOutAt,
+    hours,
+    punch.clock_in_at,
+    punch.clock_out_at,
+    reason,
+    correctedAt,
+    "cli",
+    punch.id,
+  );
   if (!punch.clock_out_at && clockOutAt) {
     db.prepare(
       `UPDATE punches
@@ -214,7 +226,7 @@ function punchCorrect(db, args) {
   }
   const weekEnding = weekEndingForDate(chicagoDate(clockInAt));
   const punches = db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(punch.employee_id);
-  const summary = summarizePunches(punches, weekEnding);
+  const summary = summarizeWithLunch(db, punch.employee_id, punches, weekEnding);
   return {
     punchId: punch.id,
     hours,

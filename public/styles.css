@@ -1313,6 +1313,24 @@ a.ghost.packet-link {
   justify-self: end;
 }
 
+.quick-day .day-lunch {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lunch-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lunch-form label {
+  display: grid;
+  gap: 4px;
+}
+
 .quick-day-punches {
   grid-column: 1 / -1;
 }
@@ -1327,6 +1345,22 @@ a.ghost.packet-link {
 
 .quick-day-punches p + p {
   margin-top: 4px;
+}
+
+.punch-edited {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.edited-mark {
+  font-weight: 750;
+  color: var(--ink);
 }
 
 .quick-day-punches .map-preview {

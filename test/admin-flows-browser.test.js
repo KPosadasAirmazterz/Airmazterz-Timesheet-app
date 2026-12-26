@@ -146,7 +146,7 @@ test("admin and onboarding flows work on desktop and a phone", { timeout: 180_00
     await page.locator(".add-company-worker [name=projectId]").selectOption(siteValue);
     await page.locator(".add-company-worker [name=hourlyRate]").fill("28.50");
     await page.locator(".add-company-worker button[type=submit]").click();
-    await page.locator(".company-crew-row").filter({ hasText: workerName }).waitFor();
+    await page.locator(".company-crew .worker-row").filter({ hasText: workerName }).waitFor();
     await page.reload();
     if (await page.locator("#admin-username").isVisible()) {
       await page.locator("#admin-username").fill("flow.admin");
@@ -157,7 +157,7 @@ test("admin and onboarding flows work on desktop and a phone", { timeout: 180_00
     await openAdminTab(page, "#tab-companies");
     await page.locator("[data-company-tab]").filter({ hasText: companyName }).click();
     await page.locator(".company-card").waitFor();
-    await page.locator(".company-crew-row").filter({ hasText: workerName }).waitFor();
+    await page.locator(".company-crew .worker-row").filter({ hasText: workerName }).waitFor();
     await openAdminTab(page, "#tab-roster");
     await page.getByRole("button", { name: workerName }).click();
     assert.match(await page.locator("#panel-roster").innerText(), new RegExp(`${companyName}|Welding|28\\.50|100 Main`));

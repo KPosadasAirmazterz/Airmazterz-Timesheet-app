@@ -309,7 +309,7 @@ test("office can edit times, clock a worker out, and add a missed punch", async 
     const edited = await request(base, `/api/admin/punches/${punchId}/edit`, {
       method: "POST",
       token,
-      body: { clockInAt: "2026-12-21T14:00:00.000Z", note: "" },
+      body: { clockInAt: "2026-12-21T14:00:00.000Z", note: "Office corrected the clock-in" },
     });
     assert.equal(edited.response.status, 200);
     assert.equal(db.prepare("SELECT clock_in_at FROM punches WHERE id = ?").get(punchId).clock_in_at, "2026-12-21T14:00:00.000Z");

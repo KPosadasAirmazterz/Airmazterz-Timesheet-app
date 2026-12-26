@@ -14,7 +14,8 @@ import {
 } from "./auth.js";
 import { decryptString } from "./field-crypto.js";
 import { siteCheck } from "./geofence.js";
-import { emptyDays, round2, summarizePunches } from "./hours.js";
+import { emptyDays, round2 } from "./hours.js";
+import { applyLunchToPunches, summarizeWithLunch } from "./lunch.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { addDays, chicagoDate, dateInWeek, weekEndingForInstant, weekStartForEnding } from "./time.js";
 
@@ -865,6 +866,7 @@ function weekPunchesFor(db, employeeId, weekEnding) {
   return db
     .prepare(
       `SELECT p.id, p.project_id, p.clock_in_at, p.clock_out_at, p.hours,
+              p.correction_reason, p.corrected_at, p.corrected_by,
               p.in_status, p.in_reason, p.in_lat, p.in_lng,
               p.out_status, p.out_reason, p.out_lat, p.out_lng,
               c.site_lat, c.site_lng, c.geofence_radius_ft
@@ -879,17 +881,29 @@ function weekPunchesFor(db, employeeId, weekEnding) {
     .all(employeeId, rangeStart, rangeEnd);
 }
 
-function companyWeekHours(db, employeeId, companyId, now) {
+function punchEditMark(punch) {
+  const note = String(punch.correction_reason || "").replace(/\s+/g, " ").trim();
+  if (!note) return null;
+  return {
+    editNote: note,
+    editedBy: punch.corrected_by || "",
+    editedAt: punch.corrected_at || null,
+  };
+}
+
+function companyWeekHours(db, employeeId, companyId, now, { includeEdits = false } = {}) {
   const weekEnding = weekEndingForInstant(now);
   const weekStart = weekStartForEnding(weekEnding);
-  const punches = weekPunchesFor(db, employeeId, weekEnding);
+  const rawPunches = weekPunchesFor(db, employeeId, weekEnding);
+  const adjusted = applyLunchToPunches(db, employeeId, rawPunches);
+  const punches = adjusted.punches;
   const companyIds = new Set(companyProjectIds(db, companyId));
-  const days = emptyDays(weekStart, weekEnding).map((day) => ({ ...day, punches: [] }));
+  const days = emptyDays(weekStart, weekEnding).map((day) => ({ ...day, punches: [], lunchMinutes: 0 }));
   let regular = 0;
   let overtime = 0;
   let total = 0;
   for (const projectId of companyIds) {
-    const summary = summarizePunches(punches, weekEnding, projectId);
+    const summary = summarizeWithLunch(db, employeeId, rawPunches, weekEnding, projectId);
     regular = round2(regular + summary.regular);
     overtime = round2(overtime + summary.overtime);
     total = round2(total + summary.total);
@@ -897,6 +911,13 @@ function companyWeekHours(db, employeeId, companyId, now) {
       const slot = days.find((row) => row.date === day.date);
       if (slot) slot.hours = round2(slot.hours + day.hours);
     }
+  }
+  for (const day of days) {
+    const raw = rawPunches
+      .filter((punch) => companyIds.has(punch.project_id) && chicagoDate(punch.clock_in_at) === day.date && punch.clock_out_at)
+      .reduce((sum, punch) => sum + Math.max(0, Number(punch.hours) || 0), 0);
+    const taken = Math.round((raw - day.hours) * 60);
+    day.lunchMinutes = taken > 0 ? taken : 0;
   }
   for (const punch of punches) {
     if (!companyIds.has(punch.project_id)) continue;
@@ -908,7 +929,7 @@ function companyWeekHours(db, employeeId, companyId, now) {
     const clockOutLocation = punch.clock_out_at
       ? partnerLocation(punch.out_status, punch.out_reason, punch.out_lat, punch.out_lng)
       : null;
-    slot.punches.push({
+    const mapped = {
       clockInAt: punch.clock_in_at,
       clockOutAt: punch.clock_out_at,
       hours: punch.clock_out_at ? punch.hours : null,
@@ -916,7 +937,12 @@ function companyWeekHours(db, employeeId, companyId, now) {
       clockOutLocation,
       clockInSite: siteCheck(clockInLocation, punch),
       clockOutSite: siteCheck(clockOutLocation, punch),
-    });
+    };
+    if (includeEdits) {
+      const mark = punchEditMark(punch);
+      if (mark) Object.assign(mapped, mark);
+    }
+    slot.punches.push(mapped);
   }
   return { weekStart, weekEnding, days, regular, overtime, total };
 }
@@ -1020,7 +1046,7 @@ export function portalWorkerQuickView(db, company, employeeId, now = new Date())
     phone: workerPhone(db, worker.id),
     onSite: Boolean(open),
     clockInAt: open?.clock_in_at || null,
-    thisWeek: companyWeekHours(db, worker.id, company.id, now),
+    thisWeek: companyWeekHours(db, worker.id, company.id, now, { includeEdits: !company.foreman }),
     recentTimesheets: recentCompanyTimesheets(db, worker.id, company.id),
   };
 }

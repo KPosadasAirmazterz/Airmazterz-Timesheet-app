@@ -96,7 +96,8 @@ function migrate(db) {
       original_clock_in_at TEXT,
       original_clock_out_at TEXT,
       correction_reason TEXT,
-      corrected_at TEXT
+      corrected_at TEXT,
+      corrected_by TEXT
     );
 
     CREATE INDEX IF NOT EXISTS punches_employee ON punches (employee_id, clock_in_at);
@@ -123,6 +124,14 @@ function migrate(db) {
       id TEXT PRIMARY KEY,
       employee_id TEXT NOT NULL REFERENCES employees(id),
       hourly_rate REAL NOT NULL,
+      effective_date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS lunch_settings (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      minutes INTEGER NOT NULL,
       effective_date TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
@@ -245,6 +254,7 @@ function migrate(db) {
   ensureColumn(db, "punches", "original_clock_out_at", "TEXT");
   ensureColumn(db, "punches", "correction_reason", "TEXT");
   ensureColumn(db, "punches", "corrected_at", "TEXT");
+  ensureColumn(db, "punches", "corrected_by", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
   ensureColumn(db, "employees", "note", "TEXT NOT NULL DEFAULT ''");
