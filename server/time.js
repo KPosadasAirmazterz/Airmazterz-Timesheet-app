@@ -1,9 +1,41 @@
-import { addDays, isSunday, isValidISODate, snapToSunday, weekStartMonday } from "../public/shared/dates.js";
+import {
+  addDays,
+  dateInWeek,
+  isFriday,
+  isSunday,
+  isValidISODate,
+  SATURDAY_WEEK_START,
+  snapToFriday,
+  snapToSunday,
+  snapToWeekEnding,
+  weekdayShortName,
+  weekBounds,
+  weekEndingForDate,
+  weekStartForEnding,
+  weekStartMonday,
+  weekStartSaturday,
+} from "../public/shared/dates.js";
 
 /** Airmazterz crews work in the Dallas–Fort Worth area. */
 export const TIME_ZONE = "America/Chicago";
 
-export { addDays, isSunday, isValidISODate, snapToSunday, weekStartMonday };
+export {
+  addDays,
+  dateInWeek,
+  isFriday,
+  isSunday,
+  isValidISODate,
+  SATURDAY_WEEK_START,
+  snapToFriday,
+  snapToSunday,
+  snapToWeekEnding,
+  weekdayShortName,
+  weekBounds,
+  weekEndingForDate,
+  weekStartForEnding,
+  weekStartMonday,
+  weekStartSaturday,
+};
 
 export function zonedParts(instant) {
   const date = instant instanceof Date ? instant : new Date(instant);
@@ -43,9 +75,13 @@ export function chicagoDate(instant) {
 }
 
 export function weekEndingForInstant(instant = new Date()) {
-  return snapToSunday(chicagoDate(instant));
+  return weekEndingForDate(chicagoDate(instant));
 }
 
 export function todayChicago(instant = new Date()) {
   return chicagoDate(instant);
+}
+
+export function requireWeekBounds(weekEnding) {
+  return weekBounds(weekEnding);
 }

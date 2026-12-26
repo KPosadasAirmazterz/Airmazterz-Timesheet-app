@@ -128,6 +128,8 @@ const spanish = {
   "Week ending": "Semana que termina",
   "Monday through Sunday, Central Time. The date snaps to Sunday.":
     "De lunes a domingo, hora del centro. La fecha se ajusta al domingo.",
+  "Saturday through Friday, Central Time. The date snaps to Friday.":
+    "De sábado a viernes, hora del centro. La fecha se ajusta al viernes.",
   "No punches for this week.": "No hay registros esta semana.",
   "Turn on JavaScript to use the timesheet.": "Activa JavaScript para usar la hoja de horas.",
   "Turn on JavaScript to use the admin dashboard.": "Activa JavaScript para usar el panel de administración.",
@@ -166,6 +168,7 @@ const spanish = {
   "In": "Entrada",
   "Out": "Salida",
   "Monday {start} through Sunday {end}, Central Time.": "Del lunes {start} al domingo {end}, hora del centro.",
+  "Saturday {start} through Friday {end}, Central Time.": "Del sábado {start} al viernes {end}, hora del centro.",
   "Approved by {name} on {when}.": "Aprobado por {name} el {when}.",
   "Waiting for approval": "Esperando aprobación",
   "The office changed your hours. You'll need to sign again.": "La oficina cambió tus horas. Tienes que firmar otra vez.",
@@ -614,6 +617,8 @@ const spanish = {
   "Signature date is not a real date.": "La fecha de la firma no es una fecha válida.",
   "A timesheet for this week and project was already submitted.": "Ya se envió la hoja de horas de esta semana y este proyecto.",
   "Week ending must be the Sunday that ends the week.": "La semana tiene que terminar en domingo.",
+  "Week ending must be the Friday that ends the week, or the Sunday of an earlier Monday–Sunday week.":
+    "La semana tiene que terminar en viernes, o en el domingo de una semana anterior de lunes a domingo.",
   "Timesheet not found.": "No se encontró la hoja de horas.",
   "Only an Airmazterz foreman sheet can be approved here.": "Aquí solo se aprueba la hoja de un encargado de Airmazterz.",
   "This timesheet is already approved.": "Esta hoja ya está aprobada.",

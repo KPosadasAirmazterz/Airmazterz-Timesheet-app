@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { correctWorkerPunch } from "./admin.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { hoursBetween, summarizePunches } from "./hours.js";
-import { chicagoDate, snapToSunday } from "./time.js";
+import { chicagoDate, weekEndingForDate } from "./time.js";
 import { mapPunch } from "./timesheet.js";
 
 function httpError(status, message) {
@@ -127,7 +127,7 @@ export function addMissedPunch(db, admin, body, now = new Date()) {
   const note = officeNote(body?.note ?? body?.reason);
   const hours = hoursBetween(clockInAt, clockOutAt);
   const id = crypto.randomUUID();
-  const weekEnding = snapToSunday(chicagoDate(clockInAt));
+  const weekEnding = weekEndingForDate(chicagoDate(clockInAt));
   db.transaction(() => {
     db.prepare(
       `INSERT INTO punches (

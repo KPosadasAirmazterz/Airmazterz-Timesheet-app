@@ -3,7 +3,7 @@ import { siteCheck } from "./geofence.js";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
 import { resolveWorkSiteAddress } from "./geocode.js";
 import { normalizeLocation } from "./location.js";
-import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, dateInWeek, todayChicago, weekEndingForInstant, weekStartForEnding } from "./time.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -76,8 +76,7 @@ function openPunchRow(db, employeeId) {
 
 function inThisWeek(row, weekStart, weekEnding) {
   if (!row) return false;
-  const date = chicagoDate(row.clock_in_at);
-  return date >= weekStart && date <= weekEnding;
+  return dateInWeek(chicagoDate(row.clock_in_at), weekEnding);
 }
 
 function cleanForeman(value) {
@@ -111,7 +110,7 @@ export function workerAssignment(db, employeeId) {
 
 export function weekPayload(db, employeeId) {
   const ending = weekEndingForInstant(new Date());
-  const weekStart = weekStartMonday(ending);
+  const weekStart = weekStartForEnding(ending);
   const assignment = workerAssignment(db, employeeId);
   const project = assignment.project;
   const openRow = openPunchRow(db, employeeId);
@@ -126,7 +125,7 @@ export function weekPayload(db, employeeId) {
     projectId: project?.id ?? null,
     projectName: project?.name ?? null,
     foreman: assignment.foreman,
-    days: emptyDays(weekStart),
+    days: emptyDays(weekStart, ending),
     regular: 0,
     overtime: 0,
     total: 0,

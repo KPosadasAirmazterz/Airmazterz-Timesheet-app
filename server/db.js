@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { centralStamp } from "./audit.js";
 import { SUPER_ADMIN_USERNAME } from "./roles.js";
+import { rebucketSaturdayWeeks } from "./week-rebucket.js";
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -577,6 +578,7 @@ function migrate(db) {
     );
   `);
   migrateLegacyProposals(db);
+  rebucketSaturdayWeeks(db);
   ensureColumn(db, "new_hire_packets", "signature_png_ciphertext", "TEXT");
   ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");

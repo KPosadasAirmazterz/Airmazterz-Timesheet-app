@@ -340,12 +340,12 @@ test("office can edit times, clock a worker out, and add a missed punch", async 
     assert.equal(missed.data.hours, 4);
     assert.equal(missed.data.weeklyTotal, 12);
 
-    const review = await request(base, "/api/admin/week?weekEnding=2026-12-27", { token });
+    const review = await request(base, "/api/admin/week?weekEnding=2026-12-25", { token });
     const person = review.data.employees.find((row) => row.name === "Mario Lopez");
     assert.equal(person.total, 12);
     assert.equal(person.projects[0].punches.length, 2);
 
-    const regularInvoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-27", { token });
+    const regularInvoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-25", { token });
     assert.equal(regularInvoice.response.status, 403);
     await createEmployee(db, {
       username: "p.mireles",
@@ -357,7 +357,7 @@ test("office can edit times, clock a worker out, and add a missed punch", async 
       method: "POST",
       body: { username: "p.mireles", pin: "correct-horse" },
     });
-    const invoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-27", { token: superLogin.data.token });
+    const invoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-25", { token: superLogin.data.token });
     assert.equal(invoice.response.status, 200);
     const invoiceText = JSON.stringify(invoice.data);
     assert.equal(invoiceText.includes("Mario Lopez"), true);
