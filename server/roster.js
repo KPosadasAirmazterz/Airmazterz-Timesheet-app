@@ -8,6 +8,7 @@ import { cleanTradeText, resolveTrade } from "./trades.js";
 import { randomPin } from "./pin-store.js";
 import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { chicagoDate, weekEndingForInstant } from "./time.js";
+import { timeZoneForProject } from "./timezone.js";
 
 const NOTE_MAX = 2000;
 
@@ -125,7 +126,7 @@ function collectJobs(db) {
   const punches = db
     .prepare(
       `SELECT p.employee_id, p.project_id, p.hours, p.clock_in_at,
-              pr.name AS project_name, c.name AS company_name
+              pr.name AS project_name, pr.time_zone AS time_zone, c.name AS company_name
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
        LEFT JOIN companies c ON c.id = pr.company_id`,
@@ -133,7 +134,7 @@ function collectJobs(db) {
     .all();
   for (const row of punches) {
     if (!(Number(row.hours) > 0)) continue;
-    const job = slot(row.employee_id, row.project_id, weekEndingForInstant(row.clock_in_at), {
+    const job = slot(row.employee_id, row.project_id, weekEndingForInstant(row.clock_in_at, row.time_zone || timeZoneForProject(db, row.project_id)), {
       projectName: row.project_name,
       companyName: row.company_name,
     });

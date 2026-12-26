@@ -1,5 +1,6 @@
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { isFriday, isValidISODate } from "./shared/dates.js";
+import { formatPunchClock, formatPunchWhen } from "./shared/timezone.js";
 import { fillWorkerDrop, setRowOpen, tradeText, workerRow } from "./worker-quick.js";
 
 const TOKEN_KEY = "airmazterz.portal";
@@ -57,6 +58,15 @@ function formatWhen(iso) {
     minute: "2-digit",
   }).format(new Date(iso));
 }
+
+function formatPunchTime(iso, timeZone) {
+  return formatPunchWhen(iso, timeZone, locale());
+}
+
+function formatClockTime(iso, timeZone) {
+  return formatPunchClock(iso, timeZone, locale());
+}
+
 
 function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
@@ -178,7 +188,7 @@ function renderOnSite(people) {
     trade.textContent = tradeText(person.trade);
     const status = document.createElement("span");
     status.className = "worker-status on-site";
-    status.textContent = t("Clocked in at {when}", { when: formatWhen(person.clockInAt) });
+    status.textContent = t("Clocked in at {when}", { when: formatPunchTime(person.clockInAt, person.timeZone) });
     const copy = document.createElement("span");
     copy.className = "worker-copy";
     copy.append(trade, status);
@@ -217,7 +227,7 @@ function renderSite(site) {
       const status = document.createElement("span");
       status.className = worker.onSite ? "worker-status on-site" : "worker-status";
       status.textContent = worker.onSite
-        ? t("Clocked in at {when}", { when: formatWhen(worker.clockInAt) })
+        ? t("Clocked in at {when}", { when: formatPunchTime(worker.clockInAt, worker.timeZone) })
         : t("Assigned");
       list.append(workerRow(worker, status));
     }
@@ -319,8 +329,8 @@ function priorFlagLine(flag) {
 
 function weekLine(sheet) {
   const key = isFriday(sheet.weekEnding)
-    ? "Saturday {start} through Friday {end}, Central Time."
-    : "Monday {start} through Sunday {end}, Central Time.";
+    ? "Saturday {start} through Friday {end}."
+    : "Monday {start} through Sunday {end}.";
   return t(key, {
     start: formatCalendar(sheet.weekStart),
     end: formatCalendar(sheet.weekEnding),

@@ -3,7 +3,8 @@ import { adminActor, recordAdminAudit } from "./audit.js";
 import { round2, summarizePunches } from "./hours.js";
 import { clearWeekPaper } from "./admin.js";
 import { addMailboxItem } from "./mailbox.js";
-import { addDays, chicagoDate, todayChicago, weekBounds, weekEndingForDate } from "./time.js";
+import { addDays, todayChicago, weekBounds, weekEndingForDate } from "./time.js";
+import { attachTimeZones, punchLocalDate } from "./timezone.js";
 
 const LUNCH_MAX_MINUTES = 240;
 
@@ -43,11 +44,11 @@ export function lunchMinutesOn(db, employeeId, date) {
 }
 
 export function applyLunchToPunches(db, employeeId, punches) {
-  const copies = punches.map((punch) => ({ ...punch }));
+  const copies = attachTimeZones(db, punches).map((punch) => ({ ...punch }));
   const byDay = new Map();
   for (const punch of copies) {
     if (punch.clock_out_at == null || punch.hours == null) continue;
-    const date = chicagoDate(punch.clock_in_at);
+    const date = punchLocalDate(punch);
     if (!byDay.has(date)) byDay.set(date, []);
     byDay.get(date).push(punch);
   }
@@ -126,7 +127,7 @@ function weekHours(db, employeeId, projectId, weekEnding) {
          AND clock_in_at >= ? AND clock_in_at < ?`,
     )
     .all(employeeId, rangeStart, rangeEnd);
-  return summarizeWithLunch(db, employeeId, rows, weekEnding, projectId).total;
+  return summarizeWithLunch(db, employeeId, attachTimeZones(db, rows), weekEnding, projectId).total;
 }
 
 function clearLunchWeeks(db, employeeId, weeks, beforeHours, admin, minutes, now) {

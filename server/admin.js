@@ -5,7 +5,8 @@ import { adminActor, recordAdminAudit } from "./audit.js";
 import { correctPunch } from "./agent.js";
 import { addMailboxItem } from "./mailbox.js";
 import { lockoutResult, noteCredentialAttempt, rejectIfLocked, verifyStoredSecret } from "./auth.js";
-import { addDays, chicagoDate, weekBounds, weekEndingForDate, weekEndingForInstant, weekStartForEnding } from "./time.js";
+import { addDays, weekBounds, weekEndingForDate, weekEndingForInstant, weekStartForEnding } from "./time.js";
+import { punchLocalDate, timeZoneForProject } from "./timezone.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -26,7 +27,7 @@ export function adminWeek(db, weekEndingInput) {
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
   const rows = db
     .prepare(
-      `SELECT p.*, pr.name AS project_name, pr.site_address AS site_address,
+      `SELECT p.*, pr.name AS project_name, pr.site_address AS site_address, pr.time_zone AS time_zone,
               c.name AS company_name,
               c.site_lat, c.site_lng, c.geofence_radius_ft,
               e.display_name AS employee_name, e.username AS employee_username, e.in_house_foreman
@@ -43,7 +44,7 @@ export function adminWeek(db, weekEndingInput) {
 
   const byEmployee = new Map();
   for (const row of rows) {
-    const date = chicagoDate(row.clock_in_at);
+    const date = punchLocalDate(row);
     if (date < weekStart || date > ending) continue;
     if (weekEndingForDate(date) !== ending) continue;
     if (!byEmployee.has(row.employee_id)) {
@@ -289,9 +290,10 @@ export function correctWorkerPunch(db, admin, punchId, body, now = new Date()) {
   });
   db.prepare("UPDATE punches SET corrected_by = ? WHERE id = ?").run(adminActor(admin), punchId);
   const updated = db.prepare("SELECT clock_in_at, clock_out_at, original_clock_in_at, original_clock_out_at FROM punches WHERE id = ?").get(punchId);
+  const timeZone = timeZoneForProject(db, punch.project_id);
   const weeks = new Set([
-    weekEndingForDate(chicagoDate(punch.clock_in_at)),
-    weekEndingForDate(chicagoDate(updated.clock_in_at)),
+    weekEndingForDate(punchLocalDate({ clock_in_at: punch.clock_in_at, time_zone: timeZone })),
+    weekEndingForDate(punchLocalDate({ clock_in_at: updated.clock_in_at, time_zone: timeZone })),
   ]);
   let resigned = false;
   const nowIso = now.toISOString();
@@ -303,7 +305,7 @@ export function correctWorkerPunch(db, admin, punchId, body, now = new Date()) {
       kind: "hours",
       employeeId: punch.employee_id,
       projectId: punch.project_id,
-      weekEnding: weekEndingForDate(chicagoDate(updated.clock_in_at)),
+      weekEnding: weekEndingForDate(punchLocalDate({ clock_in_at: updated.clock_in_at, time_zone: timeZone })),
       actorName: admin?.name || adminActor(admin),
       note: body.reason.trim(),
       createdAt: nowIso,

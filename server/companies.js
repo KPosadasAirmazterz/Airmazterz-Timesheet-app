@@ -6,6 +6,7 @@ import { centralStamp, recordAdminAudit } from "./audit.js";
 import { DEFAULT_GEOFENCE_RADIUS_FT } from "./geofence.js";
 import { billRatesText, inspectProposal, safeFilename } from "./proposal.js";
 import { isOfficeAdmin } from "./roles.js";
+import { recomputeCompanyTimeZones, recomputeProjectTimeZone } from "./timezone.js";
 
 const STORED_ATTACHMENT =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(docx|xlsx|pdf|jpg|png|gif|webp|doc|xls)$/;
@@ -359,6 +360,7 @@ export function createCompany(db, input, actor) {
     );
     replaceBillRates(db, id, billRates);
     if (proposal) insertProposalFile(db, id, proposal, actor, nowDate);
+    recomputeCompanyTimeZones(db, id);
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "company.create",
@@ -427,6 +429,7 @@ export function updateCompany(db, id, patch, actor) {
       current.id,
     );
     if (Object.hasOwn(patch || {}, "billRates")) replaceBillRates(db, current.id, nextRates);
+    recomputeCompanyTimeZones(db, current.id);
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "company.update",
@@ -477,6 +480,7 @@ export function assignProject(db, projectId, companyId, actor) {
   if (same(before, after)) return after;
   db.transaction(() => {
     db.prepare("UPDATE projects SET company_id = ? WHERE id = ?").run(after.companyId, project.id);
+    recomputeProjectTimeZone(db, project.id);
     recordAdminAudit(db, {
       actor: actorOf(actor),
       action: "project.assign",

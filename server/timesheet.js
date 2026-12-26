@@ -4,7 +4,8 @@ import { emptyDays, hoursBetween } from "./hours.js";
 import { summarizeWithLunch } from "./lunch.js";
 import { resolveWorkSiteAddress } from "./geocode.js";
 import { normalizeLocation } from "./location.js";
-import { addDays, chicagoDate, dateInWeek, todayChicago, weekEndingForInstant, weekStartForEnding } from "./time.js";
+import { addDays, dateInWeek, todayInZone, weekEndingForInstant, weekStartForEnding } from "./time.js";
+import { attachTimeZones, punchLocalDate, recomputeProjectTimeZone, timeZoneForProject } from "./timezone.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -44,6 +45,7 @@ export function mapPunch(row) {
     clockInAt: row.clock_in_at,
     clockOutAt: row.clock_out_at,
     hours: row.hours,
+    timeZone: row.time_zone || "America/Chicago",
     clockInLocation,
     clockInAddress: row.in_address || "",
     clockOutLocation,
@@ -53,7 +55,7 @@ export function mapPunch(row) {
 }
 
 const PUNCH_SELECT = `
-  SELECT p.*, pr.name AS project_name,
+  SELECT p.*, pr.name AS project_name, pr.time_zone AS time_zone,
          c.site_lat, c.site_lng, c.geofence_radius_ft
   FROM punches p
   JOIN projects pr ON pr.id = p.project_id
@@ -77,7 +79,7 @@ function openPunchRow(db, employeeId) {
 
 function inThisWeek(row, weekStart, weekEnding) {
   if (!row) return false;
-  return dateInWeek(chicagoDate(row.clock_in_at), weekEnding);
+  return dateInWeek(punchLocalDate(row), weekEnding);
 }
 
 function cleanForeman(value) {
@@ -110,10 +112,11 @@ export function workerAssignment(db, employeeId) {
 }
 
 export function weekPayload(db, employeeId) {
-  const ending = weekEndingForInstant(new Date());
-  const weekStart = weekStartForEnding(ending);
   const assignment = workerAssignment(db, employeeId);
   const project = assignment.project;
+  const timeZone = timeZoneForProject(db, project?.id);
+  const ending = weekEndingForInstant(new Date(), timeZone);
+  const weekStart = weekStartForEnding(ending);
   const openRow = openPunchRow(db, employeeId);
   const openPunch = openRow
     ? { ...mapPunch(openRow), inThisWeek: inThisWeek(openRow, weekStart, ending) }
@@ -122,7 +125,7 @@ export function weekPayload(db, employeeId) {
   const base = {
     weekEnding: ending,
     weekStart,
-    timeZone: "America/Chicago",
+    timeZone,
     projectId: project?.id ?? null,
     projectName: project?.name ?? null,
     foreman: assignment.foreman,
@@ -137,7 +140,7 @@ export function weekPayload(db, employeeId) {
 
   if (!project) return base;
 
-  // Wide UTC bounds, then Central Time dates decide what is actually in the week.
+  // Wide UTC bounds, then each punch's site-local date decides what is in the week.
   const rangeStart = `${addDays(ending, -8)}T00:00:00.000Z`;
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
   const rows = db
@@ -248,6 +251,7 @@ export async function clock(db, employee, body, reverseGeocode) {
         address,
       );
       db.prepare("UPDATE projects SET site_address = ? WHERE id = ?").run(address, project.id);
+      recomputeProjectTimeZone(db, project.id);
     })();
     const punch = mapPunch(punchById(db, id));
     if (punch.projectId === project.id) punch.projectName = project.name;
@@ -302,16 +306,17 @@ function rejectCrewNotes(body) {
 
 export function submitTimesheet(db, employee, body) {
   rejectCrewNotes(body);
-  const weekEnding = weekEndingForInstant(new Date());
   const assignment = workerAssignment(db, employee.id);
   const project = assignment.project;
   if (!project) throw httpError(400, "No project assigned yet. Contact the office.");
+  const timeZone = timeZoneForProject(db, project.id);
+  const weekEnding = weekEndingForInstant(new Date(), timeZone);
   const foreman = assignment.foreman;
   if (!foreman) throw httpError(400, "No foreman assigned yet. Contact the office.");
   // The worker no longer types a signature or notes. A client-supplied name or date is ignored.
   // The foreman signs later with his own login, and the server stamps today's date.
   const signature = "";
-  const dateSubmitted = todayChicago(new Date());
+  const dateSubmitted = todayInZone(new Date(), timeZone);
   const signatureDate = dateSubmitted;
 
   return db.transaction(() => {
@@ -331,7 +336,7 @@ export function submitTimesheet(db, employee, body) {
            AND clock_in_at >= ? AND clock_in_at < ?`,
       )
       .all(employee.id, rangeStart, rangeEnd);
-    const summary = summarizeWithLunch(db, employee.id, rows, weekEnding, project.id);
+    const summary = summarizeWithLunch(db, employee.id, attachTimeZones(db, rows), weekEnding, project.id);
     if (summary.total <= 0) {
       throw httpError(400, "This week has no hours for that project. Clock in and out before submitting.");
     }

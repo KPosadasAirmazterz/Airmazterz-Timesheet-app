@@ -4,6 +4,7 @@ import { recordAdminAudit } from "./audit.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { isOfficeAdmin, SUPER_ADMIN_USERNAME } from "./roles.js";
 import { isValidISODate } from "./time.js";
+import { recomputeProjectTimeZone } from "./timezone.js";
 
 export const BCRYPT_COST = 12;
 
@@ -310,6 +311,7 @@ export function createProject(db, { name, ownerId = null, companyId = null, acto
     db.prepare(
       "INSERT INTO projects (id, name, active, created_at, company_id, owner_id) VALUES (?, ?, 1, ?, ?, ?)",
     ).run(id, cleaned, createdAt, companyId || null, owner);
+    recomputeProjectTimeZone(db, id);
     if (actor) {
       recordAdminAudit(db, {
         actor,

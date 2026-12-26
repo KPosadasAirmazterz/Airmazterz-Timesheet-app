@@ -4,7 +4,9 @@ import { siteCheck } from "./geofence.js";
 import { projectLabel } from "./labels.js";
 import { mapPunch } from "./timesheet.js";
 import { openPin } from "./pin-store.js";
-import { addDays, chicagoDate, dateInWeek, weekStartForEnding, zonedParts } from "./time.js";
+import { addDays, dateInWeek, weekStartForEnding } from "./time.js";
+import { punchLocalDate, timeZoneForProject } from "./timezone.js";
+import { zonedWall } from "../public/shared/timezone.js";
 
 const FALLBACK_USERNAMES = ["p.mireles", "k.posadas"];
 
@@ -14,14 +16,8 @@ function httpError(status, message) {
   return error;
 }
 
-function wallClock(iso) {
-  if (!iso) return "";
-  const parts = zonedParts(iso);
-  const month = String(parts.month).padStart(2, "0");
-  const day = String(parts.day).padStart(2, "0");
-  const hour = String(parts.hour).padStart(2, "0");
-  const minute = String(parts.minute).padStart(2, "0");
-  return `${parts.year}-${month}-${day}T${hour}:${minute}`;
+function wallClock(iso, timeZone) {
+  return zonedWall(iso, timeZone);
 }
 
 /**
@@ -74,7 +70,7 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
               p.in_status, p.in_reason, p.in_lat, p.in_lng, p.in_accuracy, p.in_captured_at,
               p.out_status, p.out_reason, p.out_lat, p.out_lng, p.out_accuracy, p.out_captured_at,
               p.in_address,
-              pr.name AS project_name,
+              pr.name AS project_name, pr.time_zone AS time_zone,
               c.site_lat, c.site_lng, c.geofence_radius_ft
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
@@ -86,17 +82,19 @@ function weekPunches(db, employeeId, projectId, weekEnding) {
     .all(employeeId, projectId, rangeStart, rangeEnd);
   return rows
     .filter((row) => {
-      const date = chicagoDate(row.clock_in_at);
+      const date = punchLocalDate(row);
       return dateInWeek(date, weekEnding);
     })
     .map((row) => {
       const mapped = mapPunch(row);
+      const timeZone = row.time_zone || timeZoneForProject(db, projectId);
       return {
         id: row.id,
         clockInAt: row.clock_in_at,
         clockOutAt: row.clock_out_at,
-        clockInWall: wallClock(row.clock_in_at),
-        clockOutWall: wallClock(row.clock_out_at),
+        clockInWall: wallClock(row.clock_in_at, timeZone),
+        clockOutWall: wallClock(row.clock_out_at, timeZone),
+        timeZone,
         hours: row.hours,
         clockInLocation: mapped.clockInLocation,
         clockOutLocation: mapped.clockOutLocation,

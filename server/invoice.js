@@ -240,7 +240,7 @@ function punchesInWeek(db, weekEnding) {
               e.display_name AS employee_name, e.trade AS employee_trade,
               pr.name AS project_name, pr.bill_rate AS project_bill_rate, pr.company_id,
               c.name AS company_name, c.address AS company_address, c.city AS company_city,
-              c.bill_rate AS company_bill_rate
+              c.bill_rate AS company_bill_rate, pr.time_zone AS time_zone
        FROM punches p
        JOIN employees e ON e.id = p.employee_id
        JOIN projects pr ON pr.id = p.project_id

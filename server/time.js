@@ -67,19 +67,35 @@ export function zonedParts(instant) {
   };
 }
 
-export function chicagoDate(instant) {
-  const parts = zonedParts(instant);
-  const month = String(parts.month).padStart(2, "0");
-  const day = String(parts.day).padStart(2, "0");
-  return `${parts.year}-${month}-${day}`;
+export function zonedDate(instant, timeZone = TIME_ZONE) {
+  const date = instant instanceof Date ? instant : new Date(instant);
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: timeZone || TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const parts = {};
+  for (const part of fmt.formatToParts(date)) {
+    if (part.type !== "literal") parts[part.type] = part.value;
+  }
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-export function weekEndingForInstant(instant = new Date()) {
-  return weekEndingForDate(chicagoDate(instant));
+export function chicagoDate(instant) {
+  return zonedDate(instant, TIME_ZONE);
+}
+
+export function weekEndingForInstant(instant = new Date(), timeZone = TIME_ZONE) {
+  return weekEndingForDate(zonedDate(instant, timeZone));
 }
 
 export function todayChicago(instant = new Date()) {
   return chicagoDate(instant);
+}
+
+export function todayInZone(instant = new Date(), timeZone = TIME_ZONE) {
+  return zonedDate(instant, timeZone);
 }
 
 export function requireWeekBounds(weekEnding) {

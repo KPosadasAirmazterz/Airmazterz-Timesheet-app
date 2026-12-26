@@ -4,6 +4,7 @@ import { captureLocation, GPS_OPTIONS } from "./location.js";
 import { renderMapPreview } from "./map-preview.js";
 import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, showPasskeyLogin, signInWithPasskey } from "./passkey.js";
 import { isFriday, isValidISODate, snapToWeekEnding } from "./shared/dates.js";
+import { formatPunchClock, formatPunchWhen, zoneLabel } from "./shared/timezone.js";
 import { isOfficeAdmin } from "./shared/roles.js";
 
 const TOKEN_KEY = "airmazterz.session";
@@ -74,8 +75,8 @@ let weekGeneration = 0;
 
 function weekRangeText(start, ending) {
   const key = isFriday(ending)
-    ? "Saturday {start} through Friday {end}, Central Time."
-    : "Monday {start} through Sunday {end}, Central Time.";
+    ? "Saturday {start} through Friday {end}."
+    : "Monday {start} through Sunday {end}.";
   return t(key, { start: formatCalendar(start), end: formatCalendar(ending) });
 }
 
@@ -100,12 +101,16 @@ function formatWhen(iso) {
   }).format(new Date(iso));
 }
 
-function formatClockTime(iso) {
-  return new Intl.DateTimeFormat(locale(), {
-    timeZone: "America/Chicago",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+function siteZone() {
+  return state.week?.timeZone || "America/Chicago";
+}
+
+function formatPunchTime(iso, timeZone = siteZone()) {
+  return formatPunchWhen(iso, timeZone, locale());
+}
+
+function formatClockTime(iso, timeZone = siteZone()) {
+  return formatPunchClock(iso, timeZone, locale());
 }
 
 function formatHours(value) {
@@ -305,8 +310,9 @@ function renderPunches(punches) {
     item.className = "punch";
     const when = document.createElement("p");
     when.className = "punch-when";
-    const end = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
-    when.textContent = `${formatWhen(punch.clockInAt)} – ${end}`;
+    const zone = punch.timeZone || siteZone();
+    const end = punch.clockOutAt ? formatClockTime(punch.clockOutAt, zone) : t("still in");
+    when.textContent = `${formatPunchTime(punch.clockInAt, zone)} – ${end}`;
     const hours = document.createElement("p");
     hours.className = "punch-hours";
     hours.textContent = punch.clockOutAt
@@ -406,7 +412,7 @@ function applyWeek(week) {
     openNote.textContent = "";
   } else {
     clockStatus.textContent = t("Clocked in since {when} on {project}.", {
-      when: formatWhen(week.openPunch.clockInAt),
+      when: formatPunchTime(week.openPunch.clockInAt, week.openPunch.timeZone || week.timeZone),
       project: week.openPunch.projectName,
     });
     openNote.hidden = false;
@@ -445,18 +451,19 @@ async function refreshWeek() {
 
 function tick() {
   const now = new Date();
+  const zone = siteZone();
   liveClock.textContent = new Intl.DateTimeFormat(locale(), {
-    timeZone: "America/Chicago",
+    timeZone: zone,
     hour: "numeric",
     minute: "2-digit",
     second: "2-digit",
   }).format(now);
-  liveDate.textContent = new Intl.DateTimeFormat(locale(), {
-    timeZone: "America/Chicago",
+  liveDate.textContent = `${new Intl.DateTimeFormat(locale(), {
+    timeZone: zone,
     weekday: "short",
     month: "short",
     day: "numeric",
-  }).format(now);
+  }).format(now)} ${zoneLabel(zone)}`;
 }
 
 function startClock() {
@@ -517,8 +524,14 @@ adminRows.addEventListener("click", (event) => {
     : api(`/api/admin/punches/${confirmFix.dataset.confirmPunch}/correct`, {
         method: "POST",
         body: {
-          clockInAt: chicagoWallToIso(confirmFix.closest(".punch").querySelector(".correct-in").value),
-          clockOutAt: chicagoWallToIso(confirmFix.closest(".punch").querySelector(".correct-out").value),
+          clockInAt: chicagoWallToIso(
+            confirmFix.closest(".punch").querySelector(".correct-in").value,
+            confirmFix.closest(".punch").querySelector(".correct-in").dataset.timeZone,
+          ),
+          clockOutAt: chicagoWallToIso(
+            confirmFix.closest(".punch").querySelector(".correct-out").value,
+            confirmFix.closest(".punch").querySelector(".correct-out").dataset.timeZone,
+          ),
           reason: confirmFix.closest(".punch").querySelector(".correct-reason").value.trim(),
         },
       });

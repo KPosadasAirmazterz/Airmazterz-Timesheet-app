@@ -14,6 +14,7 @@ import {
   signInWithPasskey,
 } from "./passkey.js";
 import { addDays, isFriday, isValidISODate, snapToWeekEnding } from "./shared/dates.js";
+import { formatPunchWhen } from "./shared/timezone.js";
 import { randomPin } from "./shared/pin.js";
 import { fillBlankCompanyFields } from "./shared/proposal-fill.js";
 import { applyTradeValue, bindTradeOther, fillTradeSelect, resolvedTrade } from "./shared/trades.js";
@@ -364,6 +365,23 @@ function formatWhen(iso) {
   }).format(date);
 }
 
+function formatPunchTime(iso, timeZone) {
+  if (!iso) return "—";
+  return formatPunchWhen(iso, timeZone, locale());
+}
+
+function missedPunchTimeZone(form) {
+  const site = form.elements.projectId;
+  const worker = form.elements.employeeId;
+  if (site?.value) return site.selectedOptions[0]?.dataset.timeZone || "America/Chicago";
+  const assigned = worker?.selectedOptions[0]?.dataset.projectId;
+  if (assigned) {
+    const match = [...(site?.options || [])].find((option) => option.value === assigned);
+    if (match?.dataset.timeZone) return match.dataset.timeZone;
+  }
+  return "America/Chicago";
+}
+
 function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
   if (!Number.isFinite(rounded)) return "0";
@@ -660,6 +678,7 @@ function renderMissedPunchForm(assignments) {
     const option = document.createElement("option");
     option.value = project.id;
     option.textContent = project.label || project.name;
+    option.dataset.timeZone = project.timeZone || "America/Chicago";
     site.append(option);
   }
   worker.addEventListener("change", () => {
@@ -727,7 +746,7 @@ function renderWeekPunches(week) {
         const item = el("li", "punch");
         item.dataset.punchId = punch.id;
         item.append(
-          el("p", "punch-when", `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`),
+          el("p", "punch-when", `${formatPunchTime(punch.clockInAt, punch.timeZone)} – ${formatPunchTime(punch.clockOutAt, punch.timeZone)}`),
           el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
           renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
           renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }),
@@ -774,6 +793,15 @@ function renderSite(site, companyId, payload) {
   if (site.label && site.label !== site.name) block.append(el("p", "hint", site.name));
   block.append(el("p", "hint", site.active ? t("Active job site") : t("Inactive job site")));
   block.append(el("p", "detail", t("Owner: {owner}", { owner: ownerText(site.owner) })));
+  block.append(
+    el(
+      "p",
+      "detail",
+      t("Time zone: {zone}", {
+        zone: site.timeZoneLabel ? `${site.timeZone} (${site.timeZoneLabel})` : site.timeZone || "America/Chicago",
+      }),
+    ),
+  );
 
   const move = el("div", "dash-pair");
   const moveSelect = selectEl(
@@ -2316,14 +2344,14 @@ function fillCompanyWorkerDrop(drop, payload) {
     renderPunchActions: renderAdminPunchActions,
   });
   drop.append(
-    el("p", "hint", t("Times are Central Time. Changing hours clears that week's signature, and the worker signs again.")),
+    el("p", "hint", t("Times are in the job site's local time. Changing hours clears that week's signature, and the worker signs again.")),
   );
 }
 
 function mailboxPunch(punch) {
   const item = el("li", "punch");
   item.append(
-    el("p", "punch-when", `${formatWhen(punch.clockInAt)} – ${formatWhen(punch.clockOutAt)}`),
+    el("p", "punch-when", `${formatPunchTime(punch.clockInAt, punch.timeZone)} – ${formatPunchTime(punch.clockOutAt, punch.timeZone)}`),
     el("p", "punch-hours", t("{hours} h", { hours: formatHours(punch.hours) })),
     renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
     renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }),
@@ -2335,10 +2363,12 @@ function mailboxPunch(punch) {
   inn.type = "datetime-local";
   inn.className = "correct-in";
   inn.value = punch.clockInWall || "";
+  inn.dataset.timeZone = punch.timeZone || "America/Chicago";
   const out = document.createElement("input");
   out.type = "datetime-local";
   out.className = "correct-out";
   out.value = punch.clockOutWall || "";
+  out.dataset.timeZone = punch.timeZone || "America/Chicago";
   const reason = document.createElement("input");
   reason.className = "correct-reason";
   reason.maxLength = 500;
@@ -4462,8 +4492,8 @@ function bind() {
         body: {
           employeeId: data.employeeId,
           projectId: data.projectId || undefined,
-          clockInAt: chicagoWallToIso(data.clockInAt),
-          clockOutAt: chicagoWallToIso(data.clockOutAt),
+          clockInAt: chicagoWallToIso(data.clockInAt, missedPunchTimeZone(form)),
+          clockOutAt: chicagoWallToIso(data.clockOutAt, missedPunchTimeZone(form)),
           note: data.note || "",
         },
       });
@@ -4521,8 +4551,14 @@ function bind() {
         await api(`/api/admin/punches/${button.dataset.confirmPunch}/correct`, {
           method: "POST",
           body: {
-            clockInAt: chicagoWallToIso(punch.querySelector(".correct-in").value),
-            clockOutAt: chicagoWallToIso(punch.querySelector(".correct-out").value),
+            clockInAt: chicagoWallToIso(
+              punch.querySelector(".correct-in").value,
+              punch.querySelector(".correct-in").dataset.timeZone,
+            ),
+            clockOutAt: chicagoWallToIso(
+              punch.querySelector(".correct-out").value,
+              punch.querySelector(".correct-out").dataset.timeZone,
+            ),
             reason,
           },
         });
@@ -4587,11 +4623,11 @@ function paintInvoice(payload) {
   const weekInput = document.querySelector("#invoice-week");
   weekInput.value = payload.weekEnding;
   document.querySelector("#invoice-week-help").textContent = isFriday(payload.weekEnding)
-    ? t("Saturday {start} through Friday {end}, Central Time.", {
+    ? t("Saturday {start} through Friday {end}.", {
         start: formatCalendar(payload.weekStart),
         end: formatCalendar(payload.weekEnding),
       })
-    : t("Monday {start} through Sunday {end}, Central Time.", {
+    : t("Monday {start} through Sunday {end}.", {
         start: formatCalendar(payload.weekStart),
         end: formatCalendar(payload.weekEnding),
       });

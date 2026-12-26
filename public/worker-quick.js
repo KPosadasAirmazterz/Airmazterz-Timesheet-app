@@ -1,5 +1,6 @@
 import { locale, t, weekdayShort } from "./i18n.js";
 import { isFriday, isValidISODate, weekStartForEnding } from "./shared/dates.js";
+import { formatPunchClock, formatPunchWhen } from "./shared/timezone.js";
 import { renderMapPreview } from "./map-preview.js";
 
 export function tradeText(trade) {
@@ -47,12 +48,12 @@ function formatWhen(iso) {
   }).format(new Date(iso));
 }
 
-function formatClockTime(iso) {
-  return new Intl.DateTimeFormat(locale(), {
-    timeZone: "America/Chicago",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+function formatClockTime(iso, timeZone) {
+  return formatPunchClock(iso, timeZone, locale());
+}
+
+function formatPunchTime(iso, timeZone) {
+  return formatPunchWhen(iso, timeZone, locale());
 }
 
 function formatHours(value) {
@@ -158,8 +159,8 @@ function weekMetrics(week) {
 
 function weekLine(sheet) {
   const key = isFriday(sheet.weekEnding)
-    ? "Saturday {start} through Friday {end}, Central Time."
-    : "Monday {start} through Sunday {end}, Central Time.";
+    ? "Saturday {start} through Friday {end}."
+    : "Monday {start} through Sunday {end}.";
   return t(key, {
     start: formatCalendar(sheet.weekStart),
     end: formatCalendar(sheet.weekEnding),
@@ -209,9 +210,9 @@ export function weekPunchDays(days, options = {}) {
       pairs.className = "quick-day-punches";
       for (const punch of punches) {
         const line = document.createElement("p");
-        const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt) : t("still in");
+        const out = punch.clockOutAt ? formatClockTime(punch.clockOutAt, punch.timeZone) : t("still in");
         const punchHours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
-        line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${punchHours}`;
+        line.textContent = `${formatClockTime(punch.clockInAt, punch.timeZone)} – ${out}${punchHours}`;
         pairs.append(line);
         if (punch.clockInLocation) {
           pairs.append(renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }));
@@ -255,7 +256,7 @@ export function fillWorkerDrop(drop, payload, options = {}) {
   const status = document.createElement("p");
   status.className = payload.onSite ? "worker-status on-site" : "hint";
   status.textContent = payload.onSite
-    ? t("Clocked in at {when}", { when: formatWhen(payload.clockInAt) })
+    ? t("Clocked in at {when}", { when: formatPunchTime(payload.clockInAt, payload.timeZone) })
     : t("Assigned");
   drop.append(status);
 

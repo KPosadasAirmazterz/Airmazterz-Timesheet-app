@@ -1,4 +1,5 @@
-import { addDays, chicagoDate, dateInWeek, weekdayShortName, weekBounds } from "./time.js";
+import { addDays, dateInWeek, weekdayShortName, weekBounds } from "./time.js";
+import { punchLocalDate } from "./timezone.js";
 
 export const WEEKLY_REGULAR_CAP = 40;
 
@@ -37,12 +38,13 @@ export function emptyDays(weekStart, weekEnding) {
 
 /**
  * FLSA weekly overtime, split in clock-in order.
- * Closed punches in the week (Central Time) are walked from earliest clock-in to latest.
- * From Saturday 2026-12-12 the week is Saturday–Friday. Earlier days stay Monday–Sunday.
- * Hours count as regular until the employee reaches 40 for the whole week, across every
- * project. Hours after that 40th hour are overtime and stay on the punch — and the
- * project — where they were worked. A punch that crosses 40 is split. Open punches add
- * nothing. A shift that crosses midnight stays on the clock-in day.
+ * Closed punches in the week of each punch's job-site local date are walked from
+ * earliest clock-in to latest. From Saturday 2026-12-12 the week is Saturday–Friday.
+ * Earlier days stay Monday–Sunday. Hours count as regular until the employee reaches
+ * 40 for the whole week, across every project. Hours after that 40th hour are overtime
+ * and stay on the punch — and the project — where they were worked. A punch that
+ * crosses 40 is split. Open punches add nothing. A shift that crosses midnight stays
+ * on the clock-in day in that site's local time.
  *
  * Pass projectId to keep one project's days and its share of that weekly split.
  * Omit it to summarize every punch in the set.
@@ -52,7 +54,7 @@ export function summarizePunches(punches, weekEnding, projectId) {
   const weekStart = bounds ? bounds.weekStart : weekEnding;
   const ordered = punches
     .filter((punch) => punch.clock_out_at != null && punch.hours != null)
-    .filter((punch) => dateInWeek(chicagoDate(punch.clock_in_at), weekEnding))
+    .filter((punch) => dateInWeek(punchLocalDate(punch), weekEnding))
     .slice()
     .sort((a, b) => {
       if (a.clock_in_at < b.clock_in_at) return -1;
@@ -82,7 +84,7 @@ export function summarizePunches(punches, weekEnding, projectId) {
 
     const punchProject = punch.project_id ?? punch.projectId ?? null;
     if (projectId && punchProject !== projectId) continue;
-    const date = chicagoDate(punch.clock_in_at);
+    const date = punchLocalDate(punch);
     const slot = days.find((day) => day.date === date);
     if (slot) slot.hours = round2(slot.hours + hours);
     regular = round2(regular + punchRegular);

@@ -1,5 +1,6 @@
-import { addDays, chicagoDate, isSunday, weekBounds, weekEndingForDate } from "./time.js";
+import { addDays, isSunday, weekBounds, weekEndingForDate } from "./time.js";
 import { summarizePunches } from "./hours.js";
+import { attachTimeZones, punchLocalDate } from "./timezone.js";
 
 const DELETE_LOCK = `CREATE TRIGGER IF NOT EXISTS timesheets_lock_approved_delete
 BEFORE DELETE ON timesheets
@@ -52,7 +53,7 @@ function sheetStillMatches(db, sheet) {
        FROM punches WHERE employee_id = ? AND clock_out_at IS NOT NULL`,
     )
     .all(sheet.employee_id);
-  const summary = summarizePunches(punches, sheet.week_ending, sheet.project_id);
+  const summary = summarizePunches(attachTimeZones(db, punches), sheet.week_ending, sheet.project_id);
   return (
     Number(sheet.total_hours) === summary.total &&
     Number(sheet.regular_hours) === summary.regular &&
@@ -67,12 +68,12 @@ function resignWeeksFor(db, employeeId, projectId, oldSundayEnding) {
   const oldStart = addDays(oldSundayEnding, -6);
   const punches = db
     .prepare(
-      `SELECT clock_in_at FROM punches
+      `SELECT clock_in_at, project_id FROM punches
        WHERE employee_id = ? AND project_id = ? AND clock_out_at IS NOT NULL`,
     )
     .all(employeeId, projectId);
-  for (const punch of punches) {
-    const date = chicagoDate(punch.clock_in_at);
+  for (const punch of attachTimeZones(db, punches)) {
+    const date = punchLocalDate(punch);
     if (date < oldStart || date > oldSundayEnding) continue;
     const nextEnding = weekEndingForDate(date);
     if (nextEnding) weeks.add(nextEnding);
@@ -123,16 +124,16 @@ export function rebucketSaturdayWeeks(db, now = new Date()) {
     for (const flag of flags) {
       if (!needsRebucket(flag.week_ending)) continue;
       if (weekBounds(flag.week_ending)) {
-        const moved = db
+        const punches = db
           .prepare(
-            `SELECT clock_in_at FROM punches
+            `SELECT clock_in_at, project_id FROM punches
              WHERE employee_id = ? AND project_id = ? AND clock_out_at IS NOT NULL`,
           )
-          .all(flag.employee_id, flag.project_id)
-          .some((punch) => {
-            const date = chicagoDate(punch.clock_in_at);
-            return date >= "2026-12-12" && date <= flag.week_ending;
-          });
+          .all(flag.employee_id, flag.project_id);
+        const moved = attachTimeZones(db, punches).some((punch) => {
+          const date = punchLocalDate(punch);
+          return date >= "2026-12-12" && date <= flag.week_ending;
+        });
         if (!moved) continue;
       }
       const weeks = resignWeeksFor(db, flag.employee_id, flag.project_id, flag.week_ending);

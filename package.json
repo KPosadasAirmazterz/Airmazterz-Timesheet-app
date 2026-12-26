@@ -28,6 +28,7 @@
     "better-sqlite3": "^11.10.0",
     "busboy": "^1.6.0",
     "express": "^4.22.3",
+    "geo-tz": "^8.1.11",
     "jszip": "^3.10.1",
     "pdfjs-dist": "^5.4.296"
   },

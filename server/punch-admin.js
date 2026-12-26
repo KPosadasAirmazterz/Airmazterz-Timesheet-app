@@ -3,9 +3,10 @@ import { correctWorkerPunch } from "./admin.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
 import { applyLunchToPunches, currentLunchSetting, summarizeWithLunch } from "./lunch.js";
-import { addDays, chicagoDate, dateInWeek, weekBounds, weekEndingForDate, weekEndingForInstant, weekStartForEnding } from "./time.js";
+import { addDays, dateInWeek, weekBounds, weekEndingForDate, weekEndingForInstant, weekStartForEnding } from "./time.js";
 import { decryptString } from "./field-crypto.js";
 import { mapPunch } from "./timesheet.js";
+import { attachTimeZones, punchLocalDate, timeZoneForProject } from "./timezone.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -153,7 +154,7 @@ export function addMissedPunch(db, admin, body, now = new Date()) {
   const note = officeNote(body?.note ?? body?.reason);
   const hours = hoursBetween(clockInAt, clockOutAt);
   const id = crypto.randomUUID();
-  const weekEnding = weekEndingForDate(chicagoDate(clockInAt));
+  const weekEnding = weekEndingForDate(punchLocalDate({ clock_in_at: clockInAt, time_zone: timeZoneForProject(db, project.id) }));
   db.transaction(() => {
     db.prepare(
       `INSERT INTO punches (
@@ -179,7 +180,7 @@ export function addMissedPunch(db, admin, body, now = new Date()) {
     });
   })();
 
-  const punches = db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(worker.id);
+  const punches = attachTimeZones(db, db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(worker.id));
   const summary = summarizeWithLunch(db, worker.id, punches, weekEnding);
   return {
     punch: mapPunch(punchRow(db, id)),
@@ -213,6 +214,7 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
   const loaded = db
     .prepare(
       `SELECT p.*, pr.name AS project_name, pr.site_address AS site_address, pr.company_id AS project_company_id,
+              pr.time_zone AS time_zone,
               c.name AS company_name, c.site_lat, c.site_lng, c.geofence_radius_ft
        FROM punches p
        JOIN projects pr ON pr.id = p.project_id
@@ -224,7 +226,7 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
     )
     .all(worker.id, rangeStart, rangeEnd)
     .filter((row) => {
-      const date = chicagoDate(row.clock_in_at);
+      const date = punchLocalDate(row);
       return dateInWeek(date, ending);
     });
   const adjusted = applyLunchToPunches(db, worker.id, loaded);
@@ -246,7 +248,7 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
       .filter(Boolean)
       .join(" — ") || row.project_name;
     const mapped = mapPunch(row);
-    mapped.day = chicagoDate(row.clock_in_at);
+    mapped.day = punchLocalDate(row);
     const bucket = dayFor.get(mapped.day);
     if (!bucket) continue;
     bucket.punches.push(mapped);
@@ -255,7 +257,7 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
     const slot = summary.days.find((item) => item.date === day.date);
     day.hours = slot ? slot.hours : 0;
     const raw = rows
-      .filter((row) => chicagoDate(row.clock_in_at) === day.date && row.clock_out_at && row.hours != null)
+      .filter((row) => punchLocalDate(row) === day.date && row.clock_out_at && row.hours != null)
       .reduce((sum, row) => {
         const original = loaded.find((item) => item.id === row.id);
         return sum + Math.max(0, Number(original?.hours) || 0);
