@@ -95,9 +95,10 @@ function roundHours(value) {
 }
 
 /**
- * A job is one job site in one Monday–Sunday week (week ending Sunday, Central Time)
- * where this worker has punch hours greater than zero, or a timesheet with hours
- * greater than zero. The same site and week count once. Punch hours win when both exist.
+ * A job is one job site in one week (Central Time). From Saturday 2026-12-12 the week
+ * is Saturday–Friday; earlier weeks stay Monday–Sunday. A job counts where this worker
+ * has punch hours greater than zero, or a timesheet with hours greater than zero.
+ * The same site and week count once. Punch hours win when both exist.
  */
 function collectJobs(db) {
   const byEmployee = new Map();

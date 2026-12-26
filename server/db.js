@@ -6,6 +6,7 @@ import Database from "better-sqlite3";
 import { centralStamp } from "./audit.js";
 import { SUPER_ADMIN_USERNAME } from "./roles.js";
 import { backfillSiteTimeZones } from "./timezone.js";
+import { rebucketSaturdayWeeks } from "./week-rebucket.js";
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -96,7 +97,8 @@ function migrate(db) {
       original_clock_in_at TEXT,
       original_clock_out_at TEXT,
       correction_reason TEXT,
-      corrected_at TEXT
+      corrected_at TEXT,
+      corrected_by TEXT
     );
 
     CREATE INDEX IF NOT EXISTS punches_employee ON punches (employee_id, clock_in_at);
@@ -123,6 +125,14 @@ function migrate(db) {
       id TEXT PRIMARY KEY,
       employee_id TEXT NOT NULL REFERENCES employees(id),
       hourly_rate REAL NOT NULL,
+      effective_date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS lunch_settings (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      minutes INTEGER NOT NULL,
       effective_date TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
@@ -245,6 +255,7 @@ function migrate(db) {
   ensureColumn(db, "punches", "original_clock_out_at", "TEXT");
   ensureColumn(db, "punches", "correction_reason", "TEXT");
   ensureColumn(db, "punches", "corrected_at", "TEXT");
+  ensureColumn(db, "punches", "corrected_by", "TEXT");
   ensureColumn(db, "projects", "company_id", "TEXT REFERENCES companies(id)");
   ensureColumn(db, "projects", "owner_id", "TEXT REFERENCES employees(id)");
   ensureColumn(db, "employees", "note", "TEXT NOT NULL DEFAULT ''");
@@ -578,6 +589,7 @@ function migrate(db) {
     );
   `);
   migrateLegacyProposals(db);
+  rebucketSaturdayWeeks(db);
   ensureColumn(db, "new_hire_packets", "signature_png_ciphertext", "TEXT");
   ensureColumn(db, "new_hire_packets", "ack_at_will", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "new_hire_packets", "ack_handbook", "INTEGER NOT NULL DEFAULT 0");

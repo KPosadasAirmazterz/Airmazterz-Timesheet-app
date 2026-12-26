@@ -20,7 +20,8 @@ import {
   updateCompany,
 } from "./companies.js";
 import { siteCheck } from "./geofence.js";
-import { hoursBetween, summarizePunches } from "./hours.js";
+import { hoursBetween } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { denyUnlessSuperAdmin, hourlyRateProvided, isSuperAdmin } from "./roles.js";
 import { projectLabel } from "./labels.js";
 import { readMultipart } from "./multipart.js";
@@ -34,7 +35,7 @@ import {
   setForemanPin,
 } from "./portal.js";
 import { inspectProposal, previewProposal, PROPOSAL_MAX_BYTES, safeFilename } from "./proposal.js";
-import { addDays, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, dateInWeek, todayChicago, weekEndingForInstant, weekStartForEnding } from "./time.js";
 import { attachTimeZones, clockLabel, punchLocalDate, timeZoneForProject, zoneLabel } from "./timezone.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
@@ -72,10 +73,10 @@ function mapUrl(latitude, longitude) {
   return `https://www.google.com/maps?q=${latitude},${longitude}`;
 }
 
-/** Closed-punch weekly overtime for the current Monday–Sunday week. Open punches add nothing. */
+/** Closed-punch weekly overtime for the current week. Open punches add nothing. */
 function weeklyOvertimeByEmployee(db, now = new Date()) {
   const ending = weekEndingForInstant(now);
-  const weekStart = weekStartMonday(ending);
+  const weekStart = weekStartForEnding(ending);
   const rows = db
     .prepare(
       `SELECT id, employee_id, project_id, clock_in_at, clock_out_at, hours
@@ -89,13 +90,13 @@ function weeklyOvertimeByEmployee(db, now = new Date()) {
   const byEmployee = new Map();
   for (const row of zoned) {
     const date = punchLocalDate(row);
-    if (date < weekStart || date > ending) continue;
+    if (!dateInWeek(date, ending)) continue;
     if (!byEmployee.has(row.employee_id)) byEmployee.set(row.employee_id, []);
     byEmployee.get(row.employee_id).push(row);
   }
   const overtime = new Map();
   for (const [employeeId, punches] of byEmployee) {
-    overtime.set(employeeId, summarizePunches(punches, ending).overtime);
+    overtime.set(employeeId, summarizeWithLunch(db, employeeId, punches, ending).overtime);
   }
   return overtime;
 }

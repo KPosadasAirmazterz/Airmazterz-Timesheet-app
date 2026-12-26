@@ -14,7 +14,8 @@ import {
 } from "./admin-invites.js";
 import { geocodeAddress } from "./geocode.js";
 import { readMapTile } from "./map-tile.js";
-import { addMissedPunch, clockOutWorkerPunch, editWorkerPunch } from "./punch-admin.js";
+import { addMissedPunch, adminCompanyWorkerQuickView, clockOutWorkerPunch, editWorkerPunch, workerHoursWeek } from "./punch-admin.js";
+import { setWorkerLunch } from "./lunch.js";
 import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
@@ -536,6 +537,23 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/companies/:companyId/workers/:workerId", requireAdminButton, (req, res, next) => {
+    try {
+      const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
+      res.json(adminCompanyWorkerQuickView(db, req.params.companyId, req.params.workerId, weekEnding));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/lunch", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(setWorkerLunch(db, req.employee, req.params.id, req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post(
     "/api/admin/proposals/extract",
     requireAdmin,
@@ -801,6 +819,16 @@ export function createApp(db, options = {}) {
     }
   });
 
+  app.get("/api/admin/employees/:id/hours", requireAdminButton, (req, res, next) => {
+    try {
+      const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
+      const companyId = typeof req.query.companyId === "string" && req.query.companyId ? req.query.companyId : undefined;
+      res.json(workerHoursWeek(db, req.params.id, weekEnding, companyId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/api/admin/employees/:id/trade", requireAdmin, (req, res, next) => {
     try {
       res.json(updateWorkerTrade(db, req.employee, req.params.id, req.body));
@@ -883,7 +911,7 @@ export function createApp(db, options = {}) {
     }),
   );
 
-  app.post("/api/admin/punches/:id/correct", requireAdmin, (req, res, next) => {
+  app.post("/api/admin/punches/:id/correct", requireAdminButton, (req, res, next) => {
     try {
       res.json(correctWorkerPunch(db, req.employee, req.params.id, req.body));
     } catch (error) {
@@ -891,7 +919,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/punches/:id/edit", requireAdmin, (req, res, next) => {
+  app.post("/api/admin/punches/:id/edit", requireAdminButton, (req, res, next) => {
     try {
       res.json(editWorkerPunch(db, req.employee, req.params.id, req.body));
     } catch (error) {
@@ -899,7 +927,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/punches/:id/clock-out", requireAdmin, (req, res, next) => {
+  app.post("/api/admin/punches/:id/clock-out", requireAdminButton, (req, res, next) => {
     try {
       res.json(clockOutWorkerPunch(db, req.employee, req.params.id, req.body));
     } catch (error) {
@@ -907,7 +935,7 @@ export function createApp(db, options = {}) {
     }
   });
 
-  app.post("/api/admin/punches", requireAdmin, (req, res, next) => {
+  app.post("/api/admin/punches", requireAdminButton, (req, res, next) => {
     try {
       res.status(201).json(addMissedPunch(db, req.employee, req.body));
     } catch (error) {

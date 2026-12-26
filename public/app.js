@@ -1,8 +1,9 @@
 import { chicagoWallToIso, renderAdminBoard } from "./admin.js";
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { captureLocation, GPS_OPTIONS } from "./location.js";
+import { renderMapPreview } from "./map-preview.js";
 import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, showPasskeyLogin, signInWithPasskey } from "./passkey.js";
-import { snapToSunday, isValidISODate } from "./shared/dates.js";
+import { isFriday, isValidISODate, snapToWeekEnding } from "./shared/dates.js";
 import { formatPunchClock, formatPunchWhen, zoneLabel } from "./shared/timezone.js";
 import { isOfficeAdmin } from "./shared/roles.js";
 
@@ -72,6 +73,13 @@ let cachedFix = null;
 let clockTimer = null;
 let weekGeneration = 0;
 
+function weekRangeText(start, ending) {
+  const key = isFriday(ending)
+    ? "Saturday {start} through Friday {end}."
+    : "Monday {start} through Sunday {end}.";
+  return t(key, { start: formatCalendar(start), end: formatCalendar(ending) });
+}
+
 function formatCalendar(iso) {
   if (!isValidISODate(iso)) return iso || "";
   const [year, month, day] = iso.split("-").map(Number);
@@ -109,15 +117,6 @@ function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
   if (!Number.isFinite(rounded)) return "0";
   return rounded.toFixed(2).replace(/\.?0+$/, "");
-}
-
-function formatFix(location) {
-  if (!location || location.latitude == null || location.longitude == null) return "";
-  const accuracy =
-    location.accuracy == null || !Number.isFinite(Number(location.accuracy))
-      ? ""
-      : `, ±${Math.round(Number(location.accuracy))} m`;
-  return `${Number(location.latitude).toFixed(5)}, ${Number(location.longitude).toFixed(5)}${accuracy}`;
 }
 
 function clearLocalPunchData() {
@@ -260,15 +259,14 @@ let locationState = { kind: "hint" };
 
 function describeLocation(location) {
   if (location.status === "captured") {
-    const fix = formatFix(location);
-    const text = location.reused ? t("Using a recent fix: {fix}", { fix }) : t("GPS ready: {fix}", { fix });
+    const text = location.reused ? t("Using a recent fix") : t("GPS ready");
     return { text, kind: "good" };
   }
   return { text: t("No location: {reason}", { reason: translateError(location.reason) }), kind: "warn" };
 }
 
 function locationSavedPhrase(location) {
-  if (location.status === "captured") return t("Location saved ({fix}).", { fix: formatFix(location) });
+  if (location.status === "captured") return t("Location saved.");
   return t("Saved with no location: {reason}", { reason: translateError(location.reason) });
 }
 
@@ -291,29 +289,11 @@ function paintLocation() {
   setLocationText(t("Clock in needs GPS. Clock out still saves if GPS fails."));
 }
 
-function mapLink(latitude, longitude) {
-  const link = document.createElement("a");
-  const url = new URL("https://www.google.com/maps");
-  url.searchParams.set("q", `${latitude},${longitude}`);
-  link.href = url.href;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = t("Map");
-  return link;
-}
-
-function locationLine(label, location) {
-  const line = document.createElement("p");
-  line.className = "loc-line";
-  const placeLabel = t(label);
-  if (location && location.status === "captured" && location.latitude != null && location.longitude != null) {
-    line.append(`${placeLabel}: ${formatFix(location)} `);
-    line.append(mapLink(location.latitude, location.longitude));
-    return line;
-  }
-  const reason = location?.reason ? ` (${translateError(location.reason)})` : "";
-  line.textContent = t("{label}: No location{reason}", { label: placeLabel, reason });
-  return line;
+function streetAddress(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (/^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/.test(text)) return "";
+  return text;
 }
 
 function renderPunches(punches) {
@@ -335,15 +315,24 @@ function renderPunches(punches) {
     when.textContent = `${formatPunchTime(punch.clockInAt, zone)} – ${end}`;
     const hours = document.createElement("p");
     hours.className = "punch-hours";
-    hours.textContent = `${t("{hours} h", { hours: formatHours(punch.hours) })} · ${punch.projectName}`;
-    item.append(when, hours, locationLine("In", punch.clockInLocation));
-    if (punch.clockInAddress) {
+    hours.textContent = punch.clockOutAt
+      ? `${t("{hours} h", { hours: formatHours(punch.hours) })} · ${punch.projectName}`
+      : punch.projectName;
+    item.append(
+      when,
+      hours,
+      renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
+    );
+    const address = streetAddress(punch.clockInAddress);
+    if (address) {
       const site = document.createElement("p");
       site.className = "loc-line";
-      site.textContent = t("Work site: {address}", { address: punch.clockInAddress });
+      site.textContent = t("Work site: {address}", { address });
       item.append(site);
     }
-    if (punch.clockOutAt) item.append(locationLine("Out", punch.clockOutLocation));
+    if (punch.clockOutAt) {
+      item.append(renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }));
+    }
     punchLog.append(item);
   }
 }
@@ -383,10 +372,7 @@ function showAssignment(nameEl, emptyEl, value) {
 
 function applyWeek(week) {
   state.week = week;
-  weekHelp.textContent = t("Monday {start} through Sunday {end}.", {
-    start: formatCalendar(week.weekStart),
-    end: formatCalendar(week.weekEnding),
-  });
+  weekHelp.textContent = weekRangeText(week.weekStart, week.weekEnding);
   showAssignment(projectName, noProject, week.projectName);
   showAssignment(foremanName, noForeman, week.foreman);
   if (week.submission?.approvedAt) {
@@ -415,7 +401,11 @@ function applyWeek(week) {
   overtimeTotal.textContent = formatHours(week.overtime);
   grandTotal.textContent = formatHours(week.total);
   overtimeCard.classList.toggle("hot", Number(week.overtime) > 0);
-  renderPunches(week.punches);
+  const punches = [...(week.punches || [])];
+  if (week.openPunch && !punches.some((punch) => punch.id === week.openPunch.id)) {
+    punches.unshift(week.openPunch);
+  }
+  renderPunches(punches);
   if (!week.openPunch) {
     clockStatus.textContent = t("You are clocked out.");
     openNote.hidden = true;
@@ -429,8 +419,9 @@ function applyWeek(week) {
     const hoursNote = week.openPunch.inThisWeek
       ? t("These hours are added to the week when you clock out.")
       : t("This open punch started before this week. Clock out still saves it.");
-    openNote.textContent = week.openPunch.clockInAddress
-      ? `${hoursNote} ${t("Work site: {address}", { address: week.openPunch.clockInAddress })}`
+    const openAddress = streetAddress(week.openPunch.clockInAddress);
+    openNote.textContent = openAddress
+      ? `${hoursNote} ${t("Work site: {address}", { address: openAddress })}`
       : hoursNote;
   }
   updateButtons();
@@ -493,10 +484,7 @@ async function loadAdminWeek() {
   const query = params.toString();
   const payload = await api(query ? `/api/admin/week?${query}` : "/api/admin/week");
   if (adminWeekInput.value !== payload.weekEnding) adminWeekInput.value = payload.weekEnding;
-  adminWeekHelp.textContent = t("Monday {start} through Sunday {end}.", {
-    start: formatCalendar(payload.weekStart),
-    end: formatCalendar(payload.weekEnding),
-  });
+  adminWeekHelp.textContent = weekRangeText(payload.weekStart, payload.weekEnding);
   renderAdminBoard(adminRows, adminEmpty, payload, {
     async approve(id, password) {
       await api(`/api/admin/timesheets/${id}/approve`, { method: "POST", body: { password } });
@@ -559,7 +547,7 @@ adminRows.addEventListener("click", (event) => {
 
 async function onAdminWeekChange() {
   if (adminWeekInput.value && isValidISODate(adminWeekInput.value)) {
-    const snapped = snapToSunday(adminWeekInput.value);
+    const snapped = snapToWeekEnding(adminWeekInput.value);
     if (snapped && snapped !== adminWeekInput.value) adminWeekInput.value = snapped;
   }
   try {
@@ -612,7 +600,7 @@ async function loadWorkspace() {
   if (isOfficeAdmin(me.role)) {
     const requested = new URLSearchParams(location.search).get("weekEnding");
     if (requested && isValidISODate(requested)) {
-      const snapped = snapToSunday(requested);
+      const snapped = snapToWeekEnding(requested);
       if (snapped) adminWeekInput.value = snapped;
     }
     await loadAdminWeek();

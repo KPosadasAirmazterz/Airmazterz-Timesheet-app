@@ -260,8 +260,9 @@ test("admin week and out-now payloads flag on-site and off-site punches without 
     assert.equal(punch.clockOutLocation.latitude, 32.77672);
 
     const crewWeek = await request(base, "/api/week", { token: workerLogin.data.token });
-    assert.equal(JSON.stringify(crewWeek.data).includes("clockInSite"), false);
-    assert.equal(JSON.stringify(crewWeek.data).includes("Off-site"), false);
+    assert.equal(crewWeek.data.punches[0].clockInSite.status, "off_site");
+    assert.equal(crewWeek.data.punches[0].clockOutSite.status, "on_site");
+    assert.equal(JSON.stringify(crewWeek.data).includes("32.79"), true);
 
     const nowPayload = outNow(db, { scope: "all", viewerId: admin.id });
     assert.equal(nowPayload.openCount, 0);
@@ -308,7 +309,7 @@ test("office can edit times, clock a worker out, and add a missed punch", async 
     const edited = await request(base, `/api/admin/punches/${punchId}/edit`, {
       method: "POST",
       token,
-      body: { clockInAt: "2026-12-21T14:00:00.000Z", note: "" },
+      body: { clockInAt: "2026-12-21T14:00:00.000Z", note: "Office corrected the clock-in" },
     });
     assert.equal(edited.response.status, 200);
     assert.equal(db.prepare("SELECT clock_in_at FROM punches WHERE id = ?").get(punchId).clock_in_at, "2026-12-21T14:00:00.000Z");
@@ -339,12 +340,12 @@ test("office can edit times, clock a worker out, and add a missed punch", async 
     assert.equal(missed.data.hours, 4);
     assert.equal(missed.data.weeklyTotal, 12);
 
-    const review = await request(base, "/api/admin/week?weekEnding=2026-12-27", { token });
+    const review = await request(base, "/api/admin/week?weekEnding=2026-12-25", { token });
     const person = review.data.employees.find((row) => row.name === "Mario Lopez");
     assert.equal(person.total, 12);
     assert.equal(person.projects[0].punches.length, 2);
 
-    const regularInvoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-27", { token });
+    const regularInvoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-25", { token });
     assert.equal(regularInvoice.response.status, 403);
     await createEmployee(db, {
       username: "p.mireles",
@@ -356,7 +357,7 @@ test("office can edit times, clock a worker out, and add a missed punch", async 
       method: "POST",
       body: { username: "p.mireles", pin: "correct-horse" },
     });
-    const invoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-27", { token: superLogin.data.token });
+    const invoice = await request(base, "/api/admin/invoice?weekEnding=2026-12-25", { token: superLogin.data.token });
     assert.equal(invoice.response.status, 200);
     const invoiceText = JSON.stringify(invoice.data);
     assert.equal(invoiceText.includes("Mario Lopez"), true);

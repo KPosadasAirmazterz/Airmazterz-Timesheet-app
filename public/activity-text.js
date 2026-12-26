@@ -26,6 +26,7 @@ const ACTION_LABELS = {
   "project.set_owner": "Changed owner",
   "employee.assign": "Updated assignment",
   "employee.set_pay_rate": "Saved hourly rate",
+  "employee.set_lunch": "Saved lunch",
   "employee.create": "Added worker",
   "employee.note": "Added note",
   "employee.document": "Uploaded document",

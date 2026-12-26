@@ -392,7 +392,7 @@ test("invoice roll-ups, day totals, CSV, and admin-only access", async () => {
     }
     assert.deepEqual(
       payload.grand.days.map((day) => day.label),
-      ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name, index) => {
+      ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"].map((name, index) => {
         const [, month, date] = addDays(monday, index).split("-");
         return `${name} ${month}/${date}`;
       }),
@@ -541,9 +541,9 @@ test("week-ending pay rate, missing rates, below-target totals, and portal paylo
   const harness = await start();
   const { db, base } = harness;
   try {
-    const weekEnding = "2026-12-20";
+    const weekEnding = "2026-12-18";
     const monday = weekStartMonday(weekEnding);
-    assert.equal(monday, "2026-12-14");
+    assert.equal(monday, "2026-12-12");
     const admin = await createEmployee(db, {
       username: "office.admin",
       name: "ZZ Office",

@@ -1,7 +1,6 @@
-import { addDays, weekStartMonday } from "./time.js";
+import { addDays, dateInWeek, weekdayShortName, weekBounds } from "./time.js";
 import { punchLocalDate } from "./timezone.js";
 
-export const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const WEEKLY_REGULAR_CAP = 40;
 
 export function round2(value) {
@@ -23,34 +22,39 @@ export function splitRegularOvertime(total) {
   };
 }
 
-export function emptyDays(weekStart) {
-  return DAY_NAMES.map((day, index) => ({
-    day,
-    date: addDays(weekStart, index),
-    hours: 0,
-  }));
+export function emptyDays(weekStart, weekEnding) {
+  const ending = weekEnding || addDays(weekStart, 6);
+  const days = [];
+  for (let date = weekStart; date <= ending; date = addDays(date, 1)) {
+    if (!dateInWeek(date, ending)) continue;
+    days.push({
+      day: weekdayShortName(date),
+      date,
+      hours: 0,
+    });
+  }
+  return days;
 }
 
 /**
  * FLSA weekly overtime, split in clock-in order.
- * Closed punches in the Monday–Sunday week of each punch's job-site local date are
- * walked from earliest clock-in to latest. Hours count as regular until the employee
- * reaches 40 for the whole week, across every project. Hours after that 40th hour
- * are overtime and stay on the punch — and the project — where they were worked.
- * A punch that crosses 40 is split. Open punches add nothing. A shift that crosses
- * midnight stays on the clock-in day in that site's local time.
+ * Closed punches in the week of each punch's job-site local date are walked from
+ * earliest clock-in to latest. From Saturday 2026-12-12 the week is Saturday–Friday.
+ * Earlier days stay Monday–Sunday. Hours count as regular until the employee reaches
+ * 40 for the whole week, across every project. Hours after that 40th hour are overtime
+ * and stay on the punch — and the project — where they were worked. A punch that
+ * crosses 40 is split. Open punches add nothing. A shift that crosses midnight stays
+ * on the clock-in day in that site's local time.
  *
  * Pass projectId to keep one project's days and its share of that weekly split.
  * Omit it to summarize every punch in the set.
  */
 export function summarizePunches(punches, weekEnding, projectId) {
-  const weekStart = weekStartMonday(weekEnding);
+  const bounds = weekBounds(weekEnding);
+  const weekStart = bounds ? bounds.weekStart : weekEnding;
   const ordered = punches
     .filter((punch) => punch.clock_out_at != null && punch.hours != null)
-    .filter((punch) => {
-      const date = punchLocalDate(punch);
-      return date >= weekStart && date <= weekEnding;
-    })
+    .filter((punch) => dateInWeek(punchLocalDate(punch), weekEnding))
     .slice()
     .sort((a, b) => {
       if (a.clock_in_at < b.clock_in_at) return -1;
@@ -59,7 +63,7 @@ export function summarizePunches(punches, weekEnding, projectId) {
     });
 
   let used = 0;
-  const days = emptyDays(weekStart);
+  const days = emptyDays(weekStart, weekEnding);
   const punchIds = [];
   let regular = 0;
   let overtime = 0;
@@ -90,7 +94,7 @@ export function summarizePunches(punches, weekEnding, projectId) {
   }
 
   return {
-    weekStart,
+    weekStart: bounds ? bounds.weekStart : weekStart,
     weekEnding,
     days,
     punchIds,

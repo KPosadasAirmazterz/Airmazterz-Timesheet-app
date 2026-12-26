@@ -182,7 +182,8 @@ export function punchEditForm(punch, { openOut = false } = {}) {
   const note = document.createElement("input");
   note.className = "edit-note";
   note.maxLength = 500;
-  note.placeholder = t("Optional note");
+  note.placeholder = t("Why this time changed");
+  note.required = true;
   const inLabel = document.createElement("label");
   inLabel.textContent = t("Clock in");
   inLabel.append(inn);

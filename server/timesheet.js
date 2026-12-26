@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
-import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
+import { siteCheck } from "./geofence.js";
+import { emptyDays, hoursBetween } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { resolveWorkSiteAddress } from "./geocode.js";
 import { normalizeLocation } from "./location.js";
-import { addDays, todayInZone, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, dateInWeek, todayInZone, weekEndingForInstant, weekStartForEnding } from "./time.js";
 import { attachTimeZones, punchLocalDate, recomputeProjectTimeZone, timeZoneForProject } from "./timezone.js";
 
 function httpError(status, message) {
@@ -24,6 +26,17 @@ function mapLocation(status, reason, latitude, longitude, accuracy, capturedAt) 
 }
 
 export function mapPunch(row) {
+  const clockInLocation = mapLocation(
+    row.in_status,
+    row.in_reason,
+    row.in_lat,
+    row.in_lng,
+    row.in_accuracy,
+    row.in_captured_at,
+  );
+  const clockOutLocation = row.clock_out_at
+    ? mapLocation(row.out_status, row.out_reason, row.out_lat, row.out_lng, row.out_accuracy, row.out_captured_at)
+    : null;
   return {
     id: row.id,
     employeeId: row.employee_id,
@@ -33,25 +46,20 @@ export function mapPunch(row) {
     clockOutAt: row.clock_out_at,
     hours: row.hours,
     timeZone: row.time_zone || "America/Chicago",
-    clockInLocation: mapLocation(
-      row.in_status,
-      row.in_reason,
-      row.in_lat,
-      row.in_lng,
-      row.in_accuracy,
-      row.in_captured_at,
-    ),
+    clockInLocation,
     clockInAddress: row.in_address || "",
-    clockOutLocation: row.clock_out_at
-      ? mapLocation(row.out_status, row.out_reason, row.out_lat, row.out_lng, row.out_accuracy, row.out_captured_at)
-      : null,
+    clockOutLocation,
+    clockInSite: siteCheck(clockInLocation, row),
+    clockOutSite: siteCheck(clockOutLocation, row),
   };
 }
 
 const PUNCH_SELECT = `
-  SELECT p.*, pr.name AS project_name, pr.time_zone AS time_zone
+  SELECT p.*, pr.name AS project_name, pr.time_zone AS time_zone,
+         c.site_lat, c.site_lng, c.geofence_radius_ft
   FROM punches p
   JOIN projects pr ON pr.id = p.project_id
+  LEFT JOIN companies c ON c.id = pr.company_id
 `;
 
 function punchById(db, id) {
@@ -71,8 +79,7 @@ function openPunchRow(db, employeeId) {
 
 function inThisWeek(row, weekStart, weekEnding) {
   if (!row) return false;
-  const date = punchLocalDate(row);
-  return date >= weekStart && date <= weekEnding;
+  return dateInWeek(punchLocalDate(row), weekEnding);
 }
 
 function cleanForeman(value) {
@@ -109,7 +116,7 @@ export function weekPayload(db, employeeId) {
   const project = assignment.project;
   const timeZone = timeZoneForProject(db, project?.id);
   const ending = weekEndingForInstant(new Date(), timeZone);
-  const weekStart = weekStartMonday(ending);
+  const weekStart = weekStartForEnding(ending);
   const openRow = openPunchRow(db, employeeId);
   const openPunch = openRow
     ? { ...mapPunch(openRow), inThisWeek: inThisWeek(openRow, weekStart, ending) }
@@ -122,7 +129,7 @@ export function weekPayload(db, employeeId) {
     projectId: project?.id ?? null,
     projectName: project?.name ?? null,
     foreman: assignment.foreman,
-    days: emptyDays(weekStart),
+    days: emptyDays(weekStart, ending),
     regular: 0,
     overtime: 0,
     total: 0,
@@ -147,7 +154,7 @@ export function weekPayload(db, employeeId) {
     )
     .all(employeeId, rangeStart, rangeEnd);
 
-  const summary = summarizePunches(rows, ending, project.id);
+  const summary = summarizeWithLunch(db, employeeId, rows, ending, project.id);
   const visible = rows
     .filter((row) => row.project_id === project.id && inThisWeek(row, weekStart, ending))
     .map(mapPunch);
@@ -329,7 +336,7 @@ export function submitTimesheet(db, employee, body) {
            AND clock_in_at >= ? AND clock_in_at < ?`,
       )
       .all(employee.id, rangeStart, rangeEnd);
-    const summary = summarizePunches(attachTimeZones(db, rows), weekEnding, project.id);
+    const summary = summarizeWithLunch(db, employee.id, attachTimeZones(db, rows), weekEnding, project.id);
     if (summary.total <= 0) {
       throw httpError(400, "This week has no hours for that project. Clock in and out before submitting.");
     }
