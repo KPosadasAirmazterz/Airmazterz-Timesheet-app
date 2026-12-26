@@ -1,5 +1,5 @@
 import { locale, t, weekdayShort } from "./i18n.js";
-import { isValidISODate } from "./shared/dates.js";
+import { isValidISODate, weekStartMonday } from "./shared/dates.js";
 
 export function tradeText(trade) {
   const value = String(trade || "").trim();
@@ -162,6 +162,13 @@ function weekLine(sheet) {
   });
 }
 
+function weekRangeText(week) {
+  const ending = week?.weekEnding || "";
+  const start = isValidISODate(ending) ? weekStartMonday(ending) : week?.weekStart || "";
+  if (!start || !ending) return "";
+  return `${formatCalendar(start)} – ${formatCalendar(ending)}`;
+}
+
 function weekTotals(sheet) {
   const line = document.createElement("p");
   line.className = "week-totals";
@@ -292,14 +299,10 @@ export function fillWorkerDrop(drop, payload, options = {}) {
     next.className = "ghost";
     next.textContent = t("Next week");
     next.dataset.companyHoursWeek = "next";
-    const weekLabel = document.createElement("label");
-    weekLabel.textContent = t("Week ending");
-    const weekInput = document.createElement("input");
-    weekInput.type = "date";
-    weekInput.className = "company-hours-week";
-    weekInput.value = week.weekEnding || "";
-    weekLabel.append(weekInput);
-    nav.append(prev, weekLabel, next);
+    const weekRange = document.createElement("p");
+    weekRange.className = "hours-week-range";
+    weekRange.textContent = weekRangeText(week);
+    nav.append(prev, weekRange, next);
     drop.append(nav);
   }
   const weekHint = document.createElement("p");

@@ -3914,17 +3914,6 @@ function bind() {
     });
   });
 
-  panels.companies.addEventListener("change", (event) => {
-    if (!event.target?.classList?.contains("company-hours-week")) return;
-    const value = event.target.value;
-    if (!isValidISODate(value)) return;
-    state.companyHoursWeek = snapToSunday(value);
-    state.editingPunchId = null;
-    guard(async () => {
-      await refreshOpenCompanyWorker();
-    });
-  });
-
   panels.companies.addEventListener("click", (event) => {
     const toggle = event.target.closest("[data-worker-toggle]");
     if (toggle) {

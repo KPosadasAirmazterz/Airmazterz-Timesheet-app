@@ -444,15 +444,30 @@ body:has(#dash:not([hidden])) .lang-bar {
 }
 
 .hours-week-nav {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   margin: 8px 0 12px;
 }
 
-.hours-week-nav label {
-  display: grid;
-  gap: 4px;
+.hours-week-nav button {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.hours-week-range {
+  flex: 1 0 auto;
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .hours-day {
@@ -897,11 +912,6 @@ body:has(#dash:not([hidden])) .lang-bar {
   .company-archive .button-row {
     grid-template-columns: auto auto;
     justify-content: start;
-  }
-
-  .hours-week-nav {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: end;
   }
 
   .company-delete .primary-red,
