@@ -34,7 +34,7 @@ import {
   setForemanPin,
 } from "./portal.js";
 import { inspectProposal, previewProposal, PROPOSAL_MAX_BYTES, safeFilename } from "./proposal.js";
-import { addDays, chicagoDate, todayChicago, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, dateInWeek, todayChicago, weekEndingForInstant, weekStartForEnding } from "./time.js";
 
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000;
 
@@ -88,10 +88,10 @@ function mapUrl(latitude, longitude) {
   return `https://www.google.com/maps?q=${latitude},${longitude}`;
 }
 
-/** Closed-punch weekly overtime for the current Monday–Sunday week. Open punches add nothing. */
+/** Closed-punch weekly overtime for the current week. Open punches add nothing. */
 function weeklyOvertimeByEmployee(db, now = new Date()) {
   const ending = weekEndingForInstant(now);
-  const weekStart = weekStartMonday(ending);
+  const weekStart = weekStartForEnding(ending);
   const rows = db
     .prepare(
       `SELECT id, employee_id, project_id, clock_in_at, clock_out_at, hours
@@ -104,7 +104,7 @@ function weeklyOvertimeByEmployee(db, now = new Date()) {
   const byEmployee = new Map();
   for (const row of rows) {
     const date = chicagoDate(row.clock_in_at);
-    if (date < weekStart || date > ending) continue;
+    if (!dateInWeek(date, ending)) continue;
     if (!byEmployee.has(row.employee_id)) byEmployee.set(row.employee_id, []);
     byEmployee.get(row.employee_id).push(row);
   }

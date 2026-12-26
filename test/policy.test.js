@@ -1,20 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { captureLocation } from "../public/location.js";
-import { isSunday, isValidISODate, snapToSunday } from "../public/shared/dates.js";
+import { isFriday, isSunday, isValidISODate, snapToFriday, snapToSunday, snapToWeekEnding } from "../public/shared/dates.js";
 import { hoursBetween, splitRegularOvertime, summarizePunches } from "../server/hours.js";
 import { normalizeLocation } from "../server/location.js";
 import { chicagoDate, weekEndingForInstant } from "../server/time.js";
 
-test("week ending snaps to Sunday and Central Time dates stay on the local day", () => {
+test("week ending snaps to Friday from Dec 12 and Central Time dates stay on the local day", () => {
+  assert.equal(isFriday("2026-12-25"), true);
+  assert.equal(isFriday("2026-12-19"), false);
   assert.equal(isSunday("2026-12-13"), true);
-  assert.equal(isSunday("2026-12-09"), false);
   assert.equal(isValidISODate("2026-02-31"), false);
+  assert.equal(snapToFriday("2026-12-19"), "2026-12-25");
+  assert.equal(snapToFriday("2026-12-25"), "2026-12-25");
+  assert.equal(snapToFriday("2026-12-26"), "2027-01-01");
+  assert.equal(snapToWeekEnding("2026-12-19"), "2026-12-25");
+  assert.equal(snapToWeekEnding("2026-12-25"), "2026-12-25");
   assert.equal(snapToSunday("2026-12-09"), "2026-12-13");
-  assert.equal(snapToSunday("2026-12-07"), "2026-12-13");
-  assert.equal(snapToSunday("2026-12-13"), "2026-12-13");
+  assert.equal(snapToWeekEnding("2026-12-09"), "2026-12-13");
   assert.equal(chicagoDate("2026-12-10T05:30:00.000Z"), "2026-12-09");
   assert.equal(weekEndingForInstant(new Date("2026-12-09T18:00:00.000Z")), "2026-12-13");
+  assert.equal(weekEndingForInstant(new Date("2026-12-19T18:00:00.000Z")), "2026-12-25");
+  assert.equal(weekEndingForInstant(new Date("2026-12-25T18:00:00.000Z")), "2026-12-25");
 });
 
 test("weekly overtime starts after 40 hours and overnight stays on the clock-in day", () => {

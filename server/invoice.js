@@ -1,7 +1,7 @@
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { round2, emptyDays, summarizePunches } from "./hours.js";
 import { projectLabel } from "./labels.js";
-import { addDays, isSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, weekBounds, weekEndingForInstant, weekStartForEnding } from "./time.js";
 
 /** Overtime is billed and paid at 1.5× the hourly rate. Ported from the weekly invoice work. */
 export const OVERTIME_MULTIPLIER = 1.5;
@@ -96,8 +96,8 @@ function dayLabel(day) {
   return `${day.day} ${month}/${date}`;
 }
 
-function blankDays(weekStart) {
-  return emptyDays(weekStart).map((day) => ({
+function blankDays(weekStart, weekEnding) {
+  return emptyDays(weekStart, weekEnding).map((day) => ({
     day: day.day,
     date: day.date,
     label: dayLabel(day),
@@ -109,8 +109,8 @@ function emptyMoney() {
   return { pay: null, billed: null, margin: null, marginBilled: null, excludedCount: 0 };
 }
 
-function zeroTotals(weekStart) {
-  return { regular: 0, overtime: 0, total: 0, days: blankDays(weekStart), ...emptyMoney() };
+function zeroTotals(weekStart, weekEnding) {
+  return { regular: 0, overtime: 0, total: 0, days: blankDays(weekStart, weekEnding), ...emptyMoney() };
 }
 
 function addMoney(target, money) {
@@ -217,13 +217,15 @@ function readSelection(query, now) {
   const rawWeek = query?.weekEnding;
   const rawCompany = query?.companyId;
   if (rawWeek != null && rawWeek !== "" && typeof rawWeek !== "string") {
-    throw httpError(400, "Week ending must be the Sunday that ends the week.");
+    throw httpError(400, "Week ending must be the Friday that ends the week, or the Sunday of an earlier Monday–Sunday week.");
   }
   if (rawCompany != null && rawCompany !== "" && typeof rawCompany !== "string") {
     throw httpError(400, "Company not found.");
   }
   const weekEnding = rawWeek ? rawWeek : weekEndingForInstant(now);
-  if (!isSunday(weekEnding)) throw httpError(400, "Week ending must be the Sunday that ends the week.");
+  if (!weekBounds(weekEnding)) {
+    throw httpError(400, "Week ending must be the Friday that ends the week, or the Sunday of an earlier Monday–Sunday week.");
+  }
   const companyId = rawCompany || null;
   return { weekEnding, companyId };
 }
@@ -324,7 +326,7 @@ function workerLines(punches, weekEnding, companyId, payRates, tradeRates) {
   return lines;
 }
 
-function rollUp(lines, weekStart, companyId, db) {
+function rollUp(lines, weekStart, weekEnding, companyId, db) {
   const companyMap = new Map();
   for (const line of lines) {
     const key = line.companyId || "";
@@ -332,7 +334,7 @@ function rollUp(lines, weekStart, companyId, db) {
       companyMap.set(key, {
         companyId: line.companyId,
         companyName: line.companyName,
-        ...zeroTotals(weekStart),
+        ...zeroTotals(weekStart, weekEnding),
         projects: new Map(),
       });
     }
@@ -345,7 +347,7 @@ function rollUp(lines, weekStart, companyId, db) {
         companyId: line.companyId,
         companyName: line.companyName,
         siteAddress: line.siteAddress,
-        ...zeroTotals(weekStart),
+        ...zeroTotals(weekStart, weekEnding),
         workers: [],
       });
     }
@@ -360,7 +362,7 @@ function rollUp(lines, weekStart, companyId, db) {
     companies.push({
       companyId: row.id,
       companyName: row.name,
-      ...zeroTotals(weekStart),
+      ...zeroTotals(weekStart, weekEnding),
       projects: new Map(),
     });
   }
@@ -370,7 +372,7 @@ function rollUp(lines, weekStart, companyId, db) {
     return compareText(a.companyName, b.companyName) || compareText(a.companyId, b.companyId);
   });
 
-  const grand = zeroTotals(weekStart);
+  const grand = zeroTotals(weekStart, weekEnding);
   for (const company of companies) {
     company.projects = [...company.projects.values()].sort(
       (a, b) => compareText(a.projectName, b.projectName) || compareText(a.projectId, b.projectId),
@@ -399,11 +401,11 @@ export function invoiceWeek(db, query = {}, now = new Date()) {
     const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(companyId);
     if (!company) throw httpError(400, "Company not found.");
   }
-  const weekStart = weekStartMonday(weekEnding);
-  // Rate in effect on the week-ending Sunday, so a mid-week raise applies to that week.
+  const weekStart = weekStartForEnding(weekEnding);
+  // Rate in effect on the week-ending date, so a mid-week raise applies to that week.
   const payRates = currentPayRates(db, weekEnding);
   const lines = workerLines(punchesInWeek(db, weekEnding), weekEnding, companyId, payRates, companyTradeRates(db));
-  const { companies, grand } = rollUp(lines, weekStart, companyId, db);
+  const { companies, grand } = rollUp(lines, weekStart, weekEnding, companyId, db);
   const companyChoices = db
     .prepare("SELECT id, name FROM companies ORDER BY name COLLATE NOCASE")
     .all()

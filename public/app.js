@@ -3,7 +3,7 @@ import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18
 import { captureLocation, GPS_OPTIONS } from "./location.js";
 import { renderMapPreview } from "./map-preview.js";
 import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, showPasskeyLogin, signInWithPasskey } from "./passkey.js";
-import { snapToSunday, isValidISODate } from "./shared/dates.js";
+import { isFriday, isValidISODate, snapToWeekEnding } from "./shared/dates.js";
 import { isOfficeAdmin } from "./shared/roles.js";
 
 const TOKEN_KEY = "airmazterz.session";
@@ -71,6 +71,13 @@ const state = {
 let cachedFix = null;
 let clockTimer = null;
 let weekGeneration = 0;
+
+function weekRangeText(start, ending) {
+  const key = isFriday(ending)
+    ? "Saturday {start} through Friday {end}, Central Time."
+    : "Monday {start} through Sunday {end}, Central Time.";
+  return t(key, { start: formatCalendar(start), end: formatCalendar(ending) });
+}
 
 function formatCalendar(iso) {
   if (!isValidISODate(iso)) return iso || "";
@@ -359,10 +366,7 @@ function showAssignment(nameEl, emptyEl, value) {
 
 function applyWeek(week) {
   state.week = week;
-  weekHelp.textContent = t("Monday {start} through Sunday {end}, Central Time.", {
-    start: formatCalendar(week.weekStart),
-    end: formatCalendar(week.weekEnding),
-  });
+  weekHelp.textContent = weekRangeText(week.weekStart, week.weekEnding);
   showAssignment(projectName, noProject, week.projectName);
   showAssignment(foremanName, noForeman, week.foreman);
   if (week.submission?.approvedAt) {
@@ -473,10 +477,7 @@ async function loadAdminWeek() {
   const query = params.toString();
   const payload = await api(query ? `/api/admin/week?${query}` : "/api/admin/week");
   if (adminWeekInput.value !== payload.weekEnding) adminWeekInput.value = payload.weekEnding;
-  adminWeekHelp.textContent = t("Monday {start} through Sunday {end}, Central Time.", {
-    start: formatCalendar(payload.weekStart),
-    end: formatCalendar(payload.weekEnding),
-  });
+  adminWeekHelp.textContent = weekRangeText(payload.weekStart, payload.weekEnding);
   renderAdminBoard(adminRows, adminEmpty, payload, {
     async approve(id, password) {
       await api(`/api/admin/timesheets/${id}/approve`, { method: "POST", body: { password } });
@@ -533,7 +534,7 @@ adminRows.addEventListener("click", (event) => {
 
 async function onAdminWeekChange() {
   if (adminWeekInput.value && isValidISODate(adminWeekInput.value)) {
-    const snapped = snapToSunday(adminWeekInput.value);
+    const snapped = snapToWeekEnding(adminWeekInput.value);
     if (snapped && snapped !== adminWeekInput.value) adminWeekInput.value = snapped;
   }
   try {
@@ -586,7 +587,7 @@ async function loadWorkspace() {
   if (isOfficeAdmin(me.role)) {
     const requested = new URLSearchParams(location.search).get("weekEnding");
     if (requested && isValidISODate(requested)) {
-      const snapped = snapToSunday(requested);
+      const snapped = snapToWeekEnding(requested);
       if (snapped) adminWeekInput.value = snapped;
     }
     await loadAdminWeek();

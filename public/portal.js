@@ -1,6 +1,6 @@
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { renderMapPreview } from "./map-preview.js";
-import { isValidISODate } from "./shared/dates.js";
+import { isFriday, isValidISODate } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.portal";
 
@@ -506,7 +506,10 @@ function priorFlagLine(flag) {
 }
 
 function weekLine(sheet) {
-  return t("Monday {start} through Sunday {end}, Central Time.", {
+  const key = isFriday(sheet.weekEnding)
+    ? "Saturday {start} through Friday {end}, Central Time."
+    : "Monday {start} through Sunday {end}, Central Time.";
+  return t(key, {
     start: formatCalendar(sheet.weekStart),
     end: formatCalendar(sheet.weekEnding),
   });

@@ -16,7 +16,7 @@ import { decryptString } from "./field-crypto.js";
 import { siteCheck } from "./geofence.js";
 import { emptyDays, round2, summarizePunches } from "./hours.js";
 import { randomPin, sealPin } from "./pin-store.js";
-import { addDays, chicagoDate, weekEndingForInstant, weekStartMonday } from "./time.js";
+import { addDays, chicagoDate, dateInWeek, weekEndingForInstant, weekStartForEnding } from "./time.js";
 
 const PIN_RE = /^\d{6,8}$/;
 const NOTE_MAX = 500;
@@ -646,7 +646,7 @@ async function assertActionPin(db, company, pin, now, req) {
 }
 
 function hourEditReasons(db, employeeId, projectId, weekEnding) {
-  const weekStart = weekStartMonday(weekEnding);
+  const weekStart = weekStartForEnding(weekEnding);
   const rangeStart = `${addDays(weekEnding, -8)}T00:00:00.000Z`;
   const rangeEnd = `${addDays(weekEnding, 2)}T00:00:00.000Z`;
   const rows = db
@@ -662,7 +662,7 @@ function hourEditReasons(db, employeeId, projectId, weekEnding) {
   const reasons = [];
   for (const row of rows) {
     const date = chicagoDate(row.clock_in_at);
-    if (date < weekStart || date > weekEnding) continue;
+    if (!dateInWeek(date, weekEnding)) continue;
     const reason = String(row.correction_reason).replace(/\s+/g, " ").trim();
     if (reason && !reasons.includes(reason)) reasons.push(reason);
   }
@@ -881,10 +881,10 @@ function weekPunchesFor(db, employeeId, weekEnding) {
 
 function companyWeekHours(db, employeeId, companyId, now) {
   const weekEnding = weekEndingForInstant(now);
-  const weekStart = weekStartMonday(weekEnding);
+  const weekStart = weekStartForEnding(weekEnding);
   const punches = weekPunchesFor(db, employeeId, weekEnding);
   const companyIds = new Set(companyProjectIds(db, companyId));
-  const days = emptyDays(weekStart).map((day) => ({ ...day, punches: [] }));
+  const days = emptyDays(weekStart, weekEnding).map((day) => ({ ...day, punches: [] }));
   let regular = 0;
   let overtime = 0;
   let total = 0;
@@ -901,7 +901,7 @@ function companyWeekHours(db, employeeId, companyId, now) {
   for (const punch of punches) {
     if (!companyIds.has(punch.project_id)) continue;
     const date = chicagoDate(punch.clock_in_at);
-    if (date < weekStart || date > weekEnding) continue;
+    if (!dateInWeek(date, weekEnding)) continue;
     const slot = days.find((row) => row.date === date);
     if (!slot) continue;
     const clockInLocation = partnerLocation(punch.in_status, punch.in_reason, punch.in_lat, punch.in_lng);
@@ -962,7 +962,7 @@ function recentCompanyTimesheets(db, employeeId, companyId) {
     .all(employeeId, companyId)
     .map((row) => ({
       weekEnding: row.week_ending,
-      weekStart: weekStartMonday(row.week_ending),
+      weekStart: weekStartForEnding(row.week_ending),
       projectName: row.project_name,
       regular: row.regular_hours,
       overtime: row.overtime_hours,
@@ -1057,7 +1057,7 @@ export function portalQueue(db, company) {
         .join(" — ") || row.project_name,
       foreman: row.foreman,
       weekEnding: row.week_ending,
-      weekStart: weekStartMonday(row.week_ending),
+      weekStart: weekStartForEnding(row.week_ending),
       days: daysOf(row.days_json),
       regular: row.regular_hours,
       overtime: row.overtime_hours,
