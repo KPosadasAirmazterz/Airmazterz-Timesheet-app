@@ -15,6 +15,7 @@ import {
 import { geocodeAddress } from "./geocode.js";
 import { readMapTile } from "./map-tile.js";
 import { addMissedPunch, adminCompanyWorkerQuickView, clockOutWorkerPunch, editWorkerPunch, workerHoursWeek } from "./punch-admin.js";
+import { setWorkerLunch } from "./lunch.js";
 import { readCompanyAttachment, saveCompanyAttachment, uploadByteLimit } from "./attachments.js";
 import { adminFromAgentToken, createAgentToken, handleAgentCommand, listApiKeys, revokeAgentToken } from "./agent.js";
 import { bearerToken, changeAdminPassword, login, readSession, revokeSession } from "./auth.js";
@@ -540,6 +541,14 @@ export function createApp(db, options = {}) {
     try {
       const weekEnding = typeof req.query.weekEnding === "string" && req.query.weekEnding ? req.query.weekEnding : undefined;
       res.json(adminCompanyWorkerQuickView(db, req.params.companyId, req.params.workerId, weekEnding));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/admin/employees/:id/lunch", requireAdminButton, (req, res, next) => {
+    try {
+      res.json(setWorkerLunch(db, req.employee, req.params.id, req.body));
     } catch (error) {
       next(error);
     }

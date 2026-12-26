@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { cleanName, createEmployee, issueWorkerPin, normalizeUsername } from "./accounts.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { bearerToken, clientKeyFromRequest, hashToken } from "./auth.js";
-import { hoursBetween, summarizePunches } from "./hours.js";
+import { hoursBetween } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { denyUnlessSuperAdmin, isOfficeAdmin } from "./roles.js";
 import { chicagoDate, isValidISODate, snapToSunday } from "./time.js";
 
@@ -225,7 +226,7 @@ function punchCorrect(db, args) {
   }
   const weekEnding = snapToSunday(chicagoDate(clockInAt));
   const punches = db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(punch.employee_id);
-  const summary = summarizePunches(punches, weekEnding);
+  const summary = summarizeWithLunch(db, punch.employee_id, punches, weekEnding);
   return {
     punchId: punch.id,
     hours,

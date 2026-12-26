@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { correctWorkerPunch } from "./admin.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
+import { applyLunchToPunches, currentLunchSetting, summarizeWithLunch } from "./lunch.js";
 import { addDays, chicagoDate, isSunday, snapToSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
 import { decryptString } from "./field-crypto.js";
 import { mapPunch } from "./timesheet.js";
@@ -179,7 +180,7 @@ export function addMissedPunch(db, admin, body, now = new Date()) {
   })();
 
   const punches = db.prepare("SELECT * FROM punches WHERE employee_id = ?").all(worker.id);
-  const summary = summarizePunches(punches, weekEnding);
+  const summary = summarizeWithLunch(db, worker.id, punches, weekEnding);
   return {
     punch: mapPunch(punchRow(db, id)),
     hours,
@@ -206,7 +207,7 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
   const weekStart = weekStartMonday(ending);
   const rangeStart = `${addDays(ending, -8)}T00:00:00.000Z`;
   const rangeEnd = `${addDays(ending, 2)}T00:00:00.000Z`;
-  const rows = db
+  const loaded = db
     .prepare(
       `SELECT p.*, pr.name AS project_name, pr.site_address AS site_address, pr.company_id AS project_company_id,
               c.name AS company_name
@@ -221,15 +222,19 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
     .all(worker.id, rangeStart, rangeEnd)
     .filter((row) => {
       const date = chicagoDate(row.clock_in_at);
-      if (date < weekStart || date > ending) return false;
-      if (companyId && row.project_company_id !== companyId) return false;
-      return true;
+      return date >= weekStart && date <= ending;
     });
+  const adjusted = applyLunchToPunches(db, worker.id, loaded);
+  const adjustedById = new Map(adjusted.punches.map((row) => [row.id, row]));
+  const rows = loaded
+    .filter((row) => !companyId || row.project_company_id === companyId)
+    .map((row) => adjustedById.get(row.id) || row);
 
   const summary = summarizePunches(rows, ending);
   const days = emptyDays(weekStart).map((day) => ({
     ...day,
     punches: [],
+    lunchMinutes: 0,
   }));
   const dayFor = new Map(days.map((day) => [day.date, day]));
   for (const row of rows) {
@@ -242,9 +247,18 @@ export function workerHoursWeek(db, employeeId, weekEndingInput, companyIdInput)
     const bucket = dayFor.get(mapped.day);
     if (!bucket) continue;
     bucket.punches.push(mapped);
-    if (row.clock_out_at && row.hours != null) {
-      bucket.hours = Math.round((bucket.hours + Number(row.hours)) * 100) / 100;
-    }
+  }
+  for (const day of days) {
+    const slot = summary.days.find((item) => item.date === day.date);
+    day.hours = slot ? slot.hours : 0;
+    const raw = rows
+      .filter((row) => chicagoDate(row.clock_in_at) === day.date && row.clock_out_at && row.hours != null)
+      .reduce((sum, row) => {
+        const original = loaded.find((item) => item.id === row.id);
+        return sum + Math.max(0, Number(original?.hours) || 0);
+      }, 0);
+    const taken = Math.round((raw - day.hours) * 60);
+    day.lunchMinutes = taken > 0 ? taken : 0;
   }
 
   return {
@@ -330,6 +344,7 @@ export function adminCompanyWorkerQuickView(db, companyId, employeeId, weekEndin
         day: day.day,
         date: day.date,
         hours: day.hours,
+        lunchMinutes: day.lunchMinutes || 0,
         punches: day.punches.map((punch) => {
           const mapped = {
             id: punch.id,
@@ -354,5 +369,7 @@ export function adminCompanyWorkerQuickView(db, companyId, employeeId, weekEndin
       total: hours.total,
     },
     recentTimesheets,
+    lunchMinutes: currentLunchSetting(db, worker.id).minutes,
+    lunchEffectiveDate: currentLunchSetting(db, worker.id).effectiveDate,
   };
 }

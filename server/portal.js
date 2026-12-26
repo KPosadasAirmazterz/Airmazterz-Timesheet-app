@@ -13,7 +13,8 @@ import {
   verifyStoredSecret,
 } from "./auth.js";
 import { decryptString } from "./field-crypto.js";
-import { emptyDays, round2, summarizePunches } from "./hours.js";
+import { emptyDays, round2 } from "./hours.js";
+import { applyLunchToPunches, summarizeWithLunch } from "./lunch.js";
 import { randomPin, sealPin } from "./pin-store.js";
 import { addDays, chicagoDate, weekEndingForInstant, weekStartMonday } from "./time.js";
 
@@ -875,14 +876,16 @@ function punchEditMark(punch) {
 function companyWeekHours(db, employeeId, companyId, now, { includeEdits = false } = {}) {
   const weekEnding = weekEndingForInstant(now);
   const weekStart = weekStartMonday(weekEnding);
-  const punches = weekPunchesFor(db, employeeId, weekEnding);
+  const rawPunches = weekPunchesFor(db, employeeId, weekEnding);
+  const adjusted = applyLunchToPunches(db, employeeId, rawPunches);
+  const punches = adjusted.punches;
   const companyIds = new Set(companyProjectIds(db, companyId));
-  const days = emptyDays(weekStart).map((day) => ({ ...day, punches: [] }));
+  const days = emptyDays(weekStart).map((day) => ({ ...day, punches: [], lunchMinutes: 0 }));
   let regular = 0;
   let overtime = 0;
   let total = 0;
   for (const projectId of companyIds) {
-    const summary = summarizePunches(punches, weekEnding, projectId);
+    const summary = summarizeWithLunch(db, employeeId, rawPunches, weekEnding, projectId);
     regular = round2(regular + summary.regular);
     overtime = round2(overtime + summary.overtime);
     total = round2(total + summary.total);
@@ -890,6 +893,13 @@ function companyWeekHours(db, employeeId, companyId, now, { includeEdits = false
       const slot = days.find((row) => row.date === day.date);
       if (slot) slot.hours = round2(slot.hours + day.hours);
     }
+  }
+  for (const day of days) {
+    const raw = rawPunches
+      .filter((punch) => companyIds.has(punch.project_id) && chicagoDate(punch.clock_in_at) === day.date && punch.clock_out_at)
+      .reduce((sum, punch) => sum + Math.max(0, Number(punch.hours) || 0), 0);
+    const taken = Math.round((raw - day.hours) * 60);
+    day.lunchMinutes = taken > 0 ? taken : 0;
   }
   for (const punch of punches) {
     if (!companyIds.has(punch.project_id)) continue;

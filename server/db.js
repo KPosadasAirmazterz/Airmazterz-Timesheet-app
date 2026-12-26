@@ -127,6 +127,14 @@ function migrate(db) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS lunch_settings (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id),
+      minutes INTEGER NOT NULL,
+      effective_date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS agent_tokens (
       id TEXT PRIMARY KEY,
       label TEXT NOT NULL,

@@ -1,5 +1,5 @@
 import { siteCheck } from "./geofence.js";
-import { summarizePunches } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { mapPunch } from "./timesheet.js";
 import { adminActor, recordAdminAudit } from "./audit.js";
 import { correctPunch } from "./agent.js";
@@ -77,13 +77,13 @@ export function adminWeek(db, weekEndingInput) {
 
   const employees = [...byEmployee.values()]
     .map((employee) => {
-      const summary = summarizePunches(employee.punches, ending);
+      const summary = summarizeWithLunch(db, employee.id, employee.punches, ending);
       const projects = [];
       const seen = new Set();
       for (const punch of employee.punches) {
         if (seen.has(punch.project_id)) continue;
         seen.add(punch.project_id);
-        const projectSummary = summarizePunches(employee.punches, ending, punch.project_id);
+        const projectSummary = summarizeWithLunch(db, employee.id, employee.punches, ending, punch.project_id);
         const projectPunches = employee.punches
           .filter((row) => row.project_id === punch.project_id)
           .map((row) => {
@@ -174,7 +174,7 @@ function deleteTimesheet(db, row) {
   }
 }
 
-function clearWeekPaper(db, employeeId, projectId, weekEnding, nowIso) {
+export function clearWeekPaper(db, employeeId, projectId, weekEnding, nowIso) {
   const sheet = db
     .prepare("SELECT id, approved_at FROM timesheets WHERE employee_id = ? AND project_id = ? AND week_ending = ?")
     .get(employeeId, projectId, weekEnding);

@@ -186,6 +186,12 @@ export function weekPunchDays(days, options = {}) {
     hours.className = "day-hours";
     hours.textContent = formatHours(day.hours);
     item.append(label, hours);
+    if (Number(day.lunchMinutes) > 0) {
+      const lunch = document.createElement("p");
+      lunch.className = "day-lunch";
+      lunch.textContent = t("lunch −{minutes}m", { minutes: String(day.lunchMinutes) });
+      item.append(lunch);
+    }
     const punches = day.punches || [];
     if (punches.length) {
       const pairs = document.createElement("div");
@@ -235,6 +241,40 @@ export function fillWorkerDrop(drop, payload, options = {}) {
     ? t("Clocked in at {when}", { when: formatWhen(payload.clockInAt) })
     : t("Assigned");
   drop.append(status);
+
+  if (options.lunchEditor) {
+    const lunchForm = document.createElement("form");
+    lunchForm.className = "lunch-form";
+    lunchForm.dataset.workerLunch = payload.id;
+    const lunchLabel = document.createElement("label");
+    lunchLabel.textContent = t("Lunch minutes");
+    const lunchInput = document.createElement("input");
+    lunchInput.type = "number";
+    lunchInput.name = "minutes";
+    lunchInput.min = "0";
+    lunchInput.max = "240";
+    lunchInput.step = "1";
+    lunchInput.inputMode = "numeric";
+    const current = Number(payload.lunchMinutes) || 0;
+    lunchInput.value = current > 0 ? String(current) : "30";
+    lunchLabel.append(lunchInput);
+    const lunchSave = document.createElement("button");
+    lunchSave.type = "submit";
+    lunchSave.className = "ghost";
+    lunchSave.textContent = t("Save lunch");
+    const lunchOff = document.createElement("button");
+    lunchOff.type = "button";
+    lunchOff.className = "ghost";
+    lunchOff.dataset.lunchOff = payload.id;
+    lunchOff.textContent = t("Turn lunch off");
+    const lunchHint = document.createElement("p");
+    lunchHint.className = "hint";
+    lunchHint.textContent = current > 0
+      ? t("Lunch is {minutes} minutes a day, starting the previous week.", { minutes: String(current) })
+      : t("Lunch is off.");
+    lunchForm.append(lunchHint, lunchLabel, lunchSave, lunchOff);
+    drop.append(lunchForm);
+  }
 
   const hoursHeading = document.createElement("h3");
   hoursHeading.textContent = t("Hours this week");

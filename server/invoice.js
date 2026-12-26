@@ -1,5 +1,6 @@
 import { adminActor, recordAdminAudit } from "./audit.js";
-import { round2, emptyDays, summarizePunches } from "./hours.js";
+import { round2, emptyDays } from "./hours.js";
+import { summarizeWithLunch } from "./lunch.js";
 import { projectLabel } from "./labels.js";
 import { addDays, isSunday, weekEndingForInstant, weekStartMonday } from "./time.js";
 
@@ -268,7 +269,7 @@ function compareText(left, right) {
   return String(left || "").localeCompare(String(right || ""), "en", { sensitivity: "base" });
 }
 
-function workerLines(punches, weekEnding, companyId, payRates, tradeRates) {
+function workerLines(db, punches, weekEnding, companyId, payRates, tradeRates) {
   const byEmployee = new Map();
   for (const punch of punches) {
     if (!byEmployee.has(punch.employee_id)) byEmployee.set(punch.employee_id, []);
@@ -284,7 +285,7 @@ function workerLines(punches, weekEnding, companyId, payRates, tradeRates) {
       if (companyId && project.company_id !== companyId) continue;
       // All of this worker's punches, including other companies, so weekly overtime
       // still starts after 40 hours across every project.
-      const summary = summarizePunches(employeePunches, weekEnding, project.project_id);
+      const summary = summarizeWithLunch(db, employeeId, employeePunches, weekEnding, project.project_id);
       if (summary.total <= 0) continue;
       const payRate = payRates.has(employeeId) ? payRates.get(employeeId) : null;
       const paid = payRate == null ? null : payLine(summary.regular, summary.overtime, payRate);
@@ -402,7 +403,7 @@ export function invoiceWeek(db, query = {}, now = new Date()) {
   const weekStart = weekStartMonday(weekEnding);
   // Rate in effect on the week-ending Sunday, so a mid-week raise applies to that week.
   const payRates = currentPayRates(db, weekEnding);
-  const lines = workerLines(punchesInWeek(db, weekEnding), weekEnding, companyId, payRates, companyTradeRates(db));
+  const lines = workerLines(db, punchesInWeek(db, weekEnding), weekEnding, companyId, payRates, companyTradeRates(db));
   const { companies, grand } = rollUp(lines, weekStart, companyId, db);
   const companyChoices = db
     .prepare("SELECT id, name FROM companies ORDER BY name COLLATE NOCASE")

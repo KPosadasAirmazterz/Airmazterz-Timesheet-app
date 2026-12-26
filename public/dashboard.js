@@ -2312,6 +2312,7 @@ function renderAdminPunchActions(pairs, punch) {
 function fillCompanyWorkerDrop(drop, payload) {
   fillWorkerDrop(drop, payload, {
     weekNav: true,
+    lunchEditor: true,
     renderPunchActions: renderAdminPunchActions,
   });
   drop.append(
@@ -3898,6 +3899,21 @@ function bind() {
     button.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
+  panels.companies.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form?.dataset?.workerLunch) return;
+    event.preventDefault();
+    const minutes = Number(form.minutes.value);
+    guard(async () => {
+      await api(`/api/admin/employees/${form.dataset.workerLunch}/lunch`, {
+        method: "POST",
+        body: { minutes },
+      });
+      await refreshOpenCompanyWorker();
+      setStatus(t("Saved lunch."));
+    });
+  });
+
   panels.companies.addEventListener("change", (event) => {
     if (!event.target?.classList?.contains("company-hours-week")) return;
     const value = event.target.value;
@@ -3921,6 +3937,17 @@ function bind() {
     }
     const hoursButton = event.target.closest("button");
     if (hoursButton?.closest(".worker-drop")) {
+      if (hoursButton.dataset.lunchOff) {
+        guard(async () => {
+          await api(`/api/admin/employees/${hoursButton.dataset.lunchOff}/lunch`, {
+            method: "POST",
+            body: { minutes: 0 },
+          });
+          await refreshOpenCompanyWorker();
+          setStatus(t("Lunch is off."));
+        });
+        return;
+      }
       if (hoursButton.dataset.companyHoursWeek) {
         const delta = hoursButton.dataset.companyHoursWeek === "prev" ? -7 : 7;
         const current = state.companyHoursWeek || snapToSunday(new Date().toISOString().slice(0, 10));
