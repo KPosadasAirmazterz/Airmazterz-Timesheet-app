@@ -1,4 +1,5 @@
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
+import { renderMapPreview } from "./map-preview.js";
 import { isValidISODate } from "./shared/dates.js";
 
 const TOKEN_KEY = "airmazterz.portal";
@@ -552,6 +553,12 @@ function weekPunchDays(days) {
         const punchHours = punch.clockOutAt ? ` · ${formatHours(punch.hours)} h` : "";
         line.textContent = `${formatClockTime(punch.clockInAt)} – ${out}${punchHours}`;
         pairs.append(line);
+        if (punch.clockInLocation) {
+          pairs.append(renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }));
+        }
+        if (punch.clockOutAt && punch.clockOutLocation) {
+          pairs.append(renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }));
+        }
       }
       item.append(pairs);
     }

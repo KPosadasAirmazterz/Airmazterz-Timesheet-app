@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { siteCheck } from "./geofence.js";
 import { emptyDays, hoursBetween, summarizePunches } from "./hours.js";
 import { resolveWorkSiteAddress } from "./geocode.js";
 import { normalizeLocation } from "./location.js";
@@ -23,6 +24,17 @@ function mapLocation(status, reason, latitude, longitude, accuracy, capturedAt) 
 }
 
 export function mapPunch(row) {
+  const clockInLocation = mapLocation(
+    row.in_status,
+    row.in_reason,
+    row.in_lat,
+    row.in_lng,
+    row.in_accuracy,
+    row.in_captured_at,
+  );
+  const clockOutLocation = row.clock_out_at
+    ? mapLocation(row.out_status, row.out_reason, row.out_lat, row.out_lng, row.out_accuracy, row.out_captured_at)
+    : null;
   return {
     id: row.id,
     employeeId: row.employee_id,
@@ -31,25 +43,20 @@ export function mapPunch(row) {
     clockInAt: row.clock_in_at,
     clockOutAt: row.clock_out_at,
     hours: row.hours,
-    clockInLocation: mapLocation(
-      row.in_status,
-      row.in_reason,
-      row.in_lat,
-      row.in_lng,
-      row.in_accuracy,
-      row.in_captured_at,
-    ),
+    clockInLocation,
     clockInAddress: row.in_address || "",
-    clockOutLocation: row.clock_out_at
-      ? mapLocation(row.out_status, row.out_reason, row.out_lat, row.out_lng, row.out_accuracy, row.out_captured_at)
-      : null,
+    clockOutLocation,
+    clockInSite: siteCheck(clockInLocation, row),
+    clockOutSite: siteCheck(clockOutLocation, row),
   };
 }
 
 const PUNCH_SELECT = `
-  SELECT p.*, pr.name AS project_name
+  SELECT p.*, pr.name AS project_name,
+         c.site_lat, c.site_lng, c.geofence_radius_ft
   FROM punches p
   JOIN projects pr ON pr.id = p.project_id
+  LEFT JOIN companies c ON c.id = pr.company_id
 `;
 
 function punchById(db, id) {

@@ -1,6 +1,7 @@
 import { chicagoWallToIso, renderAdminBoard } from "./admin.js";
 import { onLanguageChange, locale, t, translateError, weekdayShort } from "./i18n.js";
 import { captureLocation, GPS_OPTIONS } from "./location.js";
+import { renderMapPreview } from "./map-preview.js";
 import { enrollPasskey, paintPasskeyCard, rememberPasskeyId, savedPasskeyId, showPasskeyLogin, signInWithPasskey } from "./passkey.js";
 import { snapToSunday, isValidISODate } from "./shared/dates.js";
 import { isOfficeAdmin } from "./shared/roles.js";
@@ -104,15 +105,6 @@ function formatHours(value) {
   const rounded = Math.round(Number(value) * 100) / 100;
   if (!Number.isFinite(rounded)) return "0";
   return rounded.toFixed(2).replace(/\.?0+$/, "");
-}
-
-function formatFix(location) {
-  if (!location || location.latitude == null || location.longitude == null) return "";
-  const accuracy =
-    location.accuracy == null || !Number.isFinite(Number(location.accuracy))
-      ? ""
-      : `, ±${Math.round(Number(location.accuracy))} m`;
-  return `${Number(location.latitude).toFixed(5)}, ${Number(location.longitude).toFixed(5)}${accuracy}`;
 }
 
 function clearLocalPunchData() {
@@ -255,15 +247,14 @@ let locationState = { kind: "hint" };
 
 function describeLocation(location) {
   if (location.status === "captured") {
-    const fix = formatFix(location);
-    const text = location.reused ? t("Using a recent fix: {fix}", { fix }) : t("GPS ready: {fix}", { fix });
+    const text = location.reused ? t("Using a recent fix") : t("GPS ready");
     return { text, kind: "good" };
   }
   return { text: t("No location: {reason}", { reason: translateError(location.reason) }), kind: "warn" };
 }
 
 function locationSavedPhrase(location) {
-  if (location.status === "captured") return t("Location saved ({fix}).", { fix: formatFix(location) });
+  if (location.status === "captured") return t("Location saved.");
   return t("Saved with no location: {reason}", { reason: translateError(location.reason) });
 }
 
@@ -286,29 +277,11 @@ function paintLocation() {
   setLocationText(t("Clock in needs GPS. Clock out still saves if GPS fails."));
 }
 
-function mapLink(latitude, longitude) {
-  const link = document.createElement("a");
-  const url = new URL("https://www.google.com/maps");
-  url.searchParams.set("q", `${latitude},${longitude}`);
-  link.href = url.href;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = t("Map");
-  return link;
-}
-
-function locationLine(label, location) {
-  const line = document.createElement("p");
-  line.className = "loc-line";
-  const placeLabel = t(label);
-  if (location && location.status === "captured" && location.latitude != null && location.longitude != null) {
-    line.append(`${placeLabel}: ${formatFix(location)} `);
-    line.append(mapLink(location.latitude, location.longitude));
-    return line;
-  }
-  const reason = location?.reason ? ` (${translateError(location.reason)})` : "";
-  line.textContent = t("{label}: No location{reason}", { label: placeLabel, reason });
-  return line;
+function streetAddress(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (/^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/.test(text)) return "";
+  return text;
 }
 
 function renderPunches(punches) {
@@ -329,15 +302,24 @@ function renderPunches(punches) {
     when.textContent = `${formatWhen(punch.clockInAt)} – ${end}`;
     const hours = document.createElement("p");
     hours.className = "punch-hours";
-    hours.textContent = `${t("{hours} h", { hours: formatHours(punch.hours) })} · ${punch.projectName}`;
-    item.append(when, hours, locationLine("In", punch.clockInLocation));
-    if (punch.clockInAddress) {
+    hours.textContent = punch.clockOutAt
+      ? `${t("{hours} h", { hours: formatHours(punch.hours) })} · ${punch.projectName}`
+      : punch.projectName;
+    item.append(
+      when,
+      hours,
+      renderMapPreview(punch.clockInLocation, { label: "In", siteCheck: punch.clockInSite }),
+    );
+    const address = streetAddress(punch.clockInAddress);
+    if (address) {
       const site = document.createElement("p");
       site.className = "loc-line";
-      site.textContent = t("Work site: {address}", { address: punch.clockInAddress });
+      site.textContent = t("Work site: {address}", { address });
       item.append(site);
     }
-    if (punch.clockOutAt) item.append(locationLine("Out", punch.clockOutLocation));
+    if (punch.clockOutAt) {
+      item.append(renderMapPreview(punch.clockOutLocation, { label: "Out", siteCheck: punch.clockOutSite }));
+    }
     punchLog.append(item);
   }
 }
@@ -409,7 +391,11 @@ function applyWeek(week) {
   overtimeTotal.textContent = formatHours(week.overtime);
   grandTotal.textContent = formatHours(week.total);
   overtimeCard.classList.toggle("hot", Number(week.overtime) > 0);
-  renderPunches(week.punches);
+  const punches = [...(week.punches || [])];
+  if (week.openPunch && !punches.some((punch) => punch.id === week.openPunch.id)) {
+    punches.unshift(week.openPunch);
+  }
+  renderPunches(punches);
   if (!week.openPunch) {
     clockStatus.textContent = t("You are clocked out.");
     openNote.hidden = true;
@@ -423,8 +409,9 @@ function applyWeek(week) {
     const hoursNote = week.openPunch.inThisWeek
       ? t("These hours are added to the week when you clock out.")
       : t("This open punch started before this week. Clock out still saves it.");
-    openNote.textContent = week.openPunch.clockInAddress
-      ? `${hoursNote} ${t("Work site: {address}", { address: week.openPunch.clockInAddress })}`
+    const openAddress = streetAddress(week.openPunch.clockInAddress);
+    openNote.textContent = openAddress
+      ? `${hoursNote} ${t("Work site: {address}", { address: openAddress })}`
       : hoursNote;
   }
   updateButtons();
